@@ -38,7 +38,7 @@ const en: Section[] = [
     body: [
       <>What: pages and screens viewed, simple game events (for example &quot;started a game&quot;), device and browser type, referring site and approximate location (country / city) derived by Google from your IP address. Google Analytics 4 does not store full IP addresses. Google signals and ad personalisation are off, and there are no ads.</>,
       <>When: nothing from Google is loaded until you press Accept in the cookie bar. Without a choice, or after Decline, Google Analytics is not loaded and no Google cookies are set (Google Consent Mode v2, everything denied by default).</>,
-      <>Cookies: <code>_ga</code> and <code>_ga_&lt;ID&gt;</code>, set by Google on this site&apos;s domain, kept up to 2 years. Analytics data retention in Google Analytics: [to confirm: 2 or 14 months].</>,
+      <>Cookies: <code>_ga</code> and <code>_ga_&lt;ID&gt;</code>, set by Google on this site&apos;s domain, kept up to 2 years. Analytics data retention in Google Analytics: 14 months.</>,
       <>Recipient: Google (Google Ireland / Google LLC, may be processed in the US). Legal basis for EU/UK visitors: your consent, which you can withdraw at any time.</>,
       <>Opt out: use &quot;Cookie settings&quot; in the footer or game menu, delete cookies in your browser, or install Google&apos;s opt-out add-on (tools.google.com/dlpage/gaoptout).</>,
     ],
@@ -53,13 +53,13 @@ const en: Section[] = [
   {
     title: "Contact form (Formspree, personal site)",
     body: [
-      <>If you write to me, the form sends your name, email and message to Formspree (US), which forwards it to me. You don&apos;t have to fill it in; without it I simply can&apos;t answer you. I use it only to reply, and delete it on request or when it is no longer needed [to confirm: retention period].</>,
+      <>Contact-form messages are delivered by email via Formspree and kept by the site owner at his discretion for as long as needed to reply and follow up.</>,
     ],
   },
   {
     title: "Social-proof widget (ProveSource, personal site)",
     body: [
-      <>The personal site shows small activity notifications from ProveSource, which may process your IP address and store an identifier in your browser [to confirm with Dotan: keep, or load it only after consent].</>,
+      <>The personal site shows small activity notifications from ProveSource only after you accept. ProveSource may process your IP address and store an identifier in your browser.</>,
     ],
   },
   {
@@ -101,7 +101,7 @@ const he: Section[] = [
     body: [
       <>מה נאסף: דפים ומסכים שנצפו, אירועי משחק פשוטים (למשל &quot;התחיל משחק&quot;), סוג מכשיר ודפדפן, האתר שממנו הגעתם ומיקום משוער (מדינה / עיר) ש-Google גוזרת מכתובת ה-IP. Google Analytics 4 לא שומר כתובות IP מלאות. Google signals והתאמת פרסומות כבויים, ואין פרסומות.</>,
       <>מתי: שום דבר של Google לא נטען עד שלוחצים &quot;אישור&quot; בפס העוגיות. בלי בחירה, או אחרי &quot;דחייה&quot;, Google Analytics לא נטען ולא נשמרות עוגיות של Google (Google Consent Mode v2, הכול חסום כברירת מחדל).</>,
-      <>עוגיות: <code>_ga</code> ו-<code>_ga_&lt;ID&gt;</code>, נשמרות עד שנתיים. תקופת שמירת הנתונים ב-Google Analytics: [לאישור: 2 או 14 חודשים].</>,
+      <>עוגיות: <code>_ga</code> ו-<code>_ga_&lt;ID&gt;</code>, נשמרות עד שנתיים. תקופת שמירת הנתונים ב-Google Analytics: 14 חודשים.</>,
       <>מקבל המידע: Google (ייתכן עיבוד בארה&quot;ב). לגולשים מהאיחוד האירופי ובריטניה הבסיס הוא הסכמה, שאפשר לבטל בכל רגע.</>,
       <>ביטול: &quot;הגדרות עוגיות&quot; בתחתית האתר או בתפריט המשחק, מחיקת עוגיות בדפדפן, או התוסף של Google לחסימת Analytics.</>,
     ],
@@ -116,13 +116,13 @@ const he: Section[] = [
   {
     title: "טופס יצירת קשר (Formspree, באתר האישי)",
     body: [
-      <>אם כותבים לי, הטופס שולח שם, אימייל והודעה ל-Formspree (ארה&quot;ב), שמעבירה אליי. אין חובה למלא אותו; בלי הפרטים פשוט לא אוכל לענות. המידע משמש רק למענה, ונמחק לפי בקשה או כשאין בו עוד צורך [לאישור: תקופת שמירה].</>,
+      <>הודעות מטופס יצירת הקשר נשלחות באימייל דרך Formspree, ובעל האתר שומר אותן לפי שיקול דעתו כל עוד צריך כדי לענות ולהמשיך לטפל בפנייה.</>,
     ],
   },
   {
     title: "וידג'ט ProveSource (באתר האישי)",
     body: [
-      <>האתר האישי מציג התראות פעילות קטנות של ProveSource, שעשויה לעבד כתובת IP ולשמור מזהה בדפדפן [לאישור דותן: להשאיר, או לטעון רק אחרי הסכמה].</>,
+      <>האתר האישי מציג התראות פעילות קטנות של ProveSource רק אחרי שמאשרים. ProveSource עשויה לעבד כתובת IP ולשמור מזהה בדפדפן.</>,
     ],
   },
   {
