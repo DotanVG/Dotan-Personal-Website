@@ -13,16 +13,13 @@ function redactUrl<T extends { url: string }>(event: T): T {
 }
 
 export function AnalyticsProvider() {
-  const gaId = site.services.gaId;
+  // Queues consent-default + config only; gtag.js itself is loaded by
+  // public/consent.js after the visitor presses Accept.
   useEffect(initAnalytics, []);
   return (
     <>
       <Analytics beforeSend={redactUrl} />
       <SpeedInsights beforeSend={redactUrl} />
-      <Script
-        src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`}
-        strategy="lazyOnload"
-      />
       <Script id="provesrc" strategy="afterInteractive">
         {`
           if (!window.provesrc) {

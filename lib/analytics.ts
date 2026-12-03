@@ -4,6 +4,7 @@ declare global {
   interface Window {
     gtag?: (...args: unknown[]) => void;
     dataLayer?: unknown[];
+    __dvConsentDefault?: boolean;
   }
 }
 
@@ -16,6 +17,17 @@ export function initAnalytics(): void {
     // eslint-disable-next-line prefer-rest-params
     window.dataLayer!.push(arguments);
   };
+  // Consent Mode v2: everything denied until the visitor accepts in the shared
+  // consent bar (public/consent.js), which is also the only code that loads gtag.js.
+  if (!window.__dvConsentDefault) {
+    window.__dvConsentDefault = true;
+    window.gtag("consent", "default", {
+      analytics_storage: "denied",
+      ad_storage: "denied",
+      ad_user_data: "denied",
+      ad_personalization: "denied",
+    });
+  }
   window.gtag("js", new Date());
   window.gtag("config", site.services.gaId);
 }

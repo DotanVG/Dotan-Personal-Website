@@ -94,6 +94,14 @@ export default function RootLayout({
     >
       <head>
         <script id="theme-boot" dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+        {/* Shared cookie consent (same file in every GA site). GA4 loads only after Accept. */}
+        <script
+          src="/consent.js"
+          defer
+          data-ga-id={site.services.gaId}
+          data-manage-config="false"
+          data-privacy-url="/privacy"
+        />
       </head>
       <body className="bg-canvas text-ink antialiased">
         <noscript>
