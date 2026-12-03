@@ -50,7 +50,7 @@ async function setup() {
   return ctx;
 }
 
-test("gtag.js is not requested before consent; Accept loads it once and keeps pageview and contact events", async () => {
+test("gtag.js stays off on this host; Accept still queues consent update and contact events", async () => {
   const ctx = await setup();
   const { browser, page, logs, release, runIdle, submit } = ctx;
   try {
@@ -74,19 +74,17 @@ test("gtag.js is not requested before consent; Accept loads it once and keeps pa
     await bar.waitFor({ state: "detached" });
     await submit();
     await runIdle();
-    await page.waitForFunction(() => document.querySelector('script[src*="googletagmanager.com/gtag/js"]'));
-    release();
-    await page.waitForFunction(() => window.analyticsLoaded);
-    await page.locator("#contact").getByRole("button", { name: /Send another/ }).click();
-    await submit();
-    const received = await page.evaluate(() => window.receivedAnalytics);
-    assert.equal(ctx.requests, 1);
-    assert.deepEqual(received.map(([command, name]) => [command, command === "js" ? "timestamp" : name]), [
+    // data-ga-hosts is the production hostname, so the local server must not fetch gtag.js.
+    assert.equal(ctx.requests, 0, "gtag.js is not requested off the production host");
+    assert.equal(await page.locator('script[src*="googletagmanager.com/gtag/js"]').count(), 0);
+    const queued = await page.evaluate(() => window.dataLayer.map((command) => Array.from(command)));
+    assert.deepEqual(queued.map(([command, name]) => [command, command === "js" ? "timestamp" : name]), [
       ["consent", "default"], ["js", "timestamp"], ["config", "G-EFHW18YHGH"],
       ["consent", "update"],
-      ["event", "contact_form_submit_success"], ["event", "contact_form_submit_success"],
+      ["event", "contact_form_submit_success"],
     ]);
-    assert.deepEqual(received[3][2], { analytics_storage: "granted" });
+    assert.deepEqual(queued[2][2], { allow_google_signals: false, allow_ad_personalization_signals: false });
+    assert.deepEqual(queued[3][2], { analytics_storage: "granted" });
     assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem("dv-consent"))).analytics, "granted");
     assert.deepEqual(realErrors(logs), []);
   } finally {
