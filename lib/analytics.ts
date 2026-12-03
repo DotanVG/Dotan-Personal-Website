@@ -29,7 +29,10 @@ export function initAnalytics(): void {
     });
   }
   window.gtag("js", new Date());
-  window.gtag("config", site.services.gaId);
+  window.gtag("config", site.services.gaId, {
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false,
+  });
 }
 
 export function trackEvent(name: string, params: Record<string, unknown> = {}): void {

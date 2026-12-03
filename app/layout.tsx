@@ -99,6 +99,7 @@ export default function RootLayout({
           src="/consent.js"
           defer
           data-ga-id={site.services.gaId}
+          data-ga-hosts="dotanv.vercel.app"
           data-manage-config="false"
           data-privacy-url="/privacy"
         />

@@ -26,7 +26,7 @@ test("an early event queues config first, preserves the dataLayer and initialize
     }], "Consent Mode v2 default is queued before js/config");
     assert.deepEqual(Array.from(queue[2]).slice(0, 1), ["js"]);
     assert.ok(Array.from(queue[2])[1] instanceof Date);
-    assert.deepEqual(Array.from(queue[3]), ["config", site.services.gaId]);
+    assert.deepEqual(Array.from(queue[3]), ["config", site.services.gaId, { allow_google_signals: false, allow_ad_personalization_signals: false }]);
     assert.deepEqual(Array.from(queue[4]), ["event", "mode_toggle", { to: "explore" }]);
     assert.deepEqual(Array.from(queue[5]), ["event", "contact_form_submit_success", {}]);
     assert.equal(queue.length, 6, "one consent default, one config/pageview, both events kept");
@@ -64,6 +64,7 @@ test("the consent default is not queued twice when consent.js already queued it"
 test("the layout loads the shared consent snippet and no longer loads gtag.js itself", () => {
   const layout = readFileSync("app/layout.tsx", "utf8");
   assert.match(layout, /src="\/consent\.js"/);
+  assert.match(layout, /data-ga-hosts="dotanv.vercel.app"/);
   assert.match(layout, /data-manage-config="false"/);
   assert.match(layout, /data-privacy-url="\/privacy"/);
   assert.doesNotMatch(readFileSync("components/providers/AnalyticsProvider.tsx", "utf8"), /googletagmanager/);
