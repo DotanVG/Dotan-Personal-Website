@@ -19,6 +19,11 @@ async function setup() {
     window.cancelIdleCallback = (id) => { window.idleTasks[id - 1] = null; };
   });
   ctx.requests = 0;
+  ctx.proveRequests = 0;
+  await page.route("https://cdn.provesrc.com/**", async (route) => {
+    ctx.proveRequests++;
+    await route.fulfill({ contentType: "application/javascript", body: "" });
+  });
   let release;
   const downloaded = new Promise((resolve) => { release = resolve; });
   ctx.release = release;
@@ -61,6 +66,7 @@ test("gtag.js stays off on this host; Accept still queues consent update and con
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
     await runIdle();
     assert.equal(ctx.requests, 0, "no Google loader request before consent, even after load + idle");
+    assert.equal(ctx.proveRequests, 0, "no ProveSource request before Accept");
     assert.doesNotMatch(await page.evaluate(() => document.cookie), /_ga/);
     const early = await page.evaluate(() => window.dataLayer.map((command) => Array.from(command)));
     assert.deepEqual(early[0], ["consent", "default", DEFAULT_DENIED], "consent default is the first command");
@@ -72,6 +78,8 @@ test("gtag.js stays off on this host; Accept still queues consent update and con
 
     await accept.click();
     await bar.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.querySelector('script[src*="cdn.provesrc.com/provesrc.js"]'));
+    assert.equal(ctx.proveRequests, 1, "Accept requests provesrc.js");
     await submit();
     await runIdle();
     // data-ga-hosts is the production hostname, so the local server must not fetch gtag.js.
@@ -87,6 +95,9 @@ test("gtag.js stays off on this host; Accept still queues consent update and con
     assert.deepEqual(queued[3][2], { analytics_storage: "granted" });
     assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem("dv-consent"))).analytics, "granted");
     assert.deepEqual(realErrors(logs), []);
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('script[src*="cdn.provesrc.com/provesrc.js"]'));
+    assert.equal(ctx.proveRequests, 2, "a stored accept requests provesrc.js again");
   } finally {
     release();
     await browser.close();
@@ -98,13 +109,18 @@ test("Decline keeps Google Analytics off across reloads and the footer reopens s
   const { browser, page, logs, release, runIdle } = ctx;
   try {
     await page.goto(BASE);
+    await page.locator(".dvc-bar").waitFor();
+    assert.equal(ctx.proveRequests, 0, "no ProveSource request on a fresh visit");
     await page.locator('.dvc-bar [data-dvc="decline"]').click();
     await runIdle();
+    assert.equal(ctx.proveRequests, 0, "Decline does not request ProveSource");
     await page.reload();
     await page.waitForFunction(() => window.dvConsent);
     await runIdle();
     assert.equal(await page.locator(".dvc-bar").count(), 0, "a stored choice hides the bar");
     assert.equal(ctx.requests, 0);
+    assert.equal(ctx.proveRequests, 0, "Decline stays off across reload");
+    assert.equal(await page.locator('script[src*="cdn.provesrc.com/provesrc.js"]').count(), 0);
     await page.locator("footer").getByRole("button", { name: "Cookie settings" }).click();
     await page.locator(".dvc-bar").waitFor();
     assert.match(await page.locator(".dvc-bar").innerText(), /Currently: declined/);

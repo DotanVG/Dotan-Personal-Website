@@ -9,15 +9,16 @@ type ConsentApi = {
 export function proveSourceBootstrap(apiKey: string, version: string): string {
   const key = JSON.stringify(apiKey).replace(/</g, "\\u003c");
   const ver = JSON.stringify(version).replace(/</g, "\\u003c");
-  return `if (!window.provesrc) {
+  // A DOM node named "provesrc" (an element id) is not the ProveSource stub.
+  return `if (!window.provesrc || window.provesrc.nodeType) {
     !function(o,i){provesrc=window.provesrc={dq:[],display:function(){this.dq.push(arguments)}},o._provesrcAsyncInit=function(){provesrc.init({apiKey:${key},v:${ver}})};var r=i.createElement("script");r.type="text/javascript",r.async=!0,r["ch"+"ar"+"set"]="UTF-8",r.src="https://cdn.provesrc.com/provesrc.js";var e=i.getElementsByTagName("script")[0];e.parentNode.insertBefore(r,e)}(window,document);
   }`;
 }
 
 export function insertProveSource(doc: Document = document): void {
-  if (doc.getElementById("provesrc")) return;
+  if (doc.getElementById("dv-provesrc")) return;
   const script = doc.createElement("script");
-  script.id = "provesrc";
+  script.id = "dv-provesrc";
   script.textContent = proveSourceBootstrap(site.services.proveSourceApiKey, site.services.proveSourceVersion);
   (doc.head ?? doc.documentElement).appendChild(script);
 }
