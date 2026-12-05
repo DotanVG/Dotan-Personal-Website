@@ -4,6 +4,8 @@
   right: max(12px, env(safe-area-inset-right));
   bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--keyboard, 0px));
   z-index: 45;
+  min-height: var(--height);
+  min-width: calc(var(--height) * 0.64 + 44px);
   pointer-events: none;
   color: rgb(var(--ink));
   transform: translate(var(--drag-x, 0px), var(--drag-y, 0px));
@@ -29,6 +31,35 @@
   margin-top: 12px;
   margin-bottom: 0;
   max-height: calc(var(--available-height, 100dvh) - var(--height) - var(--top-gap) - 24px);
+}
+.dock .shell .bubble,
+.dock[data-edge="top"] .shell .bubble {
+  margin: 0;
+  max-height: min(
+    calc(var(--available-height, 100dvh) - var(--height) - 16px),
+    var(--bubble-cap, 100dvh)
+  );
+}
+.dock:has([data-dv-consent]) .shell .bubble {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: min(220px, 38dvh, var(--bubble-cap, 100dvh));
+}
+.consentPane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.consentBody {
+  overflow: auto;
+  min-height: 0;
+}
+.consentBody p {
+  /* Room for the web font so its arrival does not push Accept / No thanks. */
+  min-height: 4.5em;
 }
 .bubble[hidden] {
   display: none;
@@ -251,13 +282,71 @@
     transform: translateX(-50%);
   }
 }
+.pet[data-ghost] {
+  visibility: hidden;
+  pointer-events: none;
+}
+.shell {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  pointer-events: none;
+  transform: translate(var(--bubble-tx, 0px), var(--bubble-ty, 0px));
+}
+.shell[data-closed] {
+  visibility: hidden;
+}
+.dock[data-placed]:not([data-dragging]) .shell {
+  transition: transform 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock .shell {
+    transition: none;
+  }
+}
+.tail {
+  position: absolute;
+  z-index: 3;
+  width: 16px;
+  height: 16px;
+  background: rgb(var(--canvas-raised));
+  pointer-events: none;
+}
+.shell[data-tail-side="bottom"] .tail {
+  left: 0;
+  bottom: -8px;
+  border-right: 1px solid rgb(var(--line));
+  border-bottom: 1px solid rgb(var(--line));
+  transform: translateX(var(--tail, 24px)) rotate(45deg);
+}
+.shell[data-tail-side="top"] .tail {
+  left: 0;
+  top: -8px;
+  border-left: 1px solid rgb(var(--line));
+  border-top: 1px solid rgb(var(--line));
+  transform: translateX(var(--tail, 24px)) rotate(45deg);
+}
+.shell[data-tail-side="left"] .tail {
+  top: 0;
+  left: -8px;
+  border-left: 1px solid rgb(var(--line));
+  border-bottom: 1px solid rgb(var(--line));
+  transform: translateY(var(--tail, 24px)) rotate(45deg);
+}
+.shell[data-tail-side="right"] .tail {
+  top: 0;
+  right: -8px;
+  border-right: 1px solid rgb(var(--line));
+  border-top: 1px solid rgb(var(--line));
+  transform: translateY(var(--tail, 24px)) rotate(45deg);
+}
 .bubble {
   pointer-events: auto;
   width: min(360px, calc(100vw - 24px));
   max-height: calc(var(--available-height, 100dvh) - var(--height) - 100px);
   overflow: auto;
   overscroll-behavior: contain;
-  margin-bottom: 12px;
   border: 1px solid rgb(var(--line));
   border-radius: 22px;
   background: rgb(var(--canvas-raised));
@@ -278,7 +367,8 @@
 .dock[data-compact-viewport]:has(.bubble:not([hidden])[role="dialog"]) {
   --height: 64px;
 }
-.dock[data-compact-viewport] .heading {
+.dock[data-compact-viewport] .heading,
+.shell .heading {
   position: static;
 }
 .heading strong {
@@ -343,8 +433,10 @@
 }
 .consentActions {
   display: flex;
+  flex-shrink: 0;
   gap: 8px;
   padding: 0 12px 12px;
+  background: rgb(var(--canvas-raised));
 }
 .consentActions button {
   flex: 1 1 0;
@@ -356,32 +448,15 @@
   font: inherit;
   font-weight: 600;
 }
-/* Clearance is a transform so the pet stays put and scroll never reflows the bubble.
-   The first placement is instant; later changes ease over 180ms. */
-.dock[data-edge="bottom"] .bubble[role="dialog"] {
-  margin-bottom: 12px;
-  transform: translateY(calc(var(--bubble-raise, 0px) * -1));
-  max-height: min(
-    calc(var(--available-height, 100dvh) - var(--height) - 100px),
-    var(--bubble-cap, 100dvh)
-  );
-}
-.dock[data-placed][data-edge="bottom"] .bubble[role="dialog"] {
-  transition: transform 180ms ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-  .dock[data-placed][data-edge="bottom"] .bubble[role="dialog"] {
-    transition: none;
-  }
-}
 .dock:has([data-dv-consent]) .bubble {
   width: min(280px, calc(100vw - 24px));
   max-height: min(220px, 38dvh, var(--bubble-cap, 100dvh));
 }
-@media (max-height: 500px) and (min-width: 431px) {
-  .dock:has([data-dv-consent]) .bubble {
-    width: min(230px, calc(100vw - 16px));
-    max-height: min(150px, 32dvh, var(--bubble-cap, 100dvh));
+@media (max-height: 500px) {
+  .dock:has([data-dv-consent]) .bubble,
+  .dock:has([data-dv-consent]) .shell .bubble {
+    width: min(280px, calc(100vw - 24px));
+    max-height: calc(var(--available-height, 100dvh) - 24px);
   }
   .dock:has([data-dv-consent]) .heading p {
     font-size: 13px;
@@ -403,4 +478,12 @@
     right: max(24px, env(safe-area-inset-right));
     bottom: calc(max(20px, env(safe-area-inset-bottom)) + var(--keyboard, 0px));
   }
+}
+.dock[data-typing] .shell .bubble,
+.dock[data-typing]:has([data-dv-consent]) .shell .bubble {
+  max-height: calc(var(--available-height, 100dvh) - var(--height) - 16px);
+}
+.dock[data-typing] textarea {
+  height: 2.4rem;
+  min-height: 0;
 }

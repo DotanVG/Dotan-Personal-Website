@@ -33,6 +33,9 @@
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    /* Keep the scrollbar's width reserved so the footer pad cannot add and
+       remove it, which would resize the page and place the bubble again. */
+    scrollbar-gutter: stable;
     /* Room to scroll the footer clear of the open Mini Dotan bubble. */
     padding-bottom: var(--dv-bubble-pad, 0px);
   }

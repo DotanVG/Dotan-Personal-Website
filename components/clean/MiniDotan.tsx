@@ -13,8 +13,8 @@ import { ContactForm, type ContactStatus } from "./ContactForm";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import {
   cycles,
-  bubbleClearance,
   bubblePad,
+  placeSpeechBubble,
   keyboardLift,
   restingBox,
   shouldReposition,
@@ -49,7 +49,15 @@ function preference(key: string, value?: boolean): boolean {
 
 export function MiniDotan() {
   const [ready, setReady] = useState(false);
-  const [state, setState] = useState<PetState>("idle");
+  const [state, setState] = useState<PetState>(() => {
+    if (typeof window === "undefined") return "hidden";
+    if (preference("hidden") || !preference("quiet")) return "hidden";
+    return "idle";
+  });
+  const [parked, setParked] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return preference("hidden");
+  });
   const [quiet, setQuiet] = useState(false);
   const [open, setOpen] = useState(false);
   const [consentOn, setConsentOn] = useState(false);
@@ -95,11 +103,19 @@ export function MiniDotan() {
   );
   const suppressClick = useRef(false);
   const reduced = useReducedMotion();
+  const keyboardOpen = useRef(false);
   const button = useRef<HTMLButtonElement>(null);
   const gear = useRef<HTMLButtonElement>(null);
   const sprite = useRef<HTMLSpanElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLElement>(null);
+  const tailSide = useRef<import("@/lib/miniDotan").TailSide | null>(null);
+  const tailFlipAt = useRef(0);
+  const tailAnchor = useRef<{ x: number; y: number } | null>(null);
+  const placeBubbleNow = useRef<() => void>(() => {});
+  // Corner snaps must land with the pet in the same frame, not slide over 180ms.
+  const instantPlace = useRef(false);
   const current = useRef({ state, open, settings, typing, edge });
   current.current = { state, open, settings, typing, edge };
   const budget = useRef({
@@ -130,8 +146,11 @@ export function MiniDotan() {
     if (gesture.moved && gesture.lift)
       glideFrom.current = button.current?.getBoundingClientRect() ?? null;
     dock.current?.removeAttribute("data-lifted");
+    dock.current?.removeAttribute("data-dragging");
     dock.current?.style.removeProperty("--drag-x");
     dock.current?.style.removeProperty("--drag-y");
+    instantPlace.current = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => placeBubbleNow.current()));
     if (gesture.moved) {
       suppressClick.current = true;
       if (!cancelled) {
@@ -158,7 +177,6 @@ export function MiniDotan() {
     if (
       !event.isPrimary ||
       event.button !== 0 ||
-      open ||
       formStatus.current === "submitting"
     )
       return;
@@ -195,6 +213,7 @@ export function MiniDotan() {
     if (!gesture.moved && Math.hypot(dx, dy) < 12) return;
     if (!gesture.moved) {
       gesture.moved = true;
+      dock.current?.setAttribute("data-dragging", "");
       gesture.walk = startWalk(dx < 0 ? -1 : 1);
       setMessage("");
       setSettings(false);
@@ -260,6 +279,7 @@ export function MiniDotan() {
       }
       dock.current?.style.setProperty("--drag-x", `${x - gesture.left}px`);
       dock.current?.style.setProperty("--drag-y", `${y - gesture.top}px`);
+      placeBubbleNow.current();
     };
     if (!dragFrame.current) dragFrame.current = requestAnimationFrame(place);
   }
@@ -278,7 +298,7 @@ export function MiniDotan() {
         { transform: "none" },
       ],
       { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" },
-    );
+    ).finished.then(() => placeBubbleNow.current()).catch(() => {});
   }, [side, edge, dragging, reduced]);
 
   /** Back from hidden: he jumps up from below the screen; the button whirls. */
@@ -289,6 +309,7 @@ export function MiniDotan() {
     setArriving(true);
     // Outlasts the 1.1 s whirl in MiniDotan.module.css.
     arriveTimer.current = setTimeout(() => setArriving(false), 1200);
+    setParked(false);
     setState(
       matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "idle"
@@ -336,7 +357,30 @@ export function MiniDotan() {
     const applyKeyboard = () => {
       const lift = keyboardLift(innerHeight, viewport?.height ?? innerHeight, viewport?.offsetTop ?? 0, typing());
       dock.current?.style.setProperty("--keyboard", `${lift}px`);
-      if (typing()) dock.current?.style.setProperty("--viewport-top", `${viewport?.offsetTop ?? 0}px`);
+      if (typing()) {
+        const seen = viewport?.height ?? innerHeight;
+        dock.current?.style.setProperty("--available-height", `${seen}px`);
+        dock.current?.style.setProperty("--viewport-top", `${viewport?.offsetTop ?? 0}px`);
+        dock.current?.setAttribute("data-typing", "");
+        if (lift >= 80) keyboardOpen.current = true;
+        instantPlace.current = true;
+        placeBubbleNow.current();
+        const field = document.activeElement;
+        const scroller = bubble.current;
+        if (field instanceof HTMLElement && scroller?.contains(field)) {
+          const fieldRect = field.getBoundingClientRect();
+          const bubbleRect = scroller.getBoundingClientRect();
+          scroller.scrollTop += fieldRect.top - bubbleRect.top - 8;
+        }
+      } else dock.current?.removeAttribute("data-typing");
+    };
+    const restorePlacement = () => {
+      if (!keyboardOpen.current || typing()) return;
+      keyboardOpen.current = false;
+      dock.current?.style.setProperty("--keyboard", "0px");
+      dock.current?.removeAttribute("data-typing");
+      instantPlace.current = true;
+      placeBubbleNow.current();
     };
     let watching = false;
     const watchKeyboard = (on: boolean) => {
@@ -355,6 +399,11 @@ export function MiniDotan() {
       const on = typing();
       watchKeyboard(on);
       if (on) applyKeyboard();
+      else restorePlacement();
+    };
+    const onViewport = () => {
+      if (typing()) applyKeyboard();
+      else restorePlacement();
     };
     let focusTimer: ReturnType<typeof setTimeout> | undefined;
     const onBlur = () => {
@@ -362,6 +411,7 @@ export function MiniDotan() {
       focusTimer = setTimeout(onFocus, 0);
     };
     applyChrome();
+    viewport?.addEventListener("resize", onViewport);
     let width = innerWidth;
     let height = innerHeight;
     const onResize = () => {
@@ -382,6 +432,7 @@ export function MiniDotan() {
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", onBlur);
       watchKeyboard(false);
+      viewport?.removeEventListener("resize", onViewport);
     };
   }, [ready, finishDrag]);
 
@@ -978,48 +1029,110 @@ export function MiniDotan() {
   useLayoutEffect(() => {
     const dockEl = dock.current;
     if (!ready || !dockEl) return;
+    let placedFrame = 0;
     const place = () => {
+      if (dockEl.getAnimations().some((anim) => anim.playState === "running")) return;
       const dialog = bubble.current;
-      const setPad = (bubbleTop: number) => {
-        document.documentElement.style.setProperty("--dv-bubble-pad", `${bubblePad(innerHeight, bubbleTop)}px`);
-      };
-      if (!dialog || dialog.hidden || dockEl.dataset.edge === "top") {
-        dockEl.style.setProperty("--bubble-raise", "0px");
-        setPad(innerHeight);
+      const wrap = shell.current;
+      const pet = button.current?.getBoundingClientRect();
+      if (!dialog || !wrap || wrap.hasAttribute("data-closed") || !pet || pet.width < 1) {
+        if (wrap?.hasAttribute("data-closed")) {
+          dockEl.removeAttribute("data-placed");
+          cancelAnimationFrame(placedFrame);
+        }
+        document.documentElement.style.setProperty("--dv-bubble-pad", "0px");
         return;
       }
-      // offsetTop ignores the clearance translate, so a running transition
-      // cannot feed back into the next raise.
-      const dockRect = dockEl.getBoundingClientRect();
-      const rect = {
-        x: dockRect.left + dialog.offsetLeft,
-        y: dockRect.top + dialog.offsetTop,
-        width: dialog.offsetWidth,
-        height: dialog.offsetHeight,
+      // scrollHeight is the uncapped content, so a later place() does not have to
+      // drop max-height (that flash is a layout shift on a short phone).
+      let size = { width: dialog.offsetWidth, height: Math.max(dialog.offsetHeight, dialog.scrollHeight) };
+      const viewport = window.visualViewport;
+      const typingNow = dockEl.hasAttribute("data-typing");
+      const headerBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 64;
+      const lift = keyboardLift(innerHeight, viewport?.height ?? innerHeight, viewport?.offsetTop ?? 0, typingNow);
+      const keyboard = lift >= 80;
+      const safe = {
+        width: viewport?.width ?? innerWidth,
+        height: typingNow ? (viewport?.height ?? innerHeight) : innerHeight,
+        insetTop: Math.max(typingNow ? (viewport?.offsetTop ?? 0) : 0, drag.current ? 0 : headerBottom),
+        insetRight: 0,
+        insetBottom: 0,
+        insetLeft: 0,
       };
-      const ctas = [...document.querySelectorAll<HTMLElement>("#top a")].map((el) => restingBox(el));
-      const header = document.querySelector("header");
-      const headerBox = header ? restingBox(header) : null;
-      const headerBottom = headerBox ? headerBox.y + headerBox.height : 64;
-      const next = bubbleClearance(
-        { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      const ctas = window.scrollY < 1
+        ? [...document.querySelectorAll<HTMLElement>("#top a")].map((el) => restingBox(el))
+        : [];
+      const footerHeight = document.querySelector("footer")?.offsetHeight ?? 0;
+      const input = {
+        pet: { x: pet.x, y: pet.y, width: pet.width, height: pet.height },
+        size,
+        viewport: safe,
         ctas,
-        headerBottom,
-      );
-      dockEl.style.setProperty("--bubble-raise", `${next.raise}px`);
-      dockEl.style.setProperty("--bubble-cap", `${next.cap}px`);
-      setPad(rect.y - next.raise);
+        current: tailSide.current,
+        elapsedMs: tailSide.current ? performance.now() - tailFlipAt.current : undefined,
+        anchor: tailAnchor.current,
+        parkAbove: !drag.current,
+        floor: !drag.current && !keyboard && footerHeight ? innerHeight - footerHeight : undefined,
+      };
+      let next = placeSpeechBubble(input);
+      let cap = keyboard ? undefined : next.cap;
+      if (cap != null && size.height > cap + 1) {
+        dialog.style.maxHeight = `${cap}px`;
+        size = { width: dialog.offsetWidth, height: dialog.offsetHeight };
+        next = placeSpeechBubble({ ...input, size });
+        cap = next.cap ?? cap;
+      }
+      dialog.style.maxHeight = cap != null ? `${cap}px` : "";
+      if (keyboard || consentWithForm || !consentOn) dialog.style.height = "";
+      else if (!dialog.style.height) dialog.style.height = `${Math.ceil(dialog.scrollHeight)}px`;
+      if (!tailSide.current || tailSide.current !== next.side) tailFlipAt.current = performance.now();
+      tailSide.current = next.side;
+      tailAnchor.current = next.anchor;
+      dialog.setAttribute("data-tail-side", next.side);
+      wrap.setAttribute("data-tail-side", next.side);
+      const dockRect = dockEl.getBoundingClientRect();
+      // First placement of this open, and any snap, is committed with the
+      // transition off. data-placed (the 180ms ease) arms on the next frame,
+      // so it cannot ease the bubble out from ty 0.
+      const instant = instantPlace.current || !dockEl.hasAttribute("data-placed");
+      if (instant) dockEl.removeAttribute("data-placed");
+      wrap.style.setProperty("--bubble-tx", `${next.x - dockRect.x}px`);
+      wrap.style.setProperty("--bubble-ty", `${next.y - dockRect.y}px`);
+      wrap.style.setProperty("--tail", `${next.tail}px`);
+      if (instant) {
+        void wrap.offsetWidth;
+        instantPlace.current = false;
+        cancelAnimationFrame(placedFrame);
+        placedFrame = requestAnimationFrame(() => {
+          if (shell.current?.hasAttribute("data-closed")) return;
+          dockEl.setAttribute("data-placed", "");
+        });
+      }
+      if (drag.current) return;
+      const footer = document.querySelector("footer");
+      const nav = document.querySelector("header")?.getBoundingClientRect().bottom ?? 64;
+      document.documentElement.style.setProperty("--dv-bubble-pad", `${bubblePad({
+        viewportHeight: innerHeight,
+        navBottom: nav,
+        footerHeight: footer?.offsetHeight ?? 0,
+        bubbleTop: next.y,
+        bubbleBottom: next.y + size.height,
+      })}px`);
     };
+    placeBubbleNow.current = place;
     place();
-    let arm2 = 0;
-    const arm = requestAnimationFrame(() => {
-      place();
-      arm2 = requestAnimationFrame(() => dockEl.setAttribute("data-placed", ""));
-    });
     const hero = document.getElementById("top");
     const ctas = document.querySelector("[data-hero-ctas]");
-    const observer = new ResizeObserver(() => place());
+    const observer = new ResizeObserver(() => {
+      // A URL-bar height change resizes the hero. Ignore it, same as window resize.
+      if (innerWidth === width && Math.abs(innerHeight - height) > 0 && Math.abs(innerHeight - height) < 150) return;
+      width = innerWidth;
+      height = innerHeight;
+      place();
+    });
     if (ctas) observer.observe(ctas);
+    const footer = document.querySelector("footer");
+    if (footer) observer.observe(footer);
     const onSettle = () => place();
     hero?.addEventListener("animationend", onSettle);
     hero?.addEventListener("transitionend", onSettle);
@@ -1037,8 +1150,7 @@ export function MiniDotan() {
     window.addEventListener("resize", onResize);
     document.fonts?.ready.then(place).catch(() => {});
     return () => {
-      cancelAnimationFrame(arm);
-      cancelAnimationFrame(arm2);
+      cancelAnimationFrame(placedFrame);
       observer.disconnect();
       document.documentElement.style.removeProperty("--dv-bubble-pad");
       hero?.removeEventListener("animationend", onSettle);
@@ -1046,7 +1158,7 @@ export function MiniDotan() {
       document.removeEventListener("dv-hero-cta-settled", onSettle);
       window.removeEventListener("resize", onResize);
     };
-  }, [ready, open, consentOn, consentWithForm, edge]);
+  }, [ready, open, consentOn, consentWithForm, edge, side]);
 
   useEffect(() => {
     if (!ready) return;
@@ -1153,11 +1265,13 @@ export function MiniDotan() {
         }
       }}
     >
+      <div ref={shell} className={styles.shell} data-closed={open ? undefined : ""}>
+      <span className={styles.tail} aria-hidden="true" />
       <div
         id="mini-dotan-contact"
         ref={bubble}
-        hidden={!open}
         role="dialog"
+        data-tail-side="bottom"
         aria-label={consentOn && !consentWithForm ? (isHebrewConsent() ? consentCopy.he.label : consentCopy.en.label) : "Contact Dotan"}
         aria-live={consentOn ? "polite" : undefined}
         className={styles.bubble}
@@ -1183,6 +1297,7 @@ export function MiniDotan() {
             <ContactForm compact onStatusChange={statusChanged} />
           </>
         )}
+      </div>
       </div>
       {!open && message && !mute && (
         <div className={`${styles.bubble} ${styles.message}`}>
@@ -1221,6 +1336,7 @@ export function MiniDotan() {
             type="button"
             onClick={() => {
               preference("hidden", true);
+              setParked(true);
               setSettings(false);
               setMessage("");
               setState("hidden");
@@ -1233,8 +1349,9 @@ export function MiniDotan() {
         </div>
       )}
       <div className={styles.controls}>
-        {!hidden && (
+        {(!hidden || !parked) && (
         <button
+          data-ghost={hidden ? "" : undefined}
           ref={button}
           type="button"
           aria-label="Contact Dotan"
@@ -1280,7 +1397,20 @@ export function MiniDotan() {
             }
             setMessage("");
             setSettings(false);
-            if (window.dvConsent?.prompting) setConsentWithForm(true);
+            if (open) {
+              // closed -> consent only -> form revealed -> closed. Reopening
+              // starts at consent only and never records a choice.
+              if (window.dvConsent?.prompting && !consentWithForm) {
+                setConsentWithForm(true);
+                setState(formStatus.current === "idle" ? "contact-open" : formStatus.current);
+                return;
+              }
+              setConsentWithForm(false);
+              setOpen(false);
+              setState(formStatus.current === "submitting" ? "submitting" : "idle");
+              return;
+            }
+            setConsentWithForm(false);
             setOpen(true);
             setState(
               formStatus.current === "idle"
@@ -1331,14 +1461,16 @@ export function MiniDotan() {
 function ConsentInBubble() {
   const copy = isHebrewConsent() ? consentCopy.he : consentCopy.en;
   return (
-    <div data-dv-consent="" lang={copy === consentCopy.he ? "he" : "en"} dir={copy === consentCopy.he ? "rtl" : "ltr"}>
-      <div className={styles.heading}>
-        <p data-dv-consent-text="">{copy.text}</p>
-        <button type="button" data-dvc="close" aria-label={copy.close} onClick={() => window.dvConsent?.reject()}>
-          ×
-        </button>
+    <div className={styles.consentPane} data-dv-consent="" lang={copy === consentCopy.he ? "he" : "en"} dir={copy === consentCopy.he ? "rtl" : "ltr"}>
+      <div className={styles.consentBody}>
+        <div className={styles.heading}>
+          <p data-dv-consent-text="">{copy.text}</p>
+          <button type="button" data-dvc="close" aria-label={copy.close} onClick={() => window.dvConsent?.reject()}>
+            ×
+          </button>
+        </div>
+        <a className={styles.consentLink} href="/privacy">{copy.privacy}</a>
       </div>
-      <a className={styles.consentLink} href="/privacy">{copy.privacy}</a>
       <div className={styles.consentActions}>
         <button type="button" data-dvc="accept" onClick={() => window.dvConsent?.accept()}>{copy.accept}</button>
         <button type="button" data-dvc="reject" onClick={() => window.dvConsent?.reject()}>{copy.reject}</button>
