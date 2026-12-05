@@ -280,13 +280,11 @@ test('skin copy matches the spec, in both languages', () => {
   assert.equal(consentCopy.en.accept, 'Accept');
   assert.equal(consentCopy.en.reject, 'No thanks');
   assert.equal(consentCopy.en.settings, 'Privacy settings');
-  const css = readFileSync(new URL('../components/clean/ConsentSkin.module.css', import.meta.url), 'utf8');
-  assert.match(css, /animation: dv-skin-in 200ms ease-out/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
-  assert.match(css, /\.skin \{\s*animation: none;\s*\}/);
-  assert.match(css, /spritesheet\.webp/);
-  assert.match(css, /calc\(var\(--face\) \* 768px \/ 44\)/);
-  assert.doesNotMatch(css, /768px \* var\(--face\)/);
+  const pet = readFileSync(new URL('../components/clean/MiniDotan.tsx', import.meta.url), 'utf8');
+  assert.match(pet, /data-dv-consent/);
+  assert.match(pet, /consentCopy/);
+  assert.doesNotMatch(readFileSync(new URL('../app/layout.tsx', import.meta.url), 'utf8'), /ConsentSkin/);
+  assert.doesNotMatch(readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8'), /data-dv-consent-skin/);
 });
 
 function makeButton(doc) {

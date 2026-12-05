@@ -3,7 +3,6 @@ import { Inter, Inter_Tight, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { themeBootScript } from "@/lib/theme";
 import { AnalyticsProvider } from "@/components/providers/AnalyticsProvider";
-import { ConsentSkin } from "@/components/clean/ConsentSkin";
 import { profileJsonLd, site } from "@/content/site";
 import "./globals.css";
 
@@ -95,7 +94,7 @@ export default function RootLayout({
     >
       <head>
         <script id="theme-boot" dangerouslySetInnerHTML={{ __html: themeBootScript }} />
-        {/* Shared consent core (same file in every GA site). UI is ConsentSkin. */}
+        {/* Shared consent core (same file in every GA site). The pet renders the prompt. */}
         <script
           src="/consent.js"
           defer
@@ -113,10 +112,7 @@ export default function RootLayout({
         <noscript>
           <style>{`[data-scroll-reveal] { opacity: 1 !important; transform: none !important; }`}</style>
         </noscript>
-        <ThemeProvider>
-          {children}
-          <ConsentSkin />
-        </ThemeProvider>
+        <ThemeProvider>{children}</ThemeProvider>
         <AnalyticsProvider />
         <script
           type="application/ld+json"

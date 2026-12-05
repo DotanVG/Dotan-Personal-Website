@@ -12,7 +12,7 @@ mkdirSync(OUT, { recursive: true });
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Launch installed Chrome with GPU enabled (headless). */
-export async function launch({ width = 1440, height = 900, mobile = false, touch = mobile, reducedMotion = "no-preference", init } = {}) {
+export async function launch({ width = 1440, height = 900, mobile = false, touch = mobile, reducedMotion = "no-preference", init, consent = "denied" } = {}) {
   const browser = await chromium.launch({
     channel: process.env.E2E_CHANNEL ?? "chrome",
     headless: process.env.E2E_HEADED ? false : true,
@@ -26,6 +26,16 @@ export async function launch({ width = 1440, height = 900, mobile = false, touch
     reducedMotion,
   });
   if (init) await context.addInitScript(init);
+  // Specs that are not about the prompt expect the pet after a choice.
+  if (consent === "denied") {
+    await context.addInitScript(() => {
+      try {
+        if (!localStorage.getItem("dv-consent")) {
+          localStorage.setItem("dv-consent", JSON.stringify({ v: 2, analytics: "denied", at: "2026-12-05T00:00:00.000Z" }));
+        }
+      } catch { /* private mode */ }
+    });
+  }
   const page = await context.newPage();
   // Never talk to third parties from tests (analytics, social proof, the contact form).
   await page.route(/googletagmanager|google-analytics|provesrc|formspree/, (r) => r.abort());

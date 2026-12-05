@@ -13,6 +13,8 @@ import { ContactForm, type ContactStatus } from "./ContactForm";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import {
   cycles,
+  bubbleClearance,
+  layoutBox,
   clampPetDrag,
   liftTarget,
   lookPose,
@@ -24,6 +26,7 @@ import {
   type Walk,
 } from "@/lib/miniDotan";
 import { experience } from "@/content/experience";
+import { consentCopy, isHebrewConsent } from "@/lib/consentCopy";
 import styles from "./MiniDotan.module.css";
 
 /** Compiled out of production builds (see next.config.ts). */
@@ -46,6 +49,9 @@ export function MiniDotan() {
   const [state, setState] = useState<PetState>("idle");
   const [quiet, setQuiet] = useState(false);
   const [open, setOpen] = useState(false);
+  const [consentOn, setConsentOn] = useState(false);
+  const [consentWithForm, setConsentWithForm] = useState(false);
+  const consentAuto = useRef(false);
   const [settings, setSettings] = useState(false);
   const [message, setMessage] = useState("");
   const [visible, setVisible] = useState(true);
@@ -893,10 +899,116 @@ export function MiniDotan() {
   }, [ready, hidden, reduced, mute]);
 
   useEffect(() => {
-    if (!open) return;
+    const sync = () => setConsentOn(!!window.dvConsent?.prompting);
+    sync();
+    document.addEventListener("dv-consent-open", sync);
+    document.addEventListener("dv-consent-close", sync);
+    return () => {
+      document.removeEventListener("dv-consent-open", sync);
+      document.removeEventListener("dv-consent-close", sync);
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    if (!consentOn) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      const inConsent = target instanceof Element && !!target.closest("[data-dv-consent]");
+      if (event.key !== "Escape" || !window.dvConsent?.prompting || !inConsent) return;
+      event.preventDefault();
+      event.stopPropagation();
+      window.dvConsent.reject();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [consentOn]);
+
+  const consentWas = useRef(false);
+  const returnFocus = useRef(false);
+  useLayoutEffect(() => {
+    const dockEl = dock.current;
+    if (!ready || !dockEl) return;
+    const place = () => {
+      const dialog = bubble.current;
+      if (!dialog || dialog.hidden || dockEl.dataset.edge === "top") {
+        dockEl.style.setProperty("--bubble-raise", "0px");
+        return;
+      }
+      const raiseNow = Number.parseFloat(dockEl.style.getPropertyValue("--bubble-raise") || "0") || 0;
+      const rect = dialog.getBoundingClientRect();
+      const ctas = [...document.querySelectorAll("#top a")].map((el) => layoutBox(el));
+      const header = document.querySelector("header");
+      const headerBox = header ? layoutBox(header) : null;
+      const headerBottom = headerBox ? headerBox.y + headerBox.height : 64;
+      const next = bubbleClearance(
+        { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        ctas,
+        headerBottom,
+        raiseNow,
+      );
+      dockEl.style.setProperty("--bubble-raise", `${next.raise}px`);
+      dockEl.style.setProperty("--bubble-cap", `${next.cap}px`);
+    };
+    place();
+    const hero = document.getElementById("top");
+    const ctas = document.querySelector("[data-hero-ctas]");
+    const observer = new ResizeObserver(place);
+    if (hero) observer.observe(hero);
+    if (ctas) observer.observe(ctas);
+    const onSettle = () => place();
+    hero?.addEventListener("animationend", onSettle);
+    hero?.addEventListener("transitionend", onSettle);
+    document.addEventListener("dv-hero-cta-settled", onSettle);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, { passive: true });
+    window.visualViewport?.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("scroll", place);
+    document.fonts?.ready.then(place).catch(() => {});
+    return () => {
+      observer.disconnect();
+      hero?.removeEventListener("animationend", onSettle);
+      hero?.removeEventListener("transitionend", onSettle);
+      document.removeEventListener("dv-hero-cta-settled", onSettle);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place);
+      window.visualViewport?.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("scroll", place);
+    };
+  }, [ready, open, consentOn, consentWithForm, edge]);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (consentOn && !consentWas.current) {
+      consentAuto.current = true;
+      setMessage("");
+      setSettings(false);
+      setConsentWithForm(false);
+      setOpen(true);
+      setState("contact-open");
+    } else if (!consentOn && consentWas.current) {
+      returnFocus.current = true;
+      setConsentWithForm(false);
+      setOpen(false);
+      setState("idle");
+    }
+    consentWas.current = consentOn;
+  }, [consentOn, ready]);
+
+  useEffect(() => {
+    if (consentOn || hidden || !returnFocus.current) return;
+    returnFocus.current = false;
+    button.current?.focus({ preventScroll: true });
+  }, [consentOn, hidden]);
+
+  useEffect(() => {
+    if (!open || consentAuto.current) {
+      consentAuto.current = false;
+      return;
+    }
     const focus = () => {
       const target =
         bubble.current?.querySelector<HTMLElement>("input:not(:disabled)") ??
+        bubble.current?.querySelector<HTMLElement>("[data-dvc='accept']") ??
         bubble.current?.querySelector<HTMLElement>("button");
       target?.focus({ preventScroll: true });
     };
@@ -908,7 +1020,7 @@ export function MiniDotan() {
     if (bubble.current)
       observer.observe(bubble.current, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [open]);
+  }, [open, consentWithForm]);
 
   function close() {
     setOpen(false);
@@ -955,6 +1067,14 @@ export function MiniDotan() {
       aria-label="Mini Dotan companion"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
+          const inConsent = event.target instanceof Element && !!event.target.closest("[data-dv-consent]");
+          if (window.dvConsent?.prompting) {
+            if (inConsent) {
+              event.stopPropagation();
+              window.dvConsent.reject();
+            }
+            return;
+          }
           event.stopPropagation();
           finishDrag(true);
           close();
@@ -966,19 +1086,31 @@ export function MiniDotan() {
         ref={bubble}
         hidden={!open}
         role="dialog"
-        aria-label="Contact Dotan"
+        aria-label={consentOn && !consentWithForm ? (isHebrewConsent() ? consentCopy.he.label : consentCopy.en.label) : "Contact Dotan"}
+        aria-live={consentOn ? "polite" : undefined}
         className={styles.bubble}
       >
-        <div className={styles.heading}>
-          <div>
-            <strong>Let’s build something.</strong>
-            <p>A note straight to Dotan.</p>
-          </div>
-          <button type="button" aria-label="Close contact form" onClick={close}>
-            ×
-          </button>
-        </div>
-        <ContactForm compact onStatusChange={statusChanged} />
+        {consentOn && <ConsentInBubble />}
+        {(!consentOn || consentWithForm) && (
+          <>
+            <div className={styles.heading}>
+              <div>
+                <strong>Let’s build something.</strong>
+                <p>A note straight to Dotan.</p>
+              </div>
+              <button type="button" aria-label="Close contact form" onClick={() => {
+                if (window.dvConsent?.prompting) {
+                  setConsentWithForm(false);
+                  return;
+                }
+                close();
+              }}>
+                ×
+              </button>
+            </div>
+            <ContactForm compact onStatusChange={statusChanged} />
+          </>
+        )}
       </div>
       {!open && message && !mute && (
         <div className={`${styles.bubble} ${styles.message}`}>
@@ -1076,6 +1208,7 @@ export function MiniDotan() {
             }
             setMessage("");
             setSettings(false);
+            if (window.dvConsent?.prompting) setConsentWithForm(true);
             setOpen(true);
             setState(
               formStatus.current === "idle"
@@ -1119,7 +1252,26 @@ export function MiniDotan() {
       </div>
     </aside>
     </>,
-    document.body,
+    document.getElementById("dv-consent-root") ?? document.body,
+  );
+}
+
+function ConsentInBubble() {
+  const copy = isHebrewConsent() ? consentCopy.he : consentCopy.en;
+  return (
+    <div data-dv-consent="" lang={copy === consentCopy.he ? "he" : "en"} dir={copy === consentCopy.he ? "rtl" : "ltr"}>
+      <div className={styles.heading}>
+        <p data-dv-consent-text="">{copy.text}</p>
+        <button type="button" data-dvc="close" aria-label={copy.close} onClick={() => window.dvConsent?.reject()}>
+          ×
+        </button>
+      </div>
+      <a className={styles.consentLink} href="/privacy">{copy.privacy}</a>
+      <div className={styles.consentActions}>
+        <button type="button" data-dvc="accept" onClick={() => window.dvConsent?.accept()}>{copy.accept}</button>
+        <button type="button" data-dvc="reject" onClick={() => window.dvConsent?.reject()}>{copy.reject}</button>
+      </div>
+    </div>
   );
 }
 
