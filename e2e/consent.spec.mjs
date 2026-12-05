@@ -10,8 +10,8 @@ import { BASE, realErrors } from "./lib.mjs";
 const GA = /google-analytics\.com|googletagmanager\.com|g\.doubleclick\.net/;
 const PROVE = /cdn\.provesrc\.com/;
 const VIEWPORTS = [
-  [375, 667], [667, 375], [390, 844], [844, 390],
-  [1366, 600], [1366, 768], [1440, 900], [1920, 1080],
+  [360, 800], [375, 667], [390, 844], [667, 375], [844, 390],
+  [768, 1024], [1366, 600], [1366, 768], [1440, 900], [1920, 1080],
 ];
 const SHOTS = [[375, 667], [844, 390], [1440, 900]];
 
@@ -213,6 +213,7 @@ test("Mini Dotan covers none of the hero CTAs", { timeout: 180000 }, async () =>
       await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
       const skin = page.locator("[data-dv-consent-skin]");
       await skin.waitFor();
+      await page.locator("[data-mini-dotan]").waitFor();
       await page.waitForTimeout(250);
       const skinBox = await skin.boundingBox();
       assert.ok(skinBox, `${width}x${height} skin has a box`);
@@ -228,8 +229,25 @@ test("Mini Dotan covers none of the hero CTAs", { timeout: 180000 }, async () =>
       let covered = 0;
       for (const box of boxes) covered += overlapArea(skinBox, box);
       const lines = await lineCount(page);
-      rows.push({ viewport: `${width}x${height}`, covered, lines: Number(lines.toFixed(2)), skin: skinBox });
+      const pet = await page.locator("[data-mini-dotan]").boundingBox();
+      const petCovered = overlapArea(skinBox, pet);
+      let headerCovered = 0;
+      if (width > height && height <= 420) {
+        const brand = await page.locator("header a").first().boundingBox();
+        const eyebrow = await page.locator("#top p").first().boundingBox();
+        headerCovered = overlapArea(brand, eyebrow);
+      }
+      rows.push({
+        viewport: `${width}x${height}`,
+        covered,
+        petCovered,
+        headerCovered,
+        lines: Number(lines.toFixed(2)),
+        skin: skinBox,
+      });
       assert.equal(covered, 0, `${width}x${height} covers ${covered}px of hero CTAs`);
+      assert.equal(petCovered, 0, `${width}x${height} covers ${petCovered}px of the Mini Dotan pet`);
+      assert.equal(headerCovered, 0, `${width}x${height} eyebrow covers ${headerCovered}px of the header brand`);
       assert.ok(lines <= 2.2, `${width}x${height} copy is ${lines} lines`);
     }
     writeFileSync(path.join(ART, "overlap.json"), JSON.stringify(rows, null, 2));
@@ -263,11 +281,13 @@ test("Escape rejects, and Tab plus Enter can reject, with no GA", { timeout: 600
     });
     assert.equal(clickable, true, "the prompt does not block the page");
     let focused = "";
-    for (let i = 0; i < 150 && focused !== "reject"; i += 1) {
+    let tabs = 0;
+    for (; tabs < 12 && focused !== "reject"; tabs += 1) {
       await keys.page.keyboard.press("Tab");
       focused = await keys.page.evaluate(() => document.activeElement?.getAttribute("data-dvc") || "");
     }
     assert.equal(focused, "reject", "No thanks is reachable by Tab");
+    assert.ok(tabs <= 8, `prompt took ${tabs} Tabs`);
     await keys.page.keyboard.press("Enter");
     await keys.page.waitForFunction(() => window.dvConsent.get() === "denied");
     assert.equal(await keys.page.locator("[data-dv-consent-skin]").count(), 0);
@@ -315,6 +335,60 @@ test("screenshots: light and dark, Hebrew and English, three viewports", { timeo
         }
       }
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("revoke removes the ProveSource tag without a reload", { timeout: 60000 }, async () => {
+  const { browser, page, hits, logs } = await launch({ prodHost: true, width: 1280, height: 800 });
+  try {
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await page.locator('[data-dvc="accept"]').click();
+    await page.waitForFunction(() => document.querySelector('script[src*="cdn.provesrc.com/provesrc.js"]'));
+    const before = hits.filter((url) => PROVE.test(url)).length;
+    assert.equal(before, 1);
+    await page.evaluate(() => window.dvConsent.open());
+    await page.locator('[data-dvc="reject"]').click();
+    await page.waitForFunction(() => !document.querySelector('#dv-provesrc, script[src*="cdn.provesrc.com/provesrc.js"]'));
+    await page.waitForTimeout(400);
+    assert.equal(hits.filter((url) => PROVE.test(url)).length, before, "revoke does not request ProveSource again");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the consent avatar sprite paints a frame", { timeout: 60000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844 });
+  try {
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    const face = page.locator("[data-dv-consent-face]");
+    await face.waitFor();
+    await page.waitForTimeout(200);
+    await face.screenshot({ path: path.join(ART, "avatar-face.png") });
+    const opaque = await page.evaluate(async () => {
+      const node = document.querySelector("[data-dv-consent-face]");
+      const style = getComputedStyle(node);
+      const match = /url\("?(.*?)"?\)/.exec(style.backgroundImage || "");
+      if (!match || node.clientWidth < 8) return 0;
+      const img = new Image();
+      img.src = match[1];
+      await img.decode();
+      const size = style.backgroundSize.split(/\s+/).map((part) => parseFloat(part));
+      const pos = style.backgroundPosition.split(/\s+/).map((part) => parseFloat(part));
+      const canvas = document.createElement("canvas");
+      canvas.width = node.clientWidth;
+      canvas.height = node.clientHeight;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, pos[0], pos[1], size[0], size[1]);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let count = 0;
+      for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 16) count += 1;
+      return count;
+    });
+    assert.ok(opaque > 20, `avatar painted ${opaque} opaque pixels`);
+    assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
   }

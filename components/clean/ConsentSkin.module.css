@@ -1,5 +1,5 @@
 .skin {
-  --face: 56px;
+  --face: 56;
   position: fixed;
   z-index: 60;
   bottom: max(8px, env(safe-area-inset-bottom));
@@ -104,19 +104,20 @@
 }
 
 .face {
-  width: var(--face);
-  height: var(--face);
+  width: calc(var(--face) * 1px);
+  height: calc(var(--face) * 1px);
   border-radius: 18px;
   background: url("/pets/mini-dotan/spritesheet.webp") no-repeat;
-  background-size: calc(768px * var(--face) / 44) calc(1144px * var(--face) / 44);
-  background-position: calc(-22px * var(--face) / 44) calc(1px * var(--face) / 44);
+  /* --face is unitless. Multiplying two lengths (px * px) is invalid and paints nothing. */
+  background-size: calc(var(--face) * 768px / 44) calc(var(--face) * 1144px / 44);
+  background-position: calc(var(--face) * -22px / 44) calc(var(--face) * 1px / 44);
   filter: drop-shadow(0 8px 16px rgb(0 0 0 / 0.18));
 }
 
 /* Phone: smaller character, bubble stays above him. */
 @media (max-width: 767px) {
   .skin {
-    --face: 44px;
+    --face: 44;
     width: min(352px, calc(100vw - 12px));
   }
   .bubble {
@@ -130,7 +131,7 @@
 /* Short laptops: the hero fills the screen, so both the type and the prompt shrink. */
 @media (max-height: 640px) {
   .skin {
-    --face: 40px;
+    --face: 40;
     width: min(300px, calc(100vw - 16px));
     gap: 4px;
   }
@@ -154,21 +155,28 @@
 /* Landscape phones: one short cluster in the corner, hero copy tucked up. */
 @media (max-height: 420px) {
   .skin {
-    --face: 32px;
+    --face: 24;
     width: min(270px, 52vw);
-    gap: 2px;
-    bottom: 6px;
+    gap: 0px;
+    bottom: 4px;
   }
   .bubble {
-    padding: 6px 24px 6px 8px;
+    padding: 4px 22px 4px 8px;
     font-size: 11.5px;
-    line-height: 1.2;
+    line-height: 1.15;
   }
   .skin[dir="rtl"] .bubble {
-    padding: 6px 8px 6px 24px;
+    padding: 4px 8px 4px 22px;
   }
   .link {
-    margin-top: 1px;
+    margin-top: 0;
+  }
+  .actions {
+    margin-top: 2px;
+  }
+  .actions button {
+    min-height: 26px;
+    padding: 1px 6px;
   }
 }
 

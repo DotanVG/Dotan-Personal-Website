@@ -12,7 +12,7 @@ export function ConsentSkin() {
   const [root, setRoot] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
-    setRoot(document.body);
+    setRoot(document.getElementById("dv-consent-root") || document.body);
     setHe(isHebrewConsent());
     const sync = () => setOpen(!!window.dvConsent?.prompting);
     sync();
@@ -31,6 +31,28 @@ export function ConsentSkin() {
       document.removeEventListener("keydown", onKey, true);
     };
   }, []);
+
+  useEffect(() => {
+    if (!open) {
+      document.documentElement.style.removeProperty("--dv-consent-stack");
+      return;
+    }
+    const skin = document.querySelector("[data-dv-consent-skin]");
+    if (!skin) return;
+    const fit = () => {
+      document.documentElement.style.setProperty(
+        "--dv-consent-stack",
+        `${Math.ceil(skin.getBoundingClientRect().height) + 24}px`,
+      );
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(skin);
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.removeProperty("--dv-consent-stack");
+    };
+  }, [open]);
 
   if (!open || !root) return null;
   const copy = he ? consentCopy.he : consentCopy.en;
@@ -69,7 +91,7 @@ export function ConsentSkin() {
           </button>
         </div>
       </div>
-      <div className={styles.face} aria-hidden="true" />
+      <div className={styles.face} data-dv-consent-face="" aria-hidden="true" />
     </div>,
     root,
   );

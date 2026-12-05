@@ -7,10 +7,10 @@
 - Pushes Google Consent Mode v2 `default` = denied for `analytics_storage`, `ad_storage`, `ad_user_data`, and `ad_personalization` before any tag.
 - Stores the choice in `localStorage` key `dv-consent` as `{ v, analytics, at }`. `v` is the storage version (currently 2). A different `v` is ignored, so a version bump shows the prompt again.
 - Loads `gtag.js` only after Accept, only on a configured measurement host, and only once per page. The consent `update` to `granted` is queued first.
-- Loads ProveSource only after Accept, and only when a key is configured. Reject never inserts a gtag or ProveSource script.
+- Loads ProveSource only after Accept, and only when a key is configured and the host is a production GA host or local dev (`localhost`, `127.0.0.1`, `[::1]`). Staging and preview hosts do not load it. Reject removes the ProveSource script tags and drops the stub. Code that already ran stays in memory until the page reloads; no further request is made until the next Accept.
 - If the page is in an iframe (`window.top !== window.self`) or the hostname is not an own host: no prompt, no GA, no ProveSource. `open`, `accept`, and `reject` do nothing.
 
-Own hosts built into the file: `dotanv.vercel.app`, `beat-em-pie.vercel.app`, `count-dawn.vercel.app`, `orbital-breach.vercel.app`, `dotkemon.vercel.app`, `localhost`, `127.0.0.1`, `[::1]`. `ownHosts` in config is added to that list.
+Own hosts built into the file: `dotanv.vercel.app`, `beat-em-pie.vercel.app`, `count-dawn.vercel.app`, `orbital-breach.vercel.app`, `dotkemon.vercel.app`, `localhost`, `127.0.0.1`, `[::1]`. `ownHosts` in config is added to that list. A single `*` in a host pattern matches one label with no dots, so `dotanv-*-dotanvgs-projects.vercel.app` covers this project's Vercel preview hostnames.
 
 GA loads only when `location.hostname` is in `hosts`. An empty host list loads no GA. That is the production host gate.
 

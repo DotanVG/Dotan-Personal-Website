@@ -53,7 +53,7 @@ const en: Section[] = [
   {
     title: "Hosting and cookieless statistics",
     body: [
-      <>The sites are hosted on Vercel. Like any web server, Vercel processes your IP address and request details to deliver pages and protect against abuse; runtime logs are kept for no more than one day under Vercel&apos;s documented log retention for the Hobby and Pro plans (build logs are kept with the deployment).</>,
+      <>The websites are hosted on Vercel. The Orbital Breach game server runs on Render, with Cloudflare in front of that server. Like any web server, Vercel processes your IP address and request details to deliver pages and protect against abuse; runtime logs are kept for no more than one day under Vercel&apos;s documented log retention for the Hobby and Pro plans (build logs are kept with the deployment).</>,
       <>Vercel Web Analytics / Speed Insights count visits and page speed without cookies; query strings and fragments are removed before sending.</>,
     ],
   },
@@ -74,7 +74,7 @@ const en: Section[] = [
     body: [
       <>Games keep scores, settings and progress in your browser&apos;s local storage. This stays on your device and is not sent to me. Your cookie choice is stored the same way (<code>dv-consent</code>). Clear site data in your browser to remove it.</>,
       <>Online play (Orbital Breach, Dotkémon) connects your browser to a game server or directly to other players (peer to peer). The server sees your IP address and the name you type for the match; it is used only to run the match. Dotkémon: names and room state exist only in the game server&apos;s memory while the room is open and disappear when it closes; your IP address is held in memory for about a minute for rate limiting; there is no database or file storage, and the server&apos;s operational log may contain the network address headers of one request per server restart plus aggregate usage counters, never names.</>,
-      <>Orbital Breach: the match runs through a game server over a WebSocket, not a direct link between players. The name you type, the room and the match stay in the server&apos;s memory while the room is open and are removed when you leave; an empty room closes. Your IP address is held in memory for about a minute to limit join attempts. There is no database. The server&apos;s log records that it started, and the error if startup fails. It does not record player names.</>,
+      <>Orbital Breach: the match runs through a game server over a WebSocket, not a direct link between players. The name you type, the room and the match stay in the server&apos;s memory while the room is open and are removed when you leave; an empty room closes. If the connection drops, the server keeps your name for 20 seconds so you can rejoin. People in the room see that name. The public room list shows the room&apos;s name, how many people are in it, and whether you can join. Your IP address is held in memory for about a minute to limit join attempts. There is no database. The server&apos;s log records that it started, and the error if startup fails. It does not record player names.</>,
     ],
   },
   {
@@ -124,7 +124,7 @@ const he: Section[] = [
   {
     title: "אחסון וסטטיסטיקה בלי עוגיות",
     body: [
-      <>האתרים מאוחסנים ב-Vercel. כמו כל שרת, Vercel מעבדת את כתובת ה-IP ופרטי הבקשה כדי להציג את הדפים ולהגן מפני ניצול לרעה; הלוגים נשמרים לזמן קצר לפי תיעוד שמירת הלוגים של Vercel: לוגי ריצה נשמרים עד יום אחד לכל היותר בתוכניות Hobby ו-Pro (לוגי בנייה נשמרים עם הפריסה).</>,
+      <>האתרים מאוחסנים ב-Vercel. שרת המשחק של Orbital Breach רץ על Render, ו-Cloudflare עומד לפניו. כמו כל שרת, Vercel מעבדת את כתובת ה-IP ופרטי הבקשה כדי להציג את הדפים ולהגן מפני ניצול לרעה; הלוגים נשמרים לזמן קצר לפי תיעוד שמירת הלוגים של Vercel: לוגי ריצה נשמרים עד יום אחד לכל היותר בתוכניות Hobby ו-Pro (לוגי בנייה נשמרים עם הפריסה).</>,
       <>Vercel Web Analytics ו-Speed Insights סופרים ביקורים ומהירות בלי עוגיות, ופרמטרים בכתובת מוסרים לפני השליחה.</>,
     ],
   },
@@ -145,7 +145,7 @@ const he: Section[] = [
     body: [
       <>המשחקים שומרים ניקוד, הגדרות והתקדמות ב-local storage של הדפדפן. זה נשאר במכשיר ולא נשלח אליי. גם הבחירה בעניין העוגיות נשמרת כך (<code>dv-consent</code>). מחיקת נתוני האתר בדפדפן מסירה אותם.</>,
       <>משחק אונליין (Orbital Breach, Dotkémon) מחבר את הדפדפן לשרת משחק או ישירות לשחקנים אחרים. השרת רואה את כתובת ה-IP ואת השם שהקלדתם למשחק, רק לצורך ניהול המשחק. ב-Dotkémon: השמות ומצב החדר נשמרים רק בזיכרון של שרת המשחק כל עוד החדר פתוח ונמחקים עם סגירתו; כתובת ה-IP נשמרת בזיכרון כדקה לצורך הגבלת קצב; אין מסד נתונים או אחסון קבצים, ולוג התפעול של השרת עשוי לכלול את כותרות כתובת הרשת של בקשה אחת בכל הפעלה מחדש של השרת וספירות שימוש מצטברות, אף פעם לא שמות.</>,
-      <>Orbital Breach: המשחק רץ דרך שרת משחק ב-WebSocket, לא בחיבור ישיר בין שחקנים. השם שהקלדתם, החדר ומצב המשחק נשמרים בזיכרון של השרת כל עוד החדר פתוח, ונמחקים כשעוזבים; חדר ריק נסגר. כתובת ה-IP נשמרת בזיכרון כדקה כדי להגביל ניסיונות הצטרפות. אין מסד נתונים. הלוג של השרת רושם שהשרת עלה, ואת השגיאה אם העלייה נכשלה. הוא לא רושם שמות של שחקנים.</>,
+      <>Orbital Breach: המשחק רץ דרך שרת משחק ב-WebSocket, לא בחיבור ישיר בין שחקנים. השם שהקלדתם, החדר ומצב המשחק נשמרים בזיכרון של השרת כל עוד החדר פתוח, ונמחקים כשעוזבים; חדר ריק נסגר. אם החיבור נופל, השרת שומר את השם 20 שניות כדי שאפשר לחזור. מי שנמצא בחדר רואה את השם. רשימת החדרים הציבורית מציגה את שם החדר, כמה אנשים בו, ואם אפשר להצטרף. כתובת ה-IP נשמרת בזיכרון כדקה כדי להגביל ניסיונות הצטרפות. אין מסד נתונים. הלוג של השרת רושם שהשרת עלה, ואת השגיאה אם העלייה נכשלה. הוא לא רושם שמות של שחקנים.</>,
     ],
   },
   {

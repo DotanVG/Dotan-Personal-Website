@@ -58,6 +58,11 @@ function load({
     getElementById(id) {
       return all(doc.head, (n) => n.id === id)[0] || all(doc.body, (n) => n.id === id)[0] || null;
     },
+    querySelectorAll(sel) {
+      const nodes = all(doc.head, () => true).concat(all(doc.body, () => true));
+      if (sel !== '#dv-provesrc, script[src*="cdn.provesrc.com/provesrc.js"]') return [];
+      return nodes.filter((n) => n.id === 'dv-provesrc' || /cdn\.provesrc\.com/.test(n.src || ''));
+    },
     get cookie() { return [...jar].map(([k, v]) => `${k}=${v}`).join('; '); },
     set cookie(v) {
       const [pair] = v.split(';');
@@ -181,6 +186,47 @@ test('GA never loads on hosts other than the configured production host', () => 
   assert.equal(t.proveScripts().length, 1, 'ProveSource follows consent, not the GA host gate');
 });
 
+test('a staging or preview host shows the prompt and loads neither GA nor ProveSource', () => {
+  const patterns = [
+    'dotanv.vercel.app', 'localhost', '127.0.0.1',
+    'dotanv-dotanvgs-projects.vercel.app',
+    'dotanv-git-main-dotanvgs-projects.vercel.app',
+    'dotanv-git-staging-dotanvgs-projects.vercel.app',
+    'dotanv-*-dotanvgs-projects.vercel.app',
+  ];
+  const hosts = [
+    'dotanv-git-staging-dotanvgs-projects.vercel.app',
+    'dotanv-bsb4osvqd-dotanvgs-projects.vercel.app',
+    'dotanv-gl36y6afj-dotanvgs-projects.vercel.app',
+  ];
+  for (const host of hosts) {
+    const t = load({
+      host,
+      config: { gaId: 'G-TEST123456', hosts: ['dotanv.vercel.app'], ownHosts: patterns, proveSourceKey: 'ps-test', proveSourceVersion: '0.0.4' },
+    });
+    assert.equal(t.win.dvConsent.prompting, true, host);
+    t.win.dvConsent.accept();
+    assert.equal(t.gaScripts().length, 0, host);
+    assert.equal(t.proveScripts().length, 0, host);
+  }
+  const foreign = load({
+    host: 'evil-preview-dotanvgs-projects.vercel.app',
+    config: { gaId: 'G-TEST123456', hosts: ['dotanv.vercel.app'], ownHosts: patterns, proveSourceKey: 'ps-test', proveSourceVersion: '0.0.4' },
+  });
+  assert.equal(foreign.win.dvConsent.prompting, false);
+});
+
+test('reject removes a ProveSource tag that Accept already inserted', () => {
+  const t = load();
+  t.win.dvConsent.accept();
+  assert.equal(t.proveScripts().length, 1);
+  t.win.dvConsent.reject();
+  assert.equal(t.proveScripts().length, 0);
+  assert.equal(t.gaScripts().length, 1, 'a GA tag already sent is not deleted here');
+  t.win.dvConsent.accept();
+  assert.equal(t.proveScripts().length, 1, 'Accept after revoke may load ProveSource again');
+});
+
 test('an iframe or a foreign host shows no prompt and loads no GA', () => {
   for (const opts of [{ embedded: true }, { topThrows: true }, { host: 'evil.example' }]) {
     const t = load({ ...opts, stored: { v: 2, analytics: 'granted' } });
@@ -239,6 +285,8 @@ test('skin copy matches the spec, in both languages', () => {
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(css, /\.skin \{\s*animation: none;\s*\}/);
   assert.match(css, /spritesheet\.webp/);
+  assert.match(css, /calc\(var\(--face\) \* 768px \/ 44\)/);
+  assert.doesNotMatch(css, /768px \* var\(--face\)/);
 });
 
 function makeButton(doc) {

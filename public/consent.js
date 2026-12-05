@@ -1,5 +1,5 @@
 /*! dv-consent v2.0.0 — core, no UI. Copy this file verbatim. Skins are per site.
- * sha256: 15d4828a572120012007671b2fa0a237a19f94c3d0e53811322289e0c63b69ed
+ * sha256: 865629c33e36088b35246fdb157d76e7d1c57db6693b4fe32219ff205481db7c
  * Hash is SHA-256 of this file with the hex above replaced by 64 x characters.
  * Storage version 2, key "dv-consent". API: public/consent.md
  */
@@ -44,11 +44,32 @@
   var proveKey = cfg.proveSourceKey || data.proveSourceKey || '';
   var proveVer = cfg.proveSourceVersion || data.proveSourceVersion || '';
   var gaAllowedHere = !!gaId && hosts.indexOf(location.hostname) !== -1;
+  // ProveSource follows consent on the production host and on local dev.
+  // Staging and preview hosts show the prompt but must not load it.
+  var proveAllowedHere = !!proveKey && (gaAllowedHere || location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.hostname === '[::1]');
 
   function embedded() {
     try { return w.top !== w.self; } catch { return true; }
   }
-  var suppressed = embedded() || ownHosts.indexOf(location.hostname) === -1;
+  function hostListed(host, patterns) {
+    for (var i = 0; i < patterns.length; i++) {
+      var pattern = patterns[i];
+      var star = pattern.indexOf('*');
+      if (star === -1) {
+        if (pattern === host) return true;
+        continue;
+      }
+      if (pattern.indexOf('*', star + 1) !== -1) continue;
+      var prefix = pattern.slice(0, star);
+      var suffix = pattern.slice(star + 1);
+      if (host.length <= prefix.length + suffix.length) continue;
+      if (host.slice(0, prefix.length) !== prefix || host.slice(host.length - suffix.length) !== suffix) continue;
+      var mid = host.slice(prefix.length, host.length - suffix.length);
+      if (mid && mid.indexOf('.') === -1) return true;
+    }
+    return false;
+  }
+  var suppressed = embedded() || !hostListed(location.hostname, ownHosts);
 
   w.dataLayer = w.dataLayer || [];
   function gtag() { w.dataLayer.push(arguments); }
@@ -130,12 +151,24 @@
     });
   }
   function startProve() {
-    if (!proveKey || proveRequested) return;
+    if (!proveAllowedHere || proveRequested) return;
     proveRequested = true;
     var s = d.createElement('script');
     s.id = 'dv-provesrc';
     s.textContent = proveBootstrap(proveKey, proveVer);
     (d.head || d.documentElement).appendChild(s);
+  }
+  // Removes the tags we inserted. A script that already ran stays in memory until reload.
+  function stopProve() {
+    proveRequested = false;
+    var nodes = d.querySelectorAll ? d.querySelectorAll('#dv-provesrc, script[src*="cdn.provesrc.com/provesrc.js"]') : [];
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].remove) nodes[i].remove();
+      else if (nodes[i].parentNode) nodes[i].parentNode.removeChild(nodes[i]);
+    }
+    try {
+      if (w.provesrc && !w.provesrc.nodeType) w.provesrc = undefined;
+    } catch { /* ignore */ }
   }
   function clearGaCookies() {
     var parts = location.hostname.split('.');
@@ -162,6 +195,7 @@
       gtag('consent', 'update', { analytics_storage: 'denied' });
       if (gaId) w['ga-disable-' + gaId] = true;
       clearGaCookies();
+      stopProve();
     }
     notify();
   }
