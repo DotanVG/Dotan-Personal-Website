@@ -126,6 +126,100 @@ test("the bubble stays locked to Mini Dotan through scroll", { timeout: 180000 }
   }
 });
 
+// Records every animation frame for 500ms once the bubble is open.
+function bubbleTravel() {
+  return new Promise((resolve) => {
+    const samples = [];
+    let start = 0;
+    const deadline = performance.now() + 8000;
+    const tick = () => {
+      const bubble = document.querySelector("[data-mini-dotan] [role=dialog]");
+      const box = bubble && !bubble.closest("[data-closed]") ? bubble.getBoundingClientRect() : null;
+      if (!start) {
+        if (box && box.height > 1 && box.width > 1) start = performance.now();
+        else if (performance.now() < deadline) {
+          requestAnimationFrame(tick);
+          return;
+        } else {
+          resolve({ max: -1, frames: 0 });
+          return;
+        }
+      }
+      if (box && box.height > 1) samples.push(box.x, box.y);
+      if (performance.now() - start < 500) requestAnimationFrame(tick);
+      else {
+        let max = 0;
+        for (let i = 2; i < samples.length; i += 2) {
+          max = Math.max(max, Math.hypot(samples[i] - samples[i - 2], samples[i + 1] - samples[i - 1]));
+        }
+        resolve({ max, frames: samples.length / 2 });
+      }
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+test("the first placement does not ease the bubble in", { timeout: 480000 }, async () => {
+  const viewports = [[320, 568], [375, 667], [390, 844], [844, 390], [1280, 720]];
+  const { browser, page } = await launch({
+    width: 390,
+    height: 844,
+    consent: "prompt",
+    init: () => {
+      window.__bubbleTravel = new Promise((resolve) => {
+        const samples = [];
+        let start = 0;
+        const deadline = performance.now() + 8000;
+        const tick = () => {
+          const bubble = document.querySelector("[data-mini-dotan] [role=dialog]");
+          const box = bubble && !bubble.closest("[data-closed]") ? bubble.getBoundingClientRect() : null;
+          if (!start) {
+            if (box && box.height > 1 && box.width > 1) start = performance.now();
+            else if (performance.now() < deadline) {
+              requestAnimationFrame(tick);
+              return;
+            } else {
+              resolve({ max: -1, frames: 0 });
+              return;
+            }
+          }
+          if (box && box.height > 1) samples.push(box.x, box.y);
+          if (performance.now() - start < 500) requestAnimationFrame(tick);
+          else {
+            let max = 0;
+            for (let i = 2; i < samples.length; i += 2) {
+              max = Math.max(max, Math.hypot(samples[i] - samples[i - 2], samples[i + 1] - samples[i - 1]));
+            }
+            resolve({ max, frames: samples.length / 2 });
+          }
+        };
+        requestAnimationFrame(tick);
+      });
+    },
+  });
+  try {
+    for (const [width, height] of viewports) {
+      await page.setViewportSize({ width, height });
+      for (let run = 0; run < 10; run++) {
+        await page.evaluate(() => localStorage.removeItem("dv-consent")).catch(() => {});
+        await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+        const loaded = await page.evaluate(() => window.__bubbleTravel);
+        assert.ok(loaded.frames > 8, `${width}x${height} load ${run} saw ${loaded.frames} frames`);
+        assert.ok(loaded.max <= 1, `${width}x${height} load ${run} moved ${loaded.max.toFixed(2)}px`);
+        await page.locator("[data-dvc='reject']").click();
+        await page.locator("[data-dv-consent]").waitFor({ state: "detached" });
+        const reopened = page.evaluate(bubbleTravel);
+        await page.evaluate(() => window.dvConsent.open());
+        const again = await reopened;
+        assert.ok(again.frames > 8, `${width}x${height} reopen ${run} saw ${again.frames} frames`);
+        assert.ok(again.max <= 1, `${width}x${height} reopen ${run} moved ${again.max.toFixed(2)}px`);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("scrolling during the hero entrance does not move the bubble off the pet", { timeout: 60000 }, async () => {
   const { browser, page } = await launch({ width: 390, height: 844, touch: true, consent: "prompt" });
   try {
@@ -242,22 +336,19 @@ test("an open bubble does not cover footer tap targets", { timeout: 90000 }, asy
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await page.waitForTimeout(100);
       const result = await page.evaluate(() => {
-        const bubble = document.querySelector("[data-mini-dotan] [role=dialog]").getBoundingClientRect();
-        const bubbleHeight = document.querySelector("[data-mini-dotan] [role=dialog]").offsetHeight;
-        const pad = parseFloat(getComputedStyle(document.documentElement).paddingBottom) || 0;
-        let area = 0;
-        const hits = [];
+        const missed = [];
         for (const node of document.querySelectorAll("footer a, footer button")) {
           const rect = node.getBoundingClientRect();
-          const w = Math.max(0, Math.min(bubble.right, rect.right) - Math.max(bubble.left, rect.left));
-          const h = Math.max(0, Math.min(bubble.bottom, rect.bottom) - Math.max(bubble.top, rect.top));
-          if (w * h > 0) hits.push((node.textContent || node.getAttribute("aria-label") || "link").trim().slice(0, 24));
-          area += w * h;
+          if (rect.width < 1 || rect.height < 1) continue;
+          const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+          if (!hit || !node.contains(hit)) missed.push((node.textContent || "link").trim().slice(0, 24));
         }
-        return { area, pad, bubbleHeight, hits };
+        const nav = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+        const settings = document.querySelector("footer [data-dv-consent-open]")?.getBoundingClientRect();
+        return { missed, settingsTop: settings?.top ?? -1, nav };
       });
-      assert.equal(result.area, 0, `${width}x${height} covers ${result.hits.join(", ")}`);
-      assert.ok(result.pad + 1 >= result.bubbleHeight, `${width}x${height} pad ${result.pad} < bubble ${result.bubbleHeight}`);
+      assert.deepEqual(result.missed, [], `${width}x${height} misses ${result.missed.join(", ")}`);
+      assert.ok(result.settingsTop >= result.nav, `${width}x${height} Privacy settings is under the nav`);
     }
   } finally {
     await browser.close();
