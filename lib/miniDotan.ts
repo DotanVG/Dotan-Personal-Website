@@ -184,9 +184,214 @@ export function keyboardLift(layoutHeight: number, visualHeight: number, offsetT
 /** Gap between the bubble's resting bottom and the hero CTA row. */
 export const CTA_GAP = 12;
 
-/** Document padding that lets the footer scroll above an open bubble. */
-export function bubblePad(viewportHeight: number, bubbleTop: number) {
-  return Math.max(0, Math.ceil(viewportHeight - bubbleTop));
+/**
+ * Padding so the footer can scroll clear of the bubble, capped so the footer
+ * stays below the sticky nav. Only the real vertical overlap is padded.
+ */
+export function bubblePad(input: {
+  viewportHeight: number;
+  navBottom: number;
+  footerHeight: number;
+  bubbleTop: number;
+  bubbleBottom: number;
+}) {
+  const footerTop = input.viewportHeight - input.footerHeight;
+  const overlaps = input.bubbleBottom > footerTop && input.bubbleTop < input.viewportHeight;
+  if (!overlaps) return 0;
+  // One overlap-height is not enough when the bubble also extends above the
+  // footer: lift until the footer's bottom meets the bubble's top, then cap
+  // so the footer stays below the sticky nav.
+  const lift = Math.max(0, input.viewportHeight - input.bubbleTop);
+  const cap = Math.max(0, input.viewportHeight - input.navBottom - input.footerHeight - 8);
+  return Math.min(Math.ceil(lift), Math.floor(cap));
+}
+
+export type TailSide = "top" | "bottom" | "left" | "right";
+
+export type Viewport = {
+  width: number;
+  height: number;
+  insetTop?: number;
+  insetRight?: number;
+  insetBottom?: number;
+  insetLeft?: number;
+};
+
+const PET_GAP = 10;
+const VIEW_PAD = 12;
+const FLIP_MARGIN = 24;
+const TAIL = 16;
+
+export type SpeechPlacement = {
+  side: TailSide;
+  x: number;
+  y: number;
+  tail: number;
+  /** Max bubble height that still clears the hero CTAs, when the natural one cannot. */
+  cap?: number;
+};
+
+function overlaps(a: Box, b: Box) {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+function rawOrigin(pet: Box, size: { width: number; height: number }, side: TailSide) {
+  const cx = pet.x + pet.width / 2 - size.width / 2;
+  const cy = pet.y + pet.height / 2 - size.height / 2;
+  switch (side) {
+    case "bottom":
+      return { x: cx, y: pet.y - PET_GAP - size.height };
+    case "top":
+      return { x: cx, y: pet.y + pet.height + PET_GAP };
+    case "right":
+      return { x: pet.x - PET_GAP - size.width, y: cy };
+    case "left":
+      return { x: pet.x + pet.width + PET_GAP, y: cy };
+  }
+}
+
+function clampBox(
+  origin: { x: number; y: number },
+  size: { width: number; height: number },
+  vp: Viewport,
+) {
+  const minX = (vp.insetLeft ?? 0) + VIEW_PAD;
+  const minY = (vp.insetTop ?? 0) + VIEW_PAD;
+  const maxX = vp.width - (vp.insetRight ?? 0) - VIEW_PAD - size.width;
+  const maxY = vp.height - (vp.insetBottom ?? 0) - VIEW_PAD - size.height;
+  return {
+    x: Math.min(Math.max(origin.x, minX), Math.max(minX, maxX)),
+    y: Math.min(Math.max(origin.y, minY), Math.max(minY, maxY)),
+  };
+}
+
+function inside(box: Box, vp: Viewport) {
+  const minX = (vp.insetLeft ?? 0) + VIEW_PAD - 0.5;
+  const minY = (vp.insetTop ?? 0) + VIEW_PAD - 0.5;
+  const maxX = vp.width - (vp.insetRight ?? 0) - VIEW_PAD + 0.5;
+  const maxY = vp.height - (vp.insetBottom ?? 0) - VIEW_PAD + 0.5;
+  return box.x >= minX && box.y >= minY && box.x + box.width <= maxX && box.y + box.height <= maxY;
+}
+
+function room(pet: Box, vp: Viewport, side: TailSide) {
+  switch (side) {
+    case "bottom":
+      return pet.y - (vp.insetTop ?? 0);
+    case "top":
+      return vp.height - (vp.insetBottom ?? 0) - (pet.y + pet.height);
+    case "right":
+      return pet.x - (vp.insetLeft ?? 0);
+    case "left":
+      return vp.width - (vp.insetRight ?? 0) - (pet.x + pet.width);
+  }
+}
+
+function tailAlong(side: TailSide, origin: { x: number; y: number }, size: { width: number; height: number }, pet: Box) {
+  const along =
+    side === "top" || side === "bottom"
+      ? pet.x + pet.width / 2 - origin.x - TAIL / 2
+      : pet.y + pet.height / 2 - origin.y - TAIL / 2;
+  const margin = 8;
+  const limit = (side === "top" || side === "bottom" ? size.width : size.height) - margin - TAIL;
+  return Math.min(Math.max(along, margin), Math.max(margin, limit));
+}
+
+/** Place the speech bubble on a side of the pet. `side` is the tail's side. */
+export function placeSpeechBubble(input: {
+  pet: Box;
+  size: { width: number; height: number };
+  viewport: Viewport;
+  ctas?: Box[];
+  current?: TailSide | null;
+  /** At rest, keep the bubble's bottom 12px above the hero CTAs and above `floor`. */
+  parkAbove?: boolean;
+  /** Lowest viewport y the bubble's bottom may reach (the footer's top at max scroll). */
+  floor?: number;
+}): SpeechPlacement {
+  const ctas = input.ctas ?? [];
+  const sides: TailSide[] = ["bottom", "left", "right", "top"];
+  const laid = sides.map((side) => {
+    const origin = clampBox(rawOrigin(input.pet, input.size, side), input.size, input.viewport);
+    const box: Box = { ...origin, width: input.size.width, height: input.size.height };
+    const ctaOverlap = ctas.reduce((sum, cta) => {
+      if (!overlaps(box, cta)) return sum;
+      const w = Math.min(box.x + box.width, cta.x + cta.width) - Math.max(box.x, cta.x);
+      const h = Math.min(box.y + box.height, cta.y + cta.height) - Math.max(box.y, cta.y);
+      return sum + Math.max(0, w) * Math.max(0, h);
+    }, 0);
+    return { side, box, fits: inside(box, input.viewport), ctaOverlap, room: room(input.pet, input.viewport, side) };
+  });
+  const clean = laid.filter((item) => item.fits && item.ctaOverlap === 0);
+  const pool = clean.length ? clean : laid.filter((item) => item.fits);
+  const ranked = (pool.length ? pool : laid).slice().sort((a, b) => b.room - a.room || a.ctaOverlap - b.ctaOverlap);
+  let pick = ranked[0];
+  const current = input.current ? laid.find((item) => item.side === input.current) : undefined;
+  if (
+    current &&
+    current.fits &&
+    current.ctaOverlap === 0 &&
+    current.room + FLIP_MARGIN >= pick.room
+  ) {
+    pick = current;
+  }
+  let chosen = pick;
+  let cap: number | undefined;
+  if (input.parkAbove && (ctas.length || input.floor != null)) {
+    const ctaLimit = ctas.length ? Math.min(...ctas.map((cta) => cta.y)) - CTA_GAP : Infinity;
+    const limit = Math.min(ctaLimit, input.floor ?? Infinity);
+    const minY = (input.viewport.insetTop ?? 0) + VIEW_PAD;
+    const clears = (box: Box) => box.y + box.height <= limit + 0.5;
+    if (!clears(chosen.box)) {
+      const clear = laid
+        .filter((item) => item.fits && item.ctaOverlap === 0 && clears(item.box))
+        .sort((a, b) => b.room - a.room);
+      if (clear.length) {
+        chosen = clear[0];
+      } else {
+        const above = laid.find((item) => item.side === "bottom") ?? chosen;
+        const top = Math.min(limit, input.pet.y - PET_GAP);
+        const available = Math.floor(top - minY);
+        if (available >= 44) {
+          const height = Math.min(input.size.height, available);
+          chosen = { ...above, box: { ...above.box, y: Math.max(minY, top - height) } };
+          if (height < input.size.height - 1) cap = height;
+        }
+      }
+    }
+  }
+  return {
+    side: chosen.side,
+    x: chosen.box.x,
+    y: chosen.box.y,
+    tail: tailAlong(chosen.side, chosen.box, input.size, input.pet),
+    cap,
+  };
+}
+
+/** Where the tail tip sits, 8px outside the bubble edge. */
+export function tailTip(bubble: Box, side: TailSide, tail: number) {
+  switch (side) {
+    case "bottom":
+      return { x: bubble.x + tail + TAIL / 2, y: bubble.y + bubble.height + 8 };
+    case "top":
+      return { x: bubble.x + tail + TAIL / 2, y: bubble.y - 8 };
+    case "right":
+      return { x: bubble.x + bubble.width + 8, y: bubble.y + tail + TAIL / 2 };
+    case "left":
+      return { x: bubble.x - 8, y: bubble.y + tail + TAIL / 2 };
+  }
+}
+
+/** Degrees between the tail's outward aim and the line from the tip to the pet center. */
+export function tailAimError(side: TailSide, tip: { x: number; y: number }, pet: Box) {
+  const dx = pet.x + pet.width / 2 - tip.x;
+  const dy = pet.y + pet.height / 2 - tip.y;
+  const aim = Math.atan2(dy, dx);
+  const expected = { top: -Math.PI / 2, bottom: Math.PI / 2, left: Math.PI, right: 0 }[side];
+  let delta = aim - expected;
+  if (delta > Math.PI) delta -= Math.PI * 2;
+  if (delta < -Math.PI) delta += Math.PI * 2;
+  return Math.abs(delta) * (180 / Math.PI);
 }
 
 /**

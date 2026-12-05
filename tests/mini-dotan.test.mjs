@@ -4,7 +4,10 @@ import {
   bubbleClearance,
   bubblePad,
   keyboardLift,
+  placeSpeechBubble,
   shouldReposition,
+  tailAimError,
+  tailTip,
   clampPetDrag,
   cycles,
   liftTarget,
@@ -150,8 +153,58 @@ test("a URL-bar resize does not reposition, and the keyboard lifts only while ty
   assert.equal(keyboardLift(800, 500, 0, false), 0);
   assert.equal(keyboardLift(800, 500, 20, true), 280);
   assert.equal(keyboardLift(800, 820, 0, true), 0);
-  assert.equal(bubblePad(667, 400), 267);
-  assert.equal(bubblePad(667, 700), 0);
+  assert.equal(bubblePad({ viewportHeight: 390, navBottom: 64, footerHeight: 160, bubbleTop: 73, bubbleBottom: 390 }), 158);
+  assert.equal(bubblePad({ viewportHeight: 844, navBottom: 64, footerHeight: 180, bubbleTop: 700, bubbleBottom: 844 }), 144);
+  // The bubble starts above the footer and still covers it: pad the full lift, not just the overlap slice.
+  assert.equal(bubblePad({ viewportHeight: 667, navBottom: 64, footerHeight: 220, bubbleTop: 380, bubbleBottom: 560 }), 287);
+  assert.equal(bubblePad({ viewportHeight: 667, navBottom: 64, footerHeight: 220, bubbleTop: 40, bubbleBottom: 200 }), 0);
+});
+
+test("speech bubble stays beside the pet, flips once, and aims the tail", () => {
+  const size = { width: 220, height: 140 };
+  const viewport = { width: 390, height: 844, insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0 };
+  const pet = { x: 300, y: 720, width: 56, height: 88 };
+  const first = placeSpeechBubble({ pet, size, viewport });
+  assert.equal(first.side, "bottom");
+  const box = { x: first.x, y: first.y, width: size.width, height: size.height };
+  const gap = pet.y - (box.y + box.height);
+  assert.ok(gap >= 8 && gap <= 12, `gap ${gap}`);
+  const tip = tailTip(box, first.side, first.tail);
+  assert.ok(tailAimError(first.side, tip, pet) <= 15);
+  let side = first.side;
+  let flips = 0;
+  for (let y = 720; y >= 40; y -= 8) {
+    const next = placeSpeechBubble({
+      pet: { ...pet, y },
+      size,
+      viewport,
+      current: side,
+    });
+    if (next.side !== side) flips += 1;
+    side = next.side;
+    assert.ok(next.x >= 8 && next.y >= 8);
+    assert.ok(next.x + size.width <= viewport.width - 8);
+    assert.ok(next.y + size.height <= viewport.height - 8);
+  }
+  assert.equal(flips, 1);
+  const parked = placeSpeechBubble({
+    pet,
+    size,
+    viewport,
+    ctas: [{ x: 24, y: 560, width: 340, height: 44 }],
+    parkAbove: true,
+  });
+  assert.ok(parked.y + size.height <= 560 - 12, `parked bottom ${parked.y + size.height}`);
+  assert.ok(tailAimError(parked.side, tailTip({ x: parked.x, y: parked.y, width: size.width, height: size.height }, parked.side, parked.tail), pet) <= 15);
+  const wide = placeSpeechBubble({
+    pet: { x: 1186, y: 592, width: 56, height: 88 },
+    size: { width: 280, height: 171 },
+    viewport: { width: 1280, height: 720, insetTop: 65 },
+    ctas: [{ x: 80, y: 637, width: 160, height: 42 }],
+    parkAbove: true,
+  });
+  assert.equal(wide.side, "bottom");
+  assert.ok(wide.y + 171 <= 637 - 12, `wide bottom ${wide.y + 171}`);
 });
 
 test("only documented animation cells and timings", () => {
