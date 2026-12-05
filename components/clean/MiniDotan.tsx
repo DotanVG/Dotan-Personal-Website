@@ -1029,12 +1029,17 @@ export function MiniDotan() {
   useLayoutEffect(() => {
     const dockEl = dock.current;
     if (!ready || !dockEl) return;
+    let placedFrame = 0;
     const place = () => {
       if (dockEl.getAnimations().some((anim) => anim.playState === "running")) return;
       const dialog = bubble.current;
       const wrap = shell.current;
       const pet = button.current?.getBoundingClientRect();
       if (!dialog || !wrap || wrap.hasAttribute("data-closed") || !pet || pet.width < 1) {
+        if (wrap?.hasAttribute("data-closed")) {
+          dockEl.removeAttribute("data-placed");
+          cancelAnimationFrame(placedFrame);
+        }
         document.documentElement.style.setProperty("--dv-bubble-pad", "0px");
         return;
       }
@@ -1086,15 +1091,22 @@ export function MiniDotan() {
       dialog.setAttribute("data-tail-side", next.side);
       wrap.setAttribute("data-tail-side", next.side);
       const dockRect = dockEl.getBoundingClientRect();
-      const instant = instantPlace.current;
+      // First placement of this open, and any snap, is committed with the
+      // transition off. data-placed (the 180ms ease) arms on the next frame,
+      // so it cannot ease the bubble out from ty 0.
+      const instant = instantPlace.current || !dockEl.hasAttribute("data-placed");
       if (instant) dockEl.removeAttribute("data-placed");
       wrap.style.setProperty("--bubble-tx", `${next.x - dockRect.x}px`);
       wrap.style.setProperty("--bubble-ty", `${next.y - dockRect.y}px`);
       wrap.style.setProperty("--tail", `${next.tail}px`);
       if (instant) {
         void wrap.offsetWidth;
-        dockEl.setAttribute("data-placed", "");
         instantPlace.current = false;
+        cancelAnimationFrame(placedFrame);
+        placedFrame = requestAnimationFrame(() => {
+          if (shell.current?.hasAttribute("data-closed")) return;
+          dockEl.setAttribute("data-placed", "");
+        });
       }
       if (drag.current) return;
       const footer = document.querySelector("footer");
@@ -1109,10 +1121,6 @@ export function MiniDotan() {
     };
     placeBubbleNow.current = place;
     place();
-    let arm2 = 0;
-    const arm = requestAnimationFrame(() => {
-      arm2 = requestAnimationFrame(() => dockEl.setAttribute("data-placed", ""));
-    });
     const hero = document.getElementById("top");
     const ctas = document.querySelector("[data-hero-ctas]");
     const observer = new ResizeObserver(() => {
@@ -1142,8 +1150,7 @@ export function MiniDotan() {
     window.addEventListener("resize", onResize);
     document.fonts?.ready.then(place).catch(() => {});
     return () => {
-      cancelAnimationFrame(arm);
-      cancelAnimationFrame(arm2);
+      cancelAnimationFrame(placedFrame);
       observer.disconnect();
       document.documentElement.style.removeProperty("--dv-bubble-pad");
       hero?.removeEventListener("animationend", onSettle);

@@ -126,6 +126,100 @@ test("the bubble stays locked to Mini Dotan through scroll", { timeout: 180000 }
   }
 });
 
+// Records every animation frame for 500ms once the bubble is open.
+function bubbleTravel() {
+  return new Promise((resolve) => {
+    const samples = [];
+    let start = 0;
+    const deadline = performance.now() + 8000;
+    const tick = () => {
+      const bubble = document.querySelector("[data-mini-dotan] [role=dialog]");
+      const box = bubble && !bubble.closest("[data-closed]") ? bubble.getBoundingClientRect() : null;
+      if (!start) {
+        if (box && box.height > 1 && box.width > 1) start = performance.now();
+        else if (performance.now() < deadline) {
+          requestAnimationFrame(tick);
+          return;
+        } else {
+          resolve({ max: -1, frames: 0 });
+          return;
+        }
+      }
+      if (box && box.height > 1) samples.push(box.x, box.y);
+      if (performance.now() - start < 500) requestAnimationFrame(tick);
+      else {
+        let max = 0;
+        for (let i = 2; i < samples.length; i += 2) {
+          max = Math.max(max, Math.hypot(samples[i] - samples[i - 2], samples[i + 1] - samples[i - 1]));
+        }
+        resolve({ max, frames: samples.length / 2 });
+      }
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+test("the first placement does not ease the bubble in", { timeout: 480000 }, async () => {
+  const viewports = [[320, 568], [375, 667], [390, 844], [844, 390], [1280, 720]];
+  const { browser, page } = await launch({
+    width: 390,
+    height: 844,
+    consent: "prompt",
+    init: () => {
+      window.__bubbleTravel = new Promise((resolve) => {
+        const samples = [];
+        let start = 0;
+        const deadline = performance.now() + 8000;
+        const tick = () => {
+          const bubble = document.querySelector("[data-mini-dotan] [role=dialog]");
+          const box = bubble && !bubble.closest("[data-closed]") ? bubble.getBoundingClientRect() : null;
+          if (!start) {
+            if (box && box.height > 1 && box.width > 1) start = performance.now();
+            else if (performance.now() < deadline) {
+              requestAnimationFrame(tick);
+              return;
+            } else {
+              resolve({ max: -1, frames: 0 });
+              return;
+            }
+          }
+          if (box && box.height > 1) samples.push(box.x, box.y);
+          if (performance.now() - start < 500) requestAnimationFrame(tick);
+          else {
+            let max = 0;
+            for (let i = 2; i < samples.length; i += 2) {
+              max = Math.max(max, Math.hypot(samples[i] - samples[i - 2], samples[i + 1] - samples[i - 1]));
+            }
+            resolve({ max, frames: samples.length / 2 });
+          }
+        };
+        requestAnimationFrame(tick);
+      });
+    },
+  });
+  try {
+    for (const [width, height] of viewports) {
+      await page.setViewportSize({ width, height });
+      for (let run = 0; run < 10; run++) {
+        await page.evaluate(() => localStorage.removeItem("dv-consent")).catch(() => {});
+        await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+        const loaded = await page.evaluate(() => window.__bubbleTravel);
+        assert.ok(loaded.frames > 8, `${width}x${height} load ${run} saw ${loaded.frames} frames`);
+        assert.ok(loaded.max <= 1, `${width}x${height} load ${run} moved ${loaded.max.toFixed(2)}px`);
+        await page.locator("[data-dvc='reject']").click();
+        await page.locator("[data-dv-consent]").waitFor({ state: "detached" });
+        const reopened = page.evaluate(bubbleTravel);
+        await page.evaluate(() => window.dvConsent.open());
+        const again = await reopened;
+        assert.ok(again.frames > 8, `${width}x${height} reopen ${run} saw ${again.frames} frames`);
+        assert.ok(again.max <= 1, `${width}x${height} reopen ${run} moved ${again.max.toFixed(2)}px`);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("scrolling during the hero entrance does not move the bubble off the pet", { timeout: 60000 }, async () => {
   const { browser, page } = await launch({ width: 390, height: 844, touch: true, consent: "prompt" });
   try {
