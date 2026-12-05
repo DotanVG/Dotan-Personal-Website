@@ -33,6 +33,8 @@
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    /* Room to scroll the footer clear of the open Mini Dotan bubble. */
+    padding-bottom: var(--dv-bubble-pad, 0px);
   }
 
   /* Hide the native cursor on desktop — replaced by the custom Cursor component */

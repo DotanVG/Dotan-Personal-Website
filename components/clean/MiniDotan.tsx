@@ -14,7 +14,10 @@ import { useReducedMotion } from "@/lib/useReducedMotion";
 import {
   cycles,
   bubbleClearance,
-  layoutBox,
+  bubblePad,
+  keyboardLift,
+  restingBox,
+  shouldReposition,
   clampPetDrag,
   liftTarget,
   lookPose,
@@ -315,23 +318,70 @@ export function MiniDotan() {
   useEffect(() => {
     if (!ready) return;
     const viewport = window.visualViewport;
-    const resize = () => {
-      finishDrag(true);
+    const applyChrome = () => {
       const height = viewport?.height ?? innerHeight;
       dock.current?.toggleAttribute("data-compact-viewport", height < 360);
       dock.current?.style.setProperty("--available-height", `${height}px`);
-      dock.current?.style.setProperty("--viewport-top", `${viewport?.offsetTop ?? 0}px`);
-      dock.current?.style.setProperty(
-        "--keyboard",
-        `${Math.max(0, innerHeight - height - (viewport?.offsetTop ?? 0))}px`,
+      if (!typing()) dock.current?.style.setProperty("--keyboard", "0px");
+    };
+    const typing = () => {
+      const active = document.activeElement;
+      return (
+        !!bubble.current &&
+        active instanceof HTMLElement &&
+        bubble.current.contains(active) &&
+        active.matches("input, textarea")
       );
     };
-    resize();
-    viewport?.addEventListener("resize", resize);
-    viewport?.addEventListener("scroll", resize);
+    const applyKeyboard = () => {
+      const lift = keyboardLift(innerHeight, viewport?.height ?? innerHeight, viewport?.offsetTop ?? 0, typing());
+      dock.current?.style.setProperty("--keyboard", `${lift}px`);
+      if (typing()) dock.current?.style.setProperty("--viewport-top", `${viewport?.offsetTop ?? 0}px`);
+    };
+    let watching = false;
+    const watchKeyboard = (on: boolean) => {
+      if (on === watching) return;
+      watching = on;
+      if (on) {
+        viewport?.addEventListener("resize", applyKeyboard);
+        viewport?.addEventListener("scroll", applyKeyboard);
+      } else {
+        viewport?.removeEventListener("resize", applyKeyboard);
+        viewport?.removeEventListener("scroll", applyKeyboard);
+        dock.current?.style.setProperty("--keyboard", "0px");
+      }
+    };
+    const onFocus = () => {
+      const on = typing();
+      watchKeyboard(on);
+      if (on) applyKeyboard();
+    };
+    let focusTimer: ReturnType<typeof setTimeout> | undefined;
+    const onBlur = () => {
+      clearTimeout(focusTimer);
+      focusTimer = setTimeout(onFocus, 0);
+    };
+    applyChrome();
+    let width = innerWidth;
+    let height = innerHeight;
+    const onResize = () => {
+      const nextWidth = innerWidth;
+      const nextHeight = innerHeight;
+      if (!shouldReposition(width, height, nextWidth, nextHeight)) return;
+      width = nextWidth;
+      height = nextHeight;
+      finishDrag(true);
+      applyChrome();
+    };
+    window.addEventListener("resize", onResize);
+    document.addEventListener("focusin", onFocus);
+    document.addEventListener("focusout", onBlur);
     return () => {
-      viewport?.removeEventListener("resize", resize);
-      viewport?.removeEventListener("scroll", resize);
+      clearTimeout(focusTimer);
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("focusout", onBlur);
+      watchKeyboard(false);
     };
   }, [ready, finishDrag]);
 
@@ -930,49 +980,71 @@ export function MiniDotan() {
     if (!ready || !dockEl) return;
     const place = () => {
       const dialog = bubble.current;
+      const setPad = (bubbleTop: number) => {
+        document.documentElement.style.setProperty("--dv-bubble-pad", `${bubblePad(innerHeight, bubbleTop)}px`);
+      };
       if (!dialog || dialog.hidden || dockEl.dataset.edge === "top") {
         dockEl.style.setProperty("--bubble-raise", "0px");
+        setPad(innerHeight);
         return;
       }
-      const raiseNow = Number.parseFloat(dockEl.style.getPropertyValue("--bubble-raise") || "0") || 0;
-      const rect = dialog.getBoundingClientRect();
-      const ctas = [...document.querySelectorAll("#top a")].map((el) => layoutBox(el));
+      // offsetTop ignores the clearance translate, so a running transition
+      // cannot feed back into the next raise.
+      const dockRect = dockEl.getBoundingClientRect();
+      const rect = {
+        x: dockRect.left + dialog.offsetLeft,
+        y: dockRect.top + dialog.offsetTop,
+        width: dialog.offsetWidth,
+        height: dialog.offsetHeight,
+      };
+      const ctas = [...document.querySelectorAll<HTMLElement>("#top a")].map((el) => restingBox(el));
       const header = document.querySelector("header");
-      const headerBox = header ? layoutBox(header) : null;
+      const headerBox = header ? restingBox(header) : null;
       const headerBottom = headerBox ? headerBox.y + headerBox.height : 64;
       const next = bubbleClearance(
         { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
         ctas,
         headerBottom,
-        raiseNow,
       );
       dockEl.style.setProperty("--bubble-raise", `${next.raise}px`);
       dockEl.style.setProperty("--bubble-cap", `${next.cap}px`);
+      setPad(rect.y - next.raise);
     };
     place();
+    let arm2 = 0;
+    const arm = requestAnimationFrame(() => {
+      place();
+      arm2 = requestAnimationFrame(() => dockEl.setAttribute("data-placed", ""));
+    });
     const hero = document.getElementById("top");
     const ctas = document.querySelector("[data-hero-ctas]");
-    const observer = new ResizeObserver(place);
-    if (hero) observer.observe(hero);
+    const observer = new ResizeObserver(() => place());
     if (ctas) observer.observe(ctas);
     const onSettle = () => place();
     hero?.addEventListener("animationend", onSettle);
     hero?.addEventListener("transitionend", onSettle);
     document.addEventListener("dv-hero-cta-settled", onSettle);
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, { passive: true });
-    window.visualViewport?.addEventListener("resize", place);
-    window.visualViewport?.addEventListener("scroll", place);
+    let width = innerWidth;
+    let height = innerHeight;
+    const onResize = () => {
+      const nextWidth = innerWidth;
+      const nextHeight = innerHeight;
+      if (!shouldReposition(width, height, nextWidth, nextHeight)) return;
+      width = nextWidth;
+      height = nextHeight;
+      place();
+    };
+    window.addEventListener("resize", onResize);
     document.fonts?.ready.then(place).catch(() => {});
     return () => {
+      cancelAnimationFrame(arm);
+      cancelAnimationFrame(arm2);
       observer.disconnect();
+      document.documentElement.style.removeProperty("--dv-bubble-pad");
       hero?.removeEventListener("animationend", onSettle);
       hero?.removeEventListener("transitionend", onSettle);
       document.removeEventListener("dv-hero-cta-settled", onSettle);
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place);
-      window.visualViewport?.removeEventListener("resize", place);
-      window.visualViewport?.removeEventListener("scroll", place);
+      window.removeEventListener("resize", onResize);
     };
   }, [ready, open, consentOn, consentWithForm, edge]);
 

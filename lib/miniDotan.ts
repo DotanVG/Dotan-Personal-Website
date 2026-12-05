@@ -156,28 +156,43 @@ export function walkFrame(
 
 export type Box = { x: number; y: number; width: number; height: number };
 
-/** Viewport box with CSS translations removed, so a hero entrance slide does not count. */
-export function layoutBox(el: Element): Box {
-  const rect = el.getBoundingClientRect();
-  let tx = 0;
-  let ty = 0;
-  let node: Element | null = el;
+/** Document position from offsetTop, ignoring CSS transforms and scroll. */
+export function restingBox(el: HTMLElement): Box {
+  let x = 0;
+  let y = 0;
+  let node: HTMLElement | null = el;
   while (node) {
-    const transform = getComputedStyle(node).transform;
-    if (transform && transform !== "none") {
-      const matrix = new DOMMatrix(transform);
-      tx += matrix.m41;
-      ty += matrix.m42;
-    }
-    node = node.parentElement;
+    x += node.offsetLeft;
+    y += node.offsetTop;
+    node = node.offsetParent as HTMLElement | null;
   }
-  return { x: rect.x - tx, y: rect.y - ty, width: rect.width, height: rect.height };
+  return { x, y, width: el.offsetWidth, height: el.offsetHeight };
+}
+
+/** Width changes and large height changes reposition; a URL-bar resize does not. */
+export function shouldReposition(prevWidth: number, prevHeight: number, nextWidth: number, nextHeight: number) {
+  if (nextWidth !== prevWidth) return true;
+  return Math.abs(nextHeight - prevHeight) >= 150;
+}
+
+/** Lift above the keyboard only while an input in the bubble is focused. */
+export function keyboardLift(layoutHeight: number, visualHeight: number, offsetTop: number, typing: boolean) {
+  if (!typing) return 0;
+  return Math.max(0, Math.round(layoutHeight - visualHeight - offsetTop));
+}
+
+/** Gap between the bubble's resting bottom and the hero CTA row. */
+export const CTA_GAP = 12;
+
+/** Document padding that lets the footer scroll above an open bubble. */
+export function bubblePad(viewportHeight: number, bubbleTop: number) {
+  return Math.max(0, Math.ceil(viewportHeight - bubbleTop));
 }
 
 /**
- * Extra space under a bottom-anchored bubble so its bottom is 8px above
- * every hero CTA that still reaches it, plus a max-height that keeps the
- * top below the header. `raiseNow` is the lift already applied.
+ * Extra space under a bottom-anchored bubble so its bottom is 12px above
+ * every hero CTA, plus a max-height that keeps the top below the header.
+ * `raiseNow` is the lift already applied.
  */
 export function bubbleClearance(
   bubble: Box,
@@ -185,12 +200,13 @@ export function bubbleClearance(
   headerBottom: number,
   raiseNow = 0,
 ) {
-  const top = bubble.y + raiseNow;
   const bottom = bubble.y + bubble.height + raiseNow;
-  const pool = ctas.filter((cta) => cta.width > 0 && cta.height > 0 && cta.y + cta.height > top);
+  // Resting CTA positions, not the bubble's current top: the lift itself moves
+  // the bubble up into buttons that sat above its unraised box.
+  const pool = ctas.filter((cta) => cta.width > 0 && cta.height > 0);
   const capFor = (edge: number) => Math.max(88, Math.floor(edge - headerBottom - 8));
   if (!pool.length) return { raise: 0, cap: capFor(bottom) };
-  const limit = Math.min(...pool.map((cta) => cta.y)) - 8;
+  const limit = Math.min(...pool.map((cta) => cta.y)) - CTA_GAP;
   const raise = Math.max(0, Math.ceil(bottom - limit));
   return { raise, cap: capFor(bottom - raise) };
 }
