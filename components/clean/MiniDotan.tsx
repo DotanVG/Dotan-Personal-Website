@@ -1019,8 +1019,9 @@ export function MiniDotan() {
         document.documentElement.style.setProperty("--dv-bubble-pad", "0px");
         return;
       }
-      if (!drag.current) dialog.style.maxHeight = "";
-      let size = { width: dialog.offsetWidth, height: dialog.offsetHeight };
+      // scrollHeight is the uncapped content, so a later place() does not have to
+      // drop max-height (that flash is a layout shift on a short phone).
+      let size = { width: dialog.offsetWidth, height: Math.max(dialog.offsetHeight, dialog.scrollHeight) };
       const viewport = window.visualViewport;
       const typingNow = dockEl.hasAttribute("data-typing");
       const headerBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 64;
