@@ -156,6 +156,24 @@ export function walkFrame(
 
 export type Box = { x: number; y: number; width: number; height: number };
 
+/** Viewport box with CSS translations removed, so a hero entrance slide does not count. */
+export function layoutBox(el: Element): Box {
+  const rect = el.getBoundingClientRect();
+  let tx = 0;
+  let ty = 0;
+  let node: Element | null = el;
+  while (node) {
+    const transform = getComputedStyle(node).transform;
+    if (transform && transform !== "none") {
+      const matrix = new DOMMatrix(transform);
+      tx += matrix.m41;
+      ty += matrix.m42;
+    }
+    node = node.parentElement;
+  }
+  return { x: rect.x - tx, y: rect.y - ty, width: rect.width, height: rect.height };
+}
+
 /**
  * Extra space under a bottom-anchored bubble so its bottom is 8px above
  * every hero CTA that still reaches it, plus a max-height that keeps the

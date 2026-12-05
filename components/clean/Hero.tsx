@@ -91,9 +91,14 @@ export function Hero() {
           </motion.p>
 
           <motion.div
+            data-hero-ctas
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.7 }}
+            onAnimationComplete={() => {
+              document.querySelector("[data-hero-ctas]")?.setAttribute("data-settled", "");
+              document.dispatchEvent(new Event("dv-hero-cta-settled"));
+            }}
             className="mt-10 flex flex-wrap items-center gap-3"
           >
             <Magnetic strength={0.35}>

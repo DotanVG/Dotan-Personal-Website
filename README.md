@@ -18,7 +18,7 @@ Personal portfolio site for Dotan VG, built as a dual-mode experience:
 
 ## Cookie consent
 
-`public/consent.js` is the shared, UI-free consent core (copied into the game repos). The personal site skin is Mini Dotan, bottom-start, first visit only. API and config: [`public/consent.md`](public/consent.md).
+`public/consent.js` is the shared, UI-free consent core (copied into the game repos). The personal site shows the choice in Mini Dotan's speech bubble on the first visit. API and config: [`public/consent.md`](public/consent.md).
 
 ## Tech Stack
 

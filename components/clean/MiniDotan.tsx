@@ -14,6 +14,7 @@ import { useReducedMotion } from "@/lib/useReducedMotion";
 import {
   cycles,
   bubbleClearance,
+  layoutBox,
   clampPetDrag,
   liftTarget,
   lookPose,
@@ -911,7 +912,9 @@ export function MiniDotan() {
   useEffect(() => {
     if (!consentOn) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !window.dvConsent?.prompting) return;
+      const target = event.target;
+      const inConsent = target instanceof Element && !!target.closest("[data-dv-consent]");
+      if (event.key !== "Escape" || !window.dvConsent?.prompting || !inConsent) return;
       event.preventDefault();
       event.stopPropagation();
       window.dvConsent.reject();
@@ -921,6 +924,7 @@ export function MiniDotan() {
   }, [consentOn]);
 
   const consentWas = useRef(false);
+  const returnFocus = useRef(false);
   useLayoutEffect(() => {
     const dockEl = dock.current;
     if (!ready || !dockEl) return;
@@ -932,11 +936,10 @@ export function MiniDotan() {
       }
       const raiseNow = Number.parseFloat(dockEl.style.getPropertyValue("--bubble-raise") || "0") || 0;
       const rect = dialog.getBoundingClientRect();
-      const ctas = [...document.querySelectorAll("#top a")].map((el) => {
-        const box = el.getBoundingClientRect();
-        return { x: box.x, y: box.y, width: box.width, height: box.height };
-      });
-      const headerBottom = document.querySelector("header")?.getBoundingClientRect().bottom ?? 64;
+      const ctas = [...document.querySelectorAll("#top a")].map((el) => layoutBox(el));
+      const header = document.querySelector("header");
+      const headerBox = header ? layoutBox(header) : null;
+      const headerBottom = headerBox ? headerBox.y + headerBox.height : 64;
       const next = bubbleClearance(
         { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
         ctas,
@@ -948,14 +951,24 @@ export function MiniDotan() {
     };
     place();
     const hero = document.getElementById("top");
+    const ctas = document.querySelector("[data-hero-ctas]");
     const observer = new ResizeObserver(place);
     if (hero) observer.observe(hero);
+    if (ctas) observer.observe(ctas);
+    const onSettle = () => place();
+    hero?.addEventListener("animationend", onSettle);
+    hero?.addEventListener("transitionend", onSettle);
+    document.addEventListener("dv-hero-cta-settled", onSettle);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, { passive: true });
     window.visualViewport?.addEventListener("resize", place);
     window.visualViewport?.addEventListener("scroll", place);
+    document.fonts?.ready.then(place).catch(() => {});
     return () => {
       observer.disconnect();
+      hero?.removeEventListener("animationend", onSettle);
+      hero?.removeEventListener("transitionend", onSettle);
+      document.removeEventListener("dv-hero-cta-settled", onSettle);
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place);
       window.visualViewport?.removeEventListener("resize", place);
@@ -973,12 +986,19 @@ export function MiniDotan() {
       setOpen(true);
       setState("contact-open");
     } else if (!consentOn && consentWas.current) {
+      returnFocus.current = true;
       setConsentWithForm(false);
       setOpen(false);
       setState("idle");
     }
     consentWas.current = consentOn;
   }, [consentOn, ready]);
+
+  useEffect(() => {
+    if (consentOn || hidden || !returnFocus.current) return;
+    returnFocus.current = false;
+    button.current?.focus({ preventScroll: true });
+  }, [consentOn, hidden]);
 
   useEffect(() => {
     if (!open || consentAuto.current) {
@@ -1047,11 +1067,15 @@ export function MiniDotan() {
       aria-label="Mini Dotan companion"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
-          event.stopPropagation();
+          const inConsent = event.target instanceof Element && !!event.target.closest("[data-dv-consent]");
           if (window.dvConsent?.prompting) {
-            window.dvConsent.reject();
+            if (inConsent) {
+              event.stopPropagation();
+              window.dvConsent.reject();
+            }
             return;
           }
+          event.stopPropagation();
           finishDrag(true);
           close();
         }

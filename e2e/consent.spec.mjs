@@ -255,6 +255,7 @@ test("Mini Dotan covers none of the hero CTAs", { timeout: 180000 }, async () =>
       await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
       await page.locator("[data-dv-consent]").waitFor();
       await page.evaluate(() => document.fonts.ready);
+      await page.locator("[data-hero-ctas][data-settled]").waitFor({ timeout: 4000 });
       const label = `${width}x${height}`;
       await page.waitForFunction(() => {
         const bubble = document.querySelector("[data-mini-dotan] [role=dialog]");
@@ -321,8 +322,10 @@ test("Escape rejects, and Tab plus Enter can reject, with no GA", { timeout: 600
   try {
     await esc.page.goto(BASE, { waitUntil: "domcontentloaded" });
     await esc.page.locator("[data-dv-consent]").waitFor();
+    await esc.page.locator("[data-dvc='close']").focus();
     await esc.page.keyboard.press("Escape");
     await esc.page.waitForFunction(() => window.dvConsent.get() === "denied");
+    await esc.page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Contact Dotan");
     assert.equal(await esc.page.locator("[data-dv-consent]").count(), 0);
     assert.equal(gaHits(esc.hits).length, 0);
     assert.deepEqual(realErrors(esc.logs), []);
@@ -352,11 +355,83 @@ test("Escape rejects, and Tab plus Enter can reject, with no GA", { timeout: 600
     assert.ok(tabs <= 8, `prompt took ${tabs} Tabs`);
     await keys.page.keyboard.press("Enter");
     await keys.page.waitForFunction(() => window.dvConsent.get() === "denied");
+    await keys.page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Contact Dotan");
     assert.equal(await keys.page.locator("[data-dv-consent]").count(), 0);
     assert.equal(gaHits(keys.hits).length, 0);
     assert.deepEqual(realErrors(keys.logs), []);
   } finally {
     await keys.browser.close();
+  }
+});
+
+const ENTRANCE = [[375, 667], [390, 844], [360, 740], [320, 568], [412, 915], [430, 932]];
+const ENTRANCE_AT = [0, 300, 800, 1500, 3000];
+
+test("bubble stays 8px above hero CTAs through the entrance", { timeout: 120000 }, async () => {
+  const { browser, page } = await launch({ width: 375, height: 667 });
+  const rows = [];
+  try {
+    await page.addInitScript(() => localStorage.removeItem("dv-consent"));
+    for (const [width, height] of ENTRANCE) {
+      await page.setViewportSize({ width, height });
+      await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+      await page.locator("[data-dv-consent]").waitFor();
+      const started = Date.now();
+      for (const at of ENTRANCE_AT) {
+        const wait = started + at - Date.now();
+        if (wait > 0) await page.waitForTimeout(wait);
+        const sample = await page.evaluate(() => {
+          const bubble = document.querySelector("[data-mini-dotan] [role=dialog]");
+          const ctas = [...document.querySelectorAll("#top a")];
+          if (!bubble || bubble.hasAttribute("hidden") || bubble.getBoundingClientRect().height < 8 || !ctas.length) return null;
+          const box = bubble.getBoundingClientRect();
+          let nearestTop = 0;
+          let distance = Infinity;
+          let overlap = 0;
+          for (const cta of ctas) {
+            const rect = cta.getBoundingClientRect();
+            const gap = Math.abs(rect.top - box.bottom);
+            if (gap < distance) {
+              distance = gap;
+              nearestTop = rect.top;
+            }
+            const width = Math.max(0, Math.min(box.right, rect.right) - Math.max(box.left, rect.left));
+            const height = Math.max(0, Math.min(box.bottom, rect.bottom) - Math.max(box.top, rect.top));
+            overlap += width * height;
+          }
+          return { gap: nearestTop - box.bottom, overlap };
+        });
+        assert.ok(sample, `${width}x${height} at ${at}ms has a bubble`);
+        assert.ok(sample.gap >= 8 - 0.5, `${width}x${height} at ${at}ms gap is ${sample.gap.toFixed(2)}px`);
+        assert.equal(sample.overlap, 0, `${width}x${height} at ${at}ms overlaps ${sample.overlap}px`);
+        rows.push({ viewport: `${width}x${height}`, at, gap: sample.gap, overlap: sample.overlap });
+      }
+    }
+    writeFileSync(path.join(ART, "entrance-gap.json"), JSON.stringify(rows, null, 2));
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Escape in the contact form keeps the draft and the consent choice", { timeout: 60000 }, async () => {
+  const { browser, page } = await launch({ width: 1280, height: 800 });
+  try {
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-dv-consent]").waitFor();
+    await page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']").click();
+    const dialog = page.getByRole("dialog");
+    const name = dialog.getByLabel("Name", { exact: true });
+    await name.fill("Ada");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.evaluate(() => window.dvConsent.prompting), true);
+    assert.equal(await page.evaluate(() => window.dvConsent.get()), null);
+    assert.equal(await name.inputValue(), "Ada");
+    await page.locator("[data-dvc='reject']").focus();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => window.dvConsent.get() === "denied");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Contact Dotan");
+  } finally {
+    await browser.close();
   }
 });
 

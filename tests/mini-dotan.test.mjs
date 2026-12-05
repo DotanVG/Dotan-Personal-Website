@@ -135,6 +135,9 @@ test("bubble ends 8px above the hero CTA row", () => {
     placed.raise,
   );
   assert.equal(again.raise, placed.raise);
+  // The hero entrance translates the CTAs down by 12px. Resting position is what counts.
+  const shifted = bubbleClearance(bubble, ctas.map((cta) => ({ ...cta, y: cta.y + 12 })), 64);
+  assert.equal(shifted.raise, placed.raise - 12);
 });
 
 test("only documented animation cells and timings", () => {
