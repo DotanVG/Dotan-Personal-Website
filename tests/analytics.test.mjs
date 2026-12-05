@@ -65,9 +65,13 @@ test("the layout loads the shared consent snippet and no longer loads gtag.js it
   const layout = readFileSync("app/layout.tsx", "utf8");
   assert.match(layout, /src="\/consent\.js"/);
   assert.match(layout, /data-ga-hosts="dotanv.vercel.app"/);
+  assert.match(layout, /dotanv-git-staging-dotanvgs-projects\.vercel\.app/);
+  assert.match(layout, /dotanv-\*-dotanvgs-projects\.vercel\.app/);
+  assert.doesNotMatch(layout, /data-ga-hosts="[^"]*(staging|dotanvgs)/);
   assert.match(layout, /data-manage-config="false"/);
   assert.match(layout, /data-privacy-url="\/privacy"/);
   assert.doesNotMatch(readFileSync("components/providers/AnalyticsProvider.tsx", "utf8"), /googletagmanager/);
-  assert.match(readFileSync("components/clean/Footer.tsx", "utf8"), /data-dv-consent-open/);
+  assert.match(readFileSync("components/clean/Footer.tsx", "utf8"), /PrivacySettingsButton/);
+  assert.match(readFileSync("components/clean/PrivacySettingsButton.tsx", "utf8"), /data-dv-consent-open/);
   assert.match(readFileSync("components/clean/Footer.tsx", "utf8"), /href="\/privacy"/);
 });

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { site } from "@/content/site";
 import { LinkedInIcon, GitHubIcon, ItchIcon, WhatsAppIcon } from "@/components/ui/icons";
+import { PrivacySettingsButton } from "./PrivacySettingsButton";
 
 const socials = [
   {
@@ -81,13 +82,7 @@ export function Footer() {
             <Link href="/privacy" className="underline-offset-4 hover:text-ink hover:underline">
               Privacy
             </Link>
-            <button
-              type="button"
-              data-dv-consent-open
-              className="underline-offset-4 hover:text-ink hover:underline"
-            >
-              Cookie settings
-            </button>
+            <PrivacySettingsButton />
           </span>
           <span>Built with Next.js · React · Three.js</span>
         </div>

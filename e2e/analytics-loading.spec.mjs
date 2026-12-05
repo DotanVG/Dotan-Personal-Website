@@ -61,7 +61,7 @@ test("gtag.js stays off on this host; Accept still queues consent update and con
   try {
     await page.goto(BASE);
     await page.waitForFunction(() => typeof window.gtag === "function" && window.dvConsent);
-    const bar = page.locator(".dvc-bar");
+    const bar = page.locator("[data-dv-consent-skin]");
     await bar.waitFor();
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
     await runIdle();
@@ -71,10 +71,11 @@ test("gtag.js stays off on this host; Accept still queues consent update and con
     const early = await page.evaluate(() => window.dataLayer.map((command) => Array.from(command)));
     assert.deepEqual(early[0], ["consent", "default", DEFAULT_DENIED], "consent default is the first command");
     assert.equal(early.filter(([command, type]) => command === "consent" && type === "default").length, 1);
-    const [accept, decline] = [bar.locator('[data-dvc="accept"]'), bar.locator('[data-dvc="decline"]')];
+    const [accept, decline] = [bar.locator('[data-dvc="accept"]'), bar.locator('[data-dvc="reject"]')];
     const [a, d] = [await accept.boundingBox(), await decline.boundingBox()];
-    assert.ok(Math.abs(a.width - d.width) < 24 && a.height === d.height, "Accept and Decline have equal prominence");
-    assert.equal(await bar.getByRole("link", { name: "Privacy policy" }).getAttribute("href"), "/privacy");
+    assert.ok(Math.abs(a.width - d.width) < 24 && a.height === d.height, "Accept and No thanks have equal prominence");
+    assert.equal(await bar.getByRole("link", { name: "Privacy" }).getAttribute("href"), "/privacy");
+    assert.equal(await bar.getAttribute("aria-modal"), null);
 
     await accept.click();
     await bar.waitFor({ state: "detached" });
@@ -109,21 +110,21 @@ test("Decline keeps Google Analytics off across reloads and the footer reopens s
   const { browser, page, logs, release, runIdle } = ctx;
   try {
     await page.goto(BASE);
-    await page.locator(".dvc-bar").waitFor();
+    await page.locator("[data-dv-consent-skin]").waitFor();
     assert.equal(ctx.proveRequests, 0, "no ProveSource request on a fresh visit");
-    await page.locator('.dvc-bar [data-dvc="decline"]').click();
+    await page.locator('[data-dv-consent-skin] [data-dvc="reject"]').click();
     await runIdle();
-    assert.equal(ctx.proveRequests, 0, "Decline does not request ProveSource");
+    assert.equal(ctx.proveRequests, 0, "Reject does not request ProveSource");
     await page.reload();
     await page.waitForFunction(() => window.dvConsent);
     await runIdle();
-    assert.equal(await page.locator(".dvc-bar").count(), 0, "a stored choice hides the bar");
+    assert.equal(await page.locator("[data-dv-consent-skin]").count(), 0, "a stored choice hides the prompt");
     assert.equal(ctx.requests, 0);
-    assert.equal(ctx.proveRequests, 0, "Decline stays off across reload");
+    assert.equal(ctx.proveRequests, 0, "Reject stays off across reload");
     assert.equal(await page.locator('script[src*="cdn.provesrc.com/provesrc.js"]').count(), 0);
-    await page.locator("footer").getByRole("button", { name: "Cookie settings" }).click();
-    await page.locator(".dvc-bar").waitFor();
-    assert.match(await page.locator(".dvc-bar").innerText(), /Currently: declined/);
+    await page.locator("footer").getByRole("button", { name: "Privacy settings" }).click();
+    await page.locator("[data-dv-consent-skin]").waitFor();
+    assert.match(await page.locator("[data-dv-consent-skin]").innerText(), /Google Analytics cookies/);
     assert.deepEqual(realErrors(logs), []);
   } finally {
     release();
