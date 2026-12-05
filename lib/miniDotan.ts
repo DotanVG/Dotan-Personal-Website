@@ -154,6 +154,29 @@ export function walkFrame(
   return [row, w.col % cycles.right.times.length];
 }
 
+export type Box = { x: number; y: number; width: number; height: number };
+
+/**
+ * Extra space under a bottom-anchored bubble so its bottom is 8px above
+ * every hero CTA that still reaches it, plus a max-height that keeps the
+ * top below the header. `raiseNow` is the lift already applied.
+ */
+export function bubbleClearance(
+  bubble: Box,
+  ctas: Box[],
+  headerBottom: number,
+  raiseNow = 0,
+) {
+  const top = bubble.y + raiseNow;
+  const bottom = bubble.y + bubble.height + raiseNow;
+  const pool = ctas.filter((cta) => cta.width > 0 && cta.height > 0 && cta.y + cta.height > top);
+  const capFor = (edge: number) => Math.max(88, Math.floor(edge - headerBottom - 8));
+  if (!pool.length) return { raise: 0, cap: capFor(bottom) };
+  const limit = Math.min(...pool.map((cta) => cta.y)) - 8;
+  const raise = Math.max(0, Math.ceil(bottom - limit));
+  return { raise, cap: capFor(bottom - raise) };
+}
+
 export function scrollGesture(
   previous: {
     y: number;

@@ -7,7 +7,7 @@ const DEFAULT_DENIED = {
 };
 
 async function setup() {
-  const ctx = await launch({ width: 390, mobile: true, reducedMotion: "reduce" });
+  const ctx = await launch({ width: 390, mobile: true, reducedMotion: "reduce", consent: "prompt" });
   const { page } = ctx;
   await page.route("**/_vercel/**", (route) => route.fulfill({ contentType: "application/javascript", body: "" }));
   await page.route("https://formspree.io/**", (route) => route.fulfill({
@@ -60,11 +60,11 @@ test("gtag.js stays off on this host; Accept still queues consent update and con
   const { browser, page, logs, release, runIdle, submit } = ctx;
   try {
     await page.goto(BASE);
-    await page.waitForFunction(() => typeof window.gtag === "function" && window.dvConsent);
-    const bar = page.locator("[data-dv-consent-skin]");
+    await page.waitForFunction(() => typeof window.gtag === "function" && window.dvConsent && (window.idleTasks.length > 0 || document.querySelector("[data-dv-consent]")));
+    await runIdle();
+    const bar = page.locator("[data-dv-consent]");
     await bar.waitFor();
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-    await runIdle();
     assert.equal(ctx.requests, 0, "no Google loader request before consent, even after load + idle");
     assert.equal(ctx.proveRequests, 0, "no ProveSource request before Accept");
     assert.doesNotMatch(await page.evaluate(() => document.cookie), /_ga/);
@@ -110,21 +110,23 @@ test("Decline keeps Google Analytics off across reloads and the footer reopens s
   const { browser, page, logs, release, runIdle } = ctx;
   try {
     await page.goto(BASE);
-    await page.locator("[data-dv-consent-skin]").waitFor();
+    await page.waitForFunction(() => window.idleTasks.length > 0 || document.querySelector("[data-dv-consent]"));
+    await runIdle();
+    await page.locator("[data-dv-consent]").waitFor();
     assert.equal(ctx.proveRequests, 0, "no ProveSource request on a fresh visit");
-    await page.locator('[data-dv-consent-skin] [data-dvc="reject"]').click();
+    await page.locator('[data-dv-consent] [data-dvc="reject"]').click();
     await runIdle();
     assert.equal(ctx.proveRequests, 0, "Reject does not request ProveSource");
     await page.reload();
-    await page.waitForFunction(() => window.dvConsent);
+    await page.waitForFunction(() => window.dvConsent && (window.idleTasks.length > 0 || document.querySelector("[data-mini-dotan]")));
     await runIdle();
-    assert.equal(await page.locator("[data-dv-consent-skin]").count(), 0, "a stored choice hides the prompt");
+    assert.equal(await page.locator("[data-dv-consent]").count(), 0, "a stored choice hides the prompt");
     assert.equal(ctx.requests, 0);
     assert.equal(ctx.proveRequests, 0, "Reject stays off across reload");
     assert.equal(await page.locator('script[src*="cdn.provesrc.com/provesrc.js"]').count(), 0);
     await page.locator("footer").getByRole("button", { name: "Privacy settings" }).click();
-    await page.locator("[data-dv-consent-skin]").waitFor();
-    assert.match(await page.locator("[data-dv-consent-skin]").innerText(), /Google Analytics cookies/);
+    await page.locator("[data-dv-consent]").waitFor();
+    assert.match(await page.locator("[data-dv-consent]").innerText(), /Google Analytics cookies/);
     assert.deepEqual(realErrors(logs), []);
   } finally {
     release();

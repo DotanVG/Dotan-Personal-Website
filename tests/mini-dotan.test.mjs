@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  bubbleClearance,
   clampPetDrag,
   cycles,
   liftTarget,
@@ -109,6 +110,31 @@ test("one hop per burst, cooldown, both directions and intent gating", () => {
   g = scrollGesture(g, 500, 16200, false);
   assert.equal(g.hop, false);
   assert.equal(g.distance, 0);
+});
+
+test("bubble ends 8px above the hero CTA row", () => {
+  // 375x667: the contact bubble (y 462–553) overlaps "Let's get in touch" (y 518).
+  const bubble = { x: 133, y: 462, width: 230, height: 91 };
+  const ctas = [
+    { x: 24, y: 518, width: 173, height: 40 },
+    { x: 209, y: 530, width: 129, height: 42 },
+  ];
+  const placed = bubbleClearance(bubble, ctas, 64);
+  const bottom = bubble.y + bubble.height - placed.raise;
+  assert.equal(placed.raise, 43);
+  assert.ok(bottom <= 518 - 8);
+  assert.ok(placed.cap <= bottom - 64 - 8);
+  // Already clear: no lift.
+  const clear = bubbleClearance({ x: 400, y: 80, width: 230, height: 150 }, [{ x: 24, y: 450, width: 160, height: 40 }], 64);
+  assert.equal(clear.raise, 0);
+  // A second pass must not stack the lift.
+  const again = bubbleClearance(
+    { x: bubble.x, y: bubble.y - placed.raise, width: bubble.width, height: bubble.height },
+    ctas,
+    64,
+    placed.raise,
+  );
+  assert.equal(again.raise, placed.raise);
 });
 
 test("only documented animation cells and timings", () => {
