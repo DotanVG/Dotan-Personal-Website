@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-const UPDATED = "5 December 2026 (draft)";
+const UPDATED = "5 December 2026";
 const SITES = [
   "dotanv.vercel.app",
   "beat-em-pie.vercel.app",
@@ -161,7 +161,7 @@ const he: Section[] = [
   },
   {
     title: "שינויים",
-    body: [<>עודכן לאחרונה: 5 בדצמבר 2026 (טיוטה). שינויים יפורסמו בדף הזה.</>],
+    body: [<>עודכן לאחרונה: 5 בדצמבר 2026. שינויים יפורסמו בדף הזה.</>],
   },
 ];
 
@@ -186,12 +186,6 @@ export default function PrivacyPage() {
   return (
     <main className="min-h-[100svh] bg-canvas px-6 py-16 text-ink [&_a]:underline [&_a]:underline-offset-4">
       <div className="mx-auto max-w-2xl">
-        <p
-          role="note"
-          className="rounded-lg border border-line bg-canvas-inset px-4 py-3 text-sm text-ink/80"
-        >
-          DRAFT for review, not yet approved. טיוטה לבדיקה, עדיין לא מאושרת.
-        </p>
         <Link href="/" className="mt-8 inline-block text-sm text-ink/60">
           ← {site.fullName}
         </Link>
