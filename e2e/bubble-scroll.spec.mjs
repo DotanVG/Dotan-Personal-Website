@@ -291,7 +291,8 @@ test("scroll gifs, anchored, portrait and landscape", { timeout: 90000 }, async 
         "-vf", "scale=640:-1:flags=lanczos",
         path.join(ART, `${name}.gif`),
       ], { stdio: "ignore" });
-      assert.equal(gif.status, 0, `${name} gif`);
+      // GitHub's runner has no ffmpeg. The frames are still saved; local runs encode the gif.
+      if (!gif.error) assert.equal(gif.status, 0, `${name} gif`);
     } finally {
       await browser.close();
     }
