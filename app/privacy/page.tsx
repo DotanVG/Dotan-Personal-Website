@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-const UPDATED = "3 December 2026 (draft)";
+const UPDATED = "5 December 2026 (draft)";
 const SITES = [
   "dotanv.vercel.app",
   "beat-em-pie.vercel.app",
@@ -34,13 +34,20 @@ const en: Section[] = [
     ],
   },
   {
+    title: "Games on other sites",
+    body: [
+      <>The games are also published on itch.io and similar portals. Those sites have their own privacy policies and may collect data themselves. That collection is outside my control. The cookie choice on my sites covers only Google Analytics on my own sites.</>,
+      <>An itch.io page may embed a game in an iframe, or it may link to the game on my site. Inside an iframe, the game shows no cookie prompt and does not load Google Analytics.</>,
+    ],
+  },
+  {
     title: "Google Analytics 4 (only if you accept)",
     body: [
       <>What: pages and screens viewed, simple game events (for example &quot;started a game&quot;), device and browser type, referring site and approximate location (country / city) derived by Google from your IP address. Google Analytics 4 does not store full IP addresses. Google signals and ad personalisation are off, and there are no ads.</>,
-      <>When: nothing from Google is loaded until you press Accept in the cookie bar. Without a choice, or after Decline, Google Analytics is not loaded and no Google cookies are set (Google Consent Mode v2, everything denied by default).</>,
+      <>When: nothing from Google is loaded until you press Accept. Without a choice, or after No thanks (the same as closing the prompt), Google Analytics is not loaded and no Google cookies are set (Google Consent Mode v2, everything denied by default).</>,
       <>Cookies: <code>_ga</code> and <code>_ga_&lt;ID&gt;</code>, set by Google on this site&apos;s domain, kept up to 2 years. Analytics data retention in Google Analytics: 14 months.</>,
       <>Recipient: Google (Google Ireland / Google LLC, may be processed in the US). Legal basis for EU/UK visitors: your consent, which you can withdraw at any time.</>,
-      <>Opt out: use &quot;Cookie settings&quot; in the footer or game menu, delete cookies in your browser, or install Google&apos;s opt-out add-on (tools.google.com/dlpage/gaoptout).</>,
+      <>Opt out: use &quot;Privacy settings&quot; in the footer or game menu, delete cookies in your browser, or install Google&apos;s opt-out add-on (tools.google.com/dlpage/gaoptout).</>,
     ],
   },
   {
@@ -66,7 +73,8 @@ const en: Section[] = [
     title: "Game saves and settings (your device only)",
     body: [
       <>Games keep scores, settings and progress in your browser&apos;s local storage. This stays on your device and is not sent to me. Your cookie choice is stored the same way (<code>dv-consent</code>). Clear site data in your browser to remove it.</>,
-      <>Online play (Orbital Breach, Dotkémon) connects your browser to a game server or directly to other players (peer to peer). The server sees your IP address and the name you type for the match; it is used only to run the match. Dotkémon: names and room state exist only in the game server&apos;s memory while the room is open and disappear when it closes; your IP address is held in memory for about a minute for rate limiting; there is no database or file storage, and the server&apos;s operational log may contain the network address headers of one request per server restart plus aggregate usage counters, never names. [to confirm: Orbital Breach].</>,
+      <>Online play (Orbital Breach, Dotkémon) connects your browser to a game server or directly to other players (peer to peer). The server sees your IP address and the name you type for the match; it is used only to run the match. Dotkémon: names and room state exist only in the game server&apos;s memory while the room is open and disappear when it closes; your IP address is held in memory for about a minute for rate limiting; there is no database or file storage, and the server&apos;s operational log may contain the network address headers of one request per server restart plus aggregate usage counters, never names.</>,
+      <>Orbital Breach: the match runs through a game server over a WebSocket, not a direct link between players. The name you type, the room and the match stay in the server&apos;s memory while the room is open and are removed when you leave; an empty room closes. Your IP address is held in memory for about a minute to limit join attempts. There is no database. The server&apos;s log records that it started, and the error if startup fails. It does not record player names.</>,
     ],
   },
   {
@@ -97,13 +105,20 @@ const he: Section[] = [
     ],
   },
   {
+    title: "משחקים באתרים אחרים",
+    body: [
+      <>המשחקים מתפרסמים גם ב-itch.io ובפורטלים דומים. לאתרים האלה יש מדיניות פרטיות משלהם, והם עשויים לאסוף מידע בעצמם. האיסוף הזה לא בשליטתי. בחירת העוגיות באתרים שלי מכסה רק את Google Analytics באתרים שלי.</>,
+      <>עמוד ב-itch.io יכול להטמיע משחק בתוך iframe, או לקשר לאתר המשחק. בתוך iframe לא מוצגת בקשת העוגיות, ו-Google Analytics לא נטען.</>,
+    ],
+  },
+  {
     title: "Google Analytics 4 (רק אם מאשרים)",
     body: [
       <>מה נאסף: דפים ומסכים שנצפו, אירועי משחק פשוטים (למשל &quot;התחיל משחק&quot;), סוג מכשיר ודפדפן, האתר שממנו הגעתם ומיקום משוער (מדינה / עיר) ש-Google גוזרת מכתובת ה-IP. Google Analytics 4 לא שומר כתובות IP מלאות. Google signals והתאמת פרסומות כבויים, ואין פרסומות.</>,
-      <>מתי: שום דבר של Google לא נטען עד שלוחצים &quot;אישור&quot; בפס העוגיות. בלי בחירה, או אחרי &quot;דחייה&quot;, Google Analytics לא נטען ולא נשמרות עוגיות של Google (Google Consent Mode v2, הכול חסום כברירת מחדל).</>,
+      <>מתי: שום דבר של Google לא נטען עד שלוחצים &quot;אישור&quot;. בלי בחירה, או אחרי &quot;לא תודה&quot; (כמו סגירת החלון), Google Analytics לא נטען ולא נשמרות עוגיות של Google (Google Consent Mode v2, הכול חסום כברירת מחדל).</>,
       <>עוגיות: <code>_ga</code> ו-<code>_ga_&lt;ID&gt;</code>, נשמרות עד שנתיים. תקופת שמירת הנתונים ב-Google Analytics: 14 חודשים.</>,
       <>מקבל המידע: Google (ייתכן עיבוד בארה&quot;ב). לגולשים מהאיחוד האירופי ובריטניה הבסיס הוא הסכמה, שאפשר לבטל בכל רגע.</>,
-      <>ביטול: &quot;הגדרות עוגיות&quot; בתחתית האתר או בתפריט המשחק, מחיקת עוגיות בדפדפן, או התוסף של Google לחסימת Analytics.</>,
+      <>ביטול: &quot;הגדרות פרטיות&quot; בתחתית האתר או בתפריט המשחק, מחיקת עוגיות בדפדפן, או התוסף של Google לחסימת Analytics.</>,
     ],
   },
   {
@@ -129,7 +144,8 @@ const he: Section[] = [
     title: "שמירות משחק והגדרות (רק במכשיר שלכם)",
     body: [
       <>המשחקים שומרים ניקוד, הגדרות והתקדמות ב-local storage של הדפדפן. זה נשאר במכשיר ולא נשלח אליי. גם הבחירה בעניין העוגיות נשמרת כך (<code>dv-consent</code>). מחיקת נתוני האתר בדפדפן מסירה אותם.</>,
-      <>משחק אונליין (Orbital Breach, Dotkémon) מחבר את הדפדפן לשרת משחק או ישירות לשחקנים אחרים. השרת רואה את כתובת ה-IP ואת השם שהקלדתם למשחק, רק לצורך ניהול המשחק. ב-Dotkémon: השמות ומצב החדר נשמרים רק בזיכרון של שרת המשחק כל עוד החדר פתוח ונמחקים עם סגירתו; כתובת ה-IP נשמרת בזיכרון כדקה לצורך הגבלת קצב; אין מסד נתונים או אחסון קבצים, ולוג התפעול של השרת עשוי לכלול את כותרות כתובת הרשת של בקשה אחת בכל הפעלה מחדש של השרת וספירות שימוש מצטברות, אף פעם לא שמות. [לאישור: Orbital Breach].</>,
+      <>משחק אונליין (Orbital Breach, Dotkémon) מחבר את הדפדפן לשרת משחק או ישירות לשחקנים אחרים. השרת רואה את כתובת ה-IP ואת השם שהקלדתם למשחק, רק לצורך ניהול המשחק. ב-Dotkémon: השמות ומצב החדר נשמרים רק בזיכרון של שרת המשחק כל עוד החדר פתוח ונמחקים עם סגירתו; כתובת ה-IP נשמרת בזיכרון כדקה לצורך הגבלת קצב; אין מסד נתונים או אחסון קבצים, ולוג התפעול של השרת עשוי לכלול את כותרות כתובת הרשת של בקשה אחת בכל הפעלה מחדש של השרת וספירות שימוש מצטברות, אף פעם לא שמות.</>,
+      <>Orbital Breach: המשחק רץ דרך שרת משחק ב-WebSocket, לא בחיבור ישיר בין שחקנים. השם שהקלדתם, החדר ומצב המשחק נשמרים בזיכרון של השרת כל עוד החדר פתוח, ונמחקים כשעוזבים; חדר ריק נסגר. כתובת ה-IP נשמרת בזיכרון כדקה כדי להגביל ניסיונות הצטרפות. אין מסד נתונים. הלוג של השרת רושם שהשרת עלה, ואת השגיאה אם העלייה נכשלה. הוא לא רושם שמות של שחקנים.</>,
     ],
   },
   {
@@ -145,7 +161,7 @@ const he: Section[] = [
   },
   {
     title: "שינויים",
-    body: [<>עודכן לאחרונה: 3 בדצמבר 2026 (טיוטה). שינויים יפורסמו בדף הזה.</>],
+    body: [<>עודכן לאחרונה: 5 בדצמבר 2026 (טיוטה). שינויים יפורסמו בדף הזה.</>],
   },
 ];
 
@@ -183,7 +199,7 @@ export default function PrivacyPage() {
         <p className="mt-3 text-sm text-ink/60">
           <a href="#en">English</a> · <a href="#he">עברית</a> ·{" "}
           <button type="button" data-dv-consent-open className="underline underline-offset-4">
-            Cookie settings · הגדרות עוגיות
+            Privacy settings · הגדרות פרטיות
           </button>
         </p>
 

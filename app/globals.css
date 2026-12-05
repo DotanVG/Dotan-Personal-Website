@@ -146,3 +146,52 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* While Mini Dotan's consent prompt is open, keep hero CTAs above that corner. */
+html:has([data-dv-consent-skin]) #top {
+  align-items: flex-start;
+  padding-top: 5.25rem;
+}
+
+html:has([data-dv-consent-skin]) #top h1 {
+  font-size: clamp(2.5rem, 6.5vw, 5.25rem);
+  line-height: 0.95;
+}
+
+html:has([data-dv-consent-skin]) #top .mt-6 {
+  margin-top: 0.75rem;
+}
+
+html:has([data-dv-consent-skin]) #top .mt-8,
+html:has([data-dv-consent-skin]) #top .mt-10 {
+  margin-top: 1rem;
+}
+
+@media (max-height: 640px) {
+  html:has([data-dv-consent-skin]) #top {
+    padding-top: 4.5rem;
+  }
+  html:has([data-dv-consent-skin]) #top h1 {
+    font-size: clamp(2rem, 4.2vw, 3.4rem);
+  }
+  html:has([data-dv-consent-skin]) #top .mt-6,
+  html:has([data-dv-consent-skin]) #top .mt-8,
+  html:has([data-dv-consent-skin]) #top .mt-10 {
+    margin-top: 0.6rem;
+  }
+}
+
+@media (max-height: 420px) {
+  html:has([data-dv-consent-skin]) #top {
+    padding-top: 3.25rem;
+  }
+  html:has([data-dv-consent-skin]) #top h1 {
+    font-size: 1.5rem;
+  }
+  html:has([data-dv-consent-skin]) #top .mt-8 {
+    display: none;
+  }
+  html:has([data-dv-consent-skin]) #top > .z-10 {
+    transform: translateY(-36px);
+  }
+}

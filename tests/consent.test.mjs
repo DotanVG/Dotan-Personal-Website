@@ -1,255 +1,248 @@
-// Tests for the shared consent snippet (public/consent.js). Runs it in a tiny fake DOM.
+// Tests for the shared consent core (public/consent.js). Runs it in a tiny fake DOM.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import process from 'node:process';
 import { setTimeout } from 'node:timers';
 import { URL } from 'node:url';
+import { consentCopy } from '../lib/consentCopy.ts';
 
 const SOURCE = readFileSync(new URL(process.env.CONSENT_JS || '../public/consent.js', import.meta.url), 'utf8');
+const DENIED = {
+  analytics_storage: 'denied', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
+};
 
 function makeEl(tag, doc) {
   const el = {
     tagName: tag.toUpperCase(), children: [], attrs: {}, listeners: {}, parent: null, isConnected: false,
-    className: '', textContent: '', dir: '', type: '', href: '', src: '', id: '',
+    className: '', textContent: '', dir: '', type: '', href: '', src: '', id: '', async: false,
     setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] ?? null; },
     appendChild(c) { c.parent = this; c.isConnected = true; this.children.push(c); return c; },
     remove() { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; this.isConnected = false; },
     contains(o) { for (let n = o; n; n = n.parent) if (n === this) return true; return false; },
     addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); },
-    click() { for (const fn of this.listeners.click || []) fn({ stopPropagation() {}, preventDefault() {} }); },
+    closest(sel) {
+      if (sel === '[data-dv-consent-open]' && Object.prototype.hasOwnProperty.call(this.attrs, 'data-dv-consent-open')) return this;
+      return null;
+    },
+    click() { for (const fn of this.listeners.click || []) fn({ target: this, stopPropagation() {}, preventDefault() {} }); },
     focus() { doc.activeElement = this; }, blur() { doc.activeElement = doc.body; },
   };
   return el;
 }
-function all(root, pred, out = []) { for (const c of root.children) { if (pred(c)) out.push(c); all(c, pred, out); } return out; }
-
-function fire(doc, type, target, extra = {}) {
-  const event = { type, target, stopPropagation() {}, preventDefault() {}, ...extra };
-  for (const fn of doc.listeners[type] || []) fn(event);
-  return event;
+function all(root, pred, out = []) {
+  if (!root) return out;
+  for (const c of root.children || []) { if (pred(c)) out.push(c); all(c, pred, out); }
+  return out;
 }
 
-function load({ host = 'game.example', lang = 'en', stored = null, config = { gaId: 'G-TEST123456', hosts: ['game.example'] }, cookies = '' } = {}) {
+function load({
+  host = 'dotanv.vercel.app',
+  stored = null,
+  config = { gaId: 'G-TEST123456', hosts: ['dotanv.vercel.app'], proveSourceKey: 'ps-test', proveSourceVersion: '0.0.4' },
+  cookies = '',
+  embedded = false,
+  topThrows = false,
+} = {}) {
   const store = new Map(stored ? [['dv-consent', JSON.stringify(stored)]] : []);
   const jar = new Map(cookies.split(';').filter(Boolean).map((c) => c.trim().split('=')));
+  const events = [];
   const doc = {
     readyState: 'complete', currentScript: null, listeners: {},
-    documentElement: { lang },
+    documentElement: { lang: 'en', appendChild() {} },
     addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); },
+    dispatchEvent(ev) { events.push(ev.type); for (const fn of this.listeners[ev.type] || []) fn(ev); },
     createElement(tag) { return makeEl(tag, doc); },
-    getElementById(id) { return all(doc.head, (n) => n.id === id)[0] || null; },
+    getElementById(id) {
+      return all(doc.head, (n) => n.id === id)[0] || all(doc.body, (n) => n.id === id)[0] || null;
+    },
     get cookie() { return [...jar].map(([k, v]) => `${k}=${v}`).join('; '); },
-    set cookie(v) { const [pair] = v.split(';'); const [k, val] = pair.split('='); if (/expires=Thu, 01 Jan 1970/.test(v)) jar.delete(k.trim()); else jar.set(k.trim(), val); },
+    set cookie(v) {
+      const [pair] = v.split(';');
+      const [k, val] = pair.split('=');
+      if (/expires=Thu, 01 Jan 1970/.test(v)) jar.delete(k.trim());
+      else jar.set(k.trim(), val);
+    },
   };
-  doc.head = makeEl('head', doc); doc.body = makeEl('body', doc); doc.activeElement = doc.body;
+  doc.head = makeEl('head', doc);
+  doc.body = makeEl('body', doc);
+  doc.activeElement = doc.body;
+  const self = {};
   const win = {
     document: doc, dataLayer: undefined, dvConsentConfig: config,
     location: { hostname: host, origin: `https://${host}` }, navigator: { language: 'en' },
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
     requestIdleCallback: (fn) => fn(), addEventListener() {},
+    CustomEvent: class CustomEvent { constructor(type) { this.type = type; } },
+    setTimeout,
   };
   win.window = win;
-  vm.runInNewContext(SOURCE, { window: win, document: doc, navigator: win.navigator, location: win.location, setTimeout, JSON, Date, Object, String, encodeURIComponent });
+  win.self = self;
+  if (topThrows) {
+    Object.defineProperty(win, 'top', { get() { throw new Error('cross-origin'); } });
+  } else {
+    win.top = embedded ? {} : self;
+  }
+  vm.runInNewContext(SOURCE, {
+    window: win, document: doc, navigator: win.navigator, location: win.location,
+    setTimeout, JSON, Date, Object, String, encodeURIComponent, Array,
+  });
   const cmds = () => JSON.parse(JSON.stringify(win.dataLayer.map((a) => Array.from(a))));
-  const gaScripts = () => all(doc.head, (n) => n.tagName === 'SCRIPT' && /googletagmanager/.test(n.src));
-  const bar = () => all(doc.body, (n) => n.className === 'dvc-bar')[0];
-  const pill = () => all(doc.body, (n) => n.className === 'dvc-pill' || n.attrs['data-dvc'] === 'pill')[0];
-  const button = (which) => all(bar(), (n) => n.attrs['data-dvc'] === which)[0];
-  return { win, doc, store, jar, cmds, gaScripts, bar, pill, button };
+  const scripts = () => all(doc.head, (n) => n.tagName === 'SCRIPT').concat(all(doc.body, (n) => n.tagName === 'SCRIPT'));
+  const gaScripts = () => scripts().filter((n) => /googletagmanager|google-analytics|doubleclick/.test(n.src || ''));
+  const proveScripts = () => scripts().filter((n) => n.id === 'dv-provesrc' || /provesrc/.test(n.src || '') || /provesrc/.test(n.textContent || ''));
+  return { win, doc, store, jar, cmds, gaScripts, proveScripts, events };
 }
 
-test('consent defaults to denied for all four Consent Mode v2 signals, before any config', () => {
+test('consent defaults to denied for all four signals before any tag', () => {
   const t = load();
-  const [first] = t.cmds();
-  assert.deepEqual(first, ['consent', 'default', {
-    analytics_storage: 'denied', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
-  }]);
-  assert.equal(t.cmds().filter(([c]) => c === 'config').length, 0, 'no gtag config before Accept');
-  assert.equal(t.gaScripts().length, 0, 'gtag.js is not requested before Accept');
-  assert.equal(typeof t.win.gtag, 'undefined', 'does not define window.gtag');
+  assert.deepEqual(t.cmds()[0], ['consent', 'default', DENIED]);
+  assert.equal(t.cmds().filter(([c]) => c === 'config' || c === 'js').length, 0);
+  assert.equal(t.gaScripts().length, 0);
+  assert.equal(t.proveScripts().length, 0);
+  assert.equal(typeof t.win.gtag, 'undefined');
+  assert.equal(t.win.dvConsent.version, '2.0.0');
+  assert.equal(t.win.dvConsent.prompting, true);
 });
 
-test('first visit shows a non-modal bar with equal Accept / Decline buttons and a privacy link', () => {
+test('Accept updates consent to granted, then loads gtag.js once and ProveSource once', () => {
   const t = load();
-  const bar = t.bar();
-  assert.ok(bar, 'bar shown');
-  assert.equal(bar.attrs.role, 'region');
-  assert.notEqual(bar.attrs['aria-modal'], 'true');
-  assert.equal(t.button('accept').className, t.button('decline').className, 'equal prominence');
-  const link = all(bar, (n) => n.tagName === 'A')[0];
-  assert.equal(link.href, 'https://dotanv.vercel.app/privacy');
-  assert.equal(t.doc.activeElement, t.doc.body, 'bar does not steal focus from the game');
-});
-
-test('Accept grants analytics only, then queues config and loads gtag.js once', () => {
-  const t = load();
-  t.button('accept').click();
+  t.win.dvConsent.accept();
   const cmds = t.cmds();
   const update = cmds.findIndex(([c, a]) => c === 'consent' && a === 'update');
-  const config = cmds.findIndex(([c]) => c === 'config');
   assert.deepEqual(cmds[update][2], { analytics_storage: 'granted' });
-  assert.ok(update > 0 && config > update, 'default -> update -> config');
-  assert.equal(cmds[config][1], 'G-TEST123456');
-  assert.equal(cmds[config][2].allow_google_signals, false);
+  assert.equal(cmds.filter(([c]) => c === 'config').length, 1, 'manageConfig queues config after the update');
+  assert.ok(cmds.findIndex(([c]) => c === 'config') > update);
   assert.equal(t.gaScripts().length, 1);
   assert.match(t.gaScripts()[0].src, /id=G-TEST123456$/);
+  assert.equal(t.proveScripts().length, 1);
+  assert.doesNotMatch(t.proveScripts()[0].textContent, /</);
   assert.equal(JSON.parse(t.store.get('dv-consent')).analytics, 'granted');
-  assert.equal(t.bar(), undefined, 'bar closes');
+  assert.equal(JSON.parse(t.store.get('dv-consent')).v, 2);
+  assert.equal(t.win.dvConsent.prompting, false);
   t.win.dvConsent.accept();
-  assert.equal(t.gaScripts().length, 1, 'never loads twice');
+  assert.equal(t.gaScripts().length, 1, 'never loads gtag.js twice');
+  assert.equal(t.proveScripts().length, 1, 'never loads ProveSource twice');
 });
 
-test('Decline keeps GA off, stores the choice and removes GA cookies', () => {
-  const t = load({ cookies: '_ga=1; _ga_TEST=2; keep=3' });
-  t.button('decline').click();
-  assert.equal(t.gaScripts().length, 0);
-  assert.equal(t.cmds().filter(([c]) => c === 'config').length, 0);
-  assert.equal(JSON.parse(t.store.get('dv-consent')).analytics, 'denied');
-  assert.equal(t.win['ga-disable-G-TEST123456'], true);
-  assert.equal(t.doc.cookie, 'keep=3');
+test('Reject and the API used by X insert no gtag or ProveSource tag', () => {
+  const rejected = load({ cookies: '_ga=1; _ga_TEST=2; keep=3' });
+  rejected.win.dvConsent.reject();
+  assert.equal(rejected.gaScripts().length, 0);
+  assert.equal(rejected.proveScripts().length, 0);
+  assert.equal(rejected.cmds().filter(([c]) => c === 'config').length, 0);
+  assert.equal(JSON.parse(rejected.store.get('dv-consent')).analytics, 'denied');
+  assert.equal(rejected.win['ga-disable-G-TEST123456'], true);
+  assert.equal(rejected.doc.cookie, 'keep=3');
+
+  const closed = load();
+  closed.win.dvConsent.reject();
+  assert.equal(closed.gaScripts().length, 0);
+  assert.equal(closed.proveScripts().length, 0);
 });
 
-test('a stored choice is respected without showing the bar', () => {
-  const granted = load({ stored: { v: 1, analytics: 'granted' } });
-  assert.equal(granted.bar(), undefined);
+test('a stored choice is kept and a storage version bump re-prompts without loading GA', () => {
+  const granted = load({ stored: { v: 2, analytics: 'granted' } });
+  assert.equal(granted.win.dvConsent.prompting, false);
+  assert.equal(granted.win.dvConsent.get(), 'granted');
   assert.equal(granted.gaScripts().length, 1);
-  const denied = load({ stored: { v: 1, analytics: 'denied' } });
-  assert.equal(denied.bar(), undefined);
+
+  const denied = load({ stored: { v: 2, analytics: 'denied' } });
+  assert.equal(denied.win.dvConsent.prompting, false);
   assert.equal(denied.gaScripts().length, 0);
+  assert.equal(denied.proveScripts().length, 0);
+
+  const stale = load({ stored: { v: 1, analytics: 'granted' } });
+  assert.equal(stale.win.dvConsent.get(), null);
+  assert.equal(stale.win.dvConsent.prompting, true, 'old storage version asks again');
+  assert.equal(stale.gaScripts().length, 0);
+  assert.equal(stale.proveScripts().length, 0);
 });
 
-test('settings can be reopened and the choice changed', () => {
-  const t = load({ stored: { v: 1, analytics: 'granted' } });
+test('open() shows the prompt again and can change a stored choice', () => {
+  const t = load({ stored: { v: 2, analytics: 'denied' } });
+  assert.equal(t.win.dvConsent.prompting, false);
   t.win.dvConsent.open();
-  assert.ok(t.bar());
-  t.button('decline').click();
-  assert.equal(t.win.dvConsent.get(), 'denied');
-  const last = t.cmds().at(-1);
-  assert.deepEqual(last, ['consent', 'update', { analytics_storage: 'denied' }]);
-});
-
-test('GA never loads on hosts other than production (staging / previews / local)', () => {
-  const t = load({ host: 'staging.example' });
-  assert.ok(t.bar(), 'bar still shows so it can be reviewed on staging');
-  t.button('accept').click();
-  assert.equal(t.gaScripts().length, 0);
-});
-
-test('menu links show only on request and hide while the bar is open', () => {
-  const t = load({ stored: { v: 1, analytics: 'denied' } });
-  const links = () => all(t.doc.body, (n) => n.className === 'dvc-links');
-  assert.equal(links().length, 0);
-  t.win.dvConsent.menuLinks(true);
-  assert.equal(links().length, 1);
-  t.win.dvConsent.open();
-  assert.equal(links().length, 0);
-  t.button('accept').click();
-  assert.equal(links().length, 1);
-  t.win.dvConsent.menuLinks(false);
-  assert.equal(links().length, 0);
-});
-
-test('Hebrew pages get Hebrew right-to-left text', () => {
-  const t = load({ lang: 'he' });
-  assert.equal(t.bar().dir, 'rtl');
-  assert.equal(t.button('accept').textContent, 'אישור');
-  assert.equal(t.button('decline').textContent, 'דחייה');
-});
-
-test('reduced motion disables the bar animation', () => {
-  const t = load();
-  const style = t.doc.getElementById('dvc-style');
-  assert.match(style.textContent, /@media \(prefers-reduced-motion:reduce\)\{\.dvc-bar\{animation:none\}\}/);
-});
-
-test('short and landscape-phone viewports use a compact bottom-left bar, never the top', () => {
-  const t = load();
-  const css = t.doc.getElementById('dvc-style').textContent;
-  assert.match(css, /@media \(max-height:600px\),\(orientation:landscape\) and \(max-height:500px\)/);
-  assert.match(css, /max-width:min\(300px/);
-  assert.match(css, /left:max\(8px,env\(safe-area-inset-left\)\)/);
-  assert.match(css, /\.dvc-btn\{min-height:32px/);
-  assert.doesNotMatch(css, /bottom:auto/);
-  assert.doesNotMatch(css, /\.dvc-bar\{[^}]*top:max\(6px/);
-  assert.equal(t.win.dvConsent.version, '1.0.1');
-});
-
-test('the first pointerdown outside the bar collapses it to a Cookies pill and leaves GA off', () => {
-  const t = load();
-  fire(t.doc, 'pointerdown', t.doc.body);
-  assert.equal(t.bar(), undefined, 'bar collapses');
-  const pill = t.pill();
-  assert.ok(pill, 'pill shown');
-  assert.equal(pill.textContent, 'Cookies');
-  assert.equal(pill.attrs['aria-label'], 'Cookie settings');
-  assert.equal(t.gaScripts().length, 0);
-  assert.equal(t.win.dvConsent.get(), null);
-  assert.equal(t.store.get('dv-consent'), undefined, 'choice is not stored on collapse');
-});
-
-test('a keydown outside the bar also collapses, but Tab and modifier keys do not', () => {
-  const t = load();
-  fire(t.doc, 'keydown', t.doc.body, { key: 'Tab' });
-  assert.ok(t.bar(), 'Tab does not collapse, so the bar stays keyboard-reachable');
-  fire(t.doc, 'keydown', t.doc.body, { key: 'Shift' });
-  assert.ok(t.bar());
-  fire(t.doc, 'keydown', t.doc.body, { key: 'Enter' });
-  // Enter on the page (not on a bar button) collapses.
-  assert.equal(t.bar(), undefined);
-  assert.ok(t.pill());
-});
-
-test('pointerdown on the bar itself does not collapse it', () => {
-  const t = load();
-  fire(t.doc, 'pointerdown', t.button('accept'));
-  assert.ok(t.bar());
-  assert.equal(t.pill(), undefined);
-});
-
-test('the collapsed pill reopens the full bar; Accept still grants GA after that', () => {
-  const t = load();
-  fire(t.doc, 'pointerdown', t.doc.body);
-  t.pill().click();
-  assert.ok(t.bar(), 'bar reopens');
-  assert.equal(t.pill(), undefined);
-  t.button('accept').click();
+  assert.equal(t.win.dvConsent.prompting, true);
+  assert.ok(t.events.includes('dv-consent-open'));
+  t.win.dvConsent.accept();
   assert.equal(t.win.dvConsent.get(), 'granted');
+  assert.equal(t.win.dvConsent.prompting, false);
   assert.equal(t.gaScripts().length, 1);
-  assert.equal(t.bar(), undefined);
-  assert.equal(t.pill(), undefined, 'choice closes the pill too');
 });
 
-test('Accept or Decline from the bar does not leave a pill behind', () => {
-  const declined = load();
-  declined.button('decline').click();
-  assert.equal(declined.pill(), undefined);
-  const granted = load();
-  granted.button('accept').click();
-  assert.equal(granted.pill(), undefined);
+test('GA never loads on hosts other than the configured production host', () => {
+  const t = load({ host: 'localhost', config: { gaId: 'G-TEST123456', hosts: ['dotanv.vercel.app'], proveSourceKey: 'ps-test', proveSourceVersion: '0.0.4' } });
+  assert.equal(t.win.dvConsent.prompting, true, 'localhost is an own host, so the prompt still shows');
+  t.win.dvConsent.accept();
+  assert.equal(t.gaScripts().length, 0);
+  assert.equal(t.proveScripts().length, 1, 'ProveSource follows consent, not the GA host gate');
 });
 
-test('menu links stay hidden while the collapsed pill is showing', () => {
-  const t = load();
-  t.win.dvConsent.menuLinks(true);
-  fire(t.doc, 'pointerdown', t.doc.body);
-  assert.ok(t.pill());
-  assert.equal(all(t.doc.body, (n) => n.className === 'dvc-links').length, 0);
+test('an iframe or a foreign host shows no prompt and loads no GA', () => {
+  for (const opts of [{ embedded: true }, { topThrows: true }, { host: 'evil.example' }]) {
+    const t = load({ ...opts, stored: { v: 2, analytics: 'granted' } });
+    assert.equal(t.win.dvConsent.prompting, false, JSON.stringify(opts));
+    assert.equal(t.win.dvConsent.get(), null);
+    assert.equal(t.gaScripts().length, 0);
+    assert.equal(t.proveScripts().length, 0);
+    t.win.dvConsent.open();
+    t.win.dvConsent.accept();
+    assert.equal(t.gaScripts().length, 0);
+    assert.equal(t.proveScripts().length, 0);
+    assert.equal(t.win.dvConsent.prompting, false);
+  }
 });
 
-test('Hebrew collapse pill is RTL with Hebrew label', () => {
-  const t = load({ lang: 'he' });
-  fire(t.doc, 'pointerdown', t.doc.body);
-  const pill = t.pill();
-  assert.equal(pill.dir, 'rtl');
-  assert.equal(pill.textContent, 'עוגיות');
+test('a footer control with data-dv-consent-open reopens the prompt', () => {
+  const t = load({ stored: { v: 2, analytics: 'denied' } });
+  const button = makeButton(t.doc);
+  t.doc.body.appendChild(button);
+  for (const fn of t.doc.listeners.click) fn({ target: button, preventDefault() {}, stopPropagation() {} });
+  assert.equal(t.win.dvConsent.prompting, true);
 });
 
-test('compact CSS positions the pill at the bottom-left, 28px tall', () => {
-  const t = load();
-  const css = t.doc.getElementById('dvc-style').textContent;
-  assert.match(css, /\.dvc-pill\{[^}]*left:max\(8px,env\(safe-area-inset-left\)\)/);
-  assert.match(css, /\.dvc-pill\{[^}]*bottom:max\(8px,env\(safe-area-inset-bottom\)\)/);
-  assert.match(css, /\.dvc-pill\{[^}]*height:28px/);
+test('a hostile ProveSource key cannot close the script element', () => {
+  const t = load({
+    config: {
+      gaId: 'G-TEST123456',
+      hosts: ['dotanv.vercel.app'],
+      proveSourceKey: '</script><script>throw 1</script>',
+      proveSourceVersion: '1<2',
+    },
+  });
+  t.win.dvConsent.accept();
+  assert.equal(t.proveScripts().length, 1);
+  assert.doesNotMatch(t.proveScripts()[0].textContent, /</);
 });
+
+test('the header hash matches the file bytes', () => {
+  const match = SOURCE.match(/sha256: ([0-9a-f]{64})/);
+  assert.ok(match, 'header has a sha256');
+  const normalized = SOURCE.replace(match[1], 'x'.repeat(64));
+  assert.equal(createHash('sha256').update(normalized).digest('hex'), match[1]);
+});
+
+test('skin copy matches the spec, in both languages', () => {
+  assert.equal(consentCopy.he.text, 'היי! אפשר להשתמש בעוגיות של Google Analytics כדי לראות מה עובד באתר? 🍪');
+  assert.equal(consentCopy.he.accept, 'אישור');
+  assert.equal(consentCopy.he.reject, 'לא תודה');
+  assert.equal(consentCopy.he.settings, 'הגדרות פרטיות');
+  assert.equal(consentCopy.en.text, 'Hi! Can I use Google Analytics cookies to see what works on the site? 🍪');
+  assert.equal(consentCopy.en.accept, 'Accept');
+  assert.equal(consentCopy.en.reject, 'No thanks');
+  assert.equal(consentCopy.en.settings, 'Privacy settings');
+  const css = readFileSync(new URL('../components/clean/ConsentSkin.module.css', import.meta.url), 'utf8');
+  assert.match(css, /animation: dv-skin-in 200ms ease-out/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css, /\.skin \{\s*animation: none;\s*\}/);
+  assert.match(css, /spritesheet\.webp/);
+});
+
+function makeButton(doc) {
+  const el = doc.createElement('button');
+  el.setAttribute('data-dv-consent-open', '');
+  return el;
+}

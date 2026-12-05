@@ -17,8 +17,8 @@ export function initAnalytics(): void {
     // eslint-disable-next-line prefer-rest-params
     window.dataLayer!.push(arguments);
   };
-  // Consent Mode v2: everything denied until the visitor accepts in the shared
-  // consent bar (public/consent.js), which is also the only code that loads gtag.js.
+  // Consent Mode v2: everything denied until the visitor accepts. public/consent.js
+  // queues the default first and is the only code that loads gtag.js.
   if (!window.__dvConsentDefault) {
     window.__dvConsentDefault = true;
     window.gtag("consent", "default", {

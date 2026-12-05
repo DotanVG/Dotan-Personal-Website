@@ -68,6 +68,7 @@ test("the layout loads the shared consent snippet and no longer loads gtag.js it
   assert.match(layout, /data-manage-config="false"/);
   assert.match(layout, /data-privacy-url="\/privacy"/);
   assert.doesNotMatch(readFileSync("components/providers/AnalyticsProvider.tsx", "utf8"), /googletagmanager/);
-  assert.match(readFileSync("components/clean/Footer.tsx", "utf8"), /data-dv-consent-open/);
+  assert.match(readFileSync("components/clean/Footer.tsx", "utf8"), /PrivacySettingsButton/);
+  assert.match(readFileSync("components/clean/PrivacySettingsButton.tsx", "utf8"), /data-dv-consent-open/);
   assert.match(readFileSync("components/clean/Footer.tsx", "utf8"), /href="\/privacy"/);
 });

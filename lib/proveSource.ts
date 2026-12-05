@@ -23,6 +23,9 @@ export function insertProveSource(doc: Document = document): void {
   (doc.head ?? doc.documentElement).appendChild(script);
 }
 
+// ponytail: the live loader is public/consent.js. This inserter stays so the
+// escaping and happy-dom tests keep a typed helper. Remove it when those tests
+// target consent.js only.
 /** Same consent gate as GA: load only when analytics consent is granted. */
 export function bindProveSource(win: Window & { dvConsent?: ConsentApi } = window): void {
   const consent = win.dvConsent;
