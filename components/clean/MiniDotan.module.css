@@ -57,6 +57,10 @@
   overflow: auto;
   min-height: 0;
 }
+.consentBody p {
+  /* Room for the web font so its arrival does not push Accept / No thanks. */
+  min-height: 4.5em;
+}
 .bubble[hidden] {
   display: none;
 }

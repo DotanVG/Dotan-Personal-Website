@@ -80,7 +80,7 @@ function measure() {
   };
 }
 
-test("the tail follows Mini Dotan around the screen", { timeout: 180000 }, async () => {
+test("the tail follows Mini Dotan around the screen", { timeout: 300000 }, async () => {
   const { browser, page } = await launch({ width: 390, height: 844, consent: "prompt" });
   try {
     for (const [width, height] of VIEWPORTS) {

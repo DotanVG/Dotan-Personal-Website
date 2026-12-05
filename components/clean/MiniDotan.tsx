@@ -1029,7 +1029,7 @@ export function MiniDotan() {
     const dockEl = dock.current;
     if (!ready || !dockEl) return;
     const place = () => {
-      if (dockEl.getAnimations({ subtree: true }).some((anim) => anim.playState === "running")) return;
+      if (dockEl.getAnimations().some((anim) => anim.playState === "running")) return;
       const dialog = bubble.current;
       const wrap = shell.current;
       const pet = button.current?.getBoundingClientRect();
@@ -1076,16 +1076,8 @@ export function MiniDotan() {
         cap = next.cap ?? cap;
       }
       dialog.style.maxHeight = cap != null ? `${cap}px` : "";
-      const contentKey = `${consentOn ? 1 : 0}${consentWithForm ? 1 : 0}`;
-      if (dialog.dataset.content !== contentKey || keyboard) {
-        dialog.dataset.content = contentKey;
-        dialog.style.height = "";
-      }
-      // Lock only the consent prompt, so a web-font swap cannot push its buttons.
-      // The contact form and the keyboard keep the flexible height.
-      if (consentOn && !consentWithForm && !keyboard && !dialog.style.height) {
-        dialog.style.height = `${Math.ceil(dialog.scrollHeight)}px`;
-      }
+      if (keyboard || consentWithForm || !consentOn) dialog.style.height = "";
+      else if (!dialog.style.height) dialog.style.height = `${Math.ceil(dialog.scrollHeight)}px`;
       if (!tailSide.current || tailSide.current !== next.side) tailFlipAt.current = performance.now();
       tailSide.current = next.side;
       dialog.setAttribute("data-tail-side", next.side);
@@ -1120,7 +1112,13 @@ export function MiniDotan() {
     });
     const hero = document.getElementById("top");
     const ctas = document.querySelector("[data-hero-ctas]");
-    const observer = new ResizeObserver(() => place());
+    const observer = new ResizeObserver(() => {
+      // A URL-bar height change resizes the hero. Ignore it, same as window resize.
+      if (innerWidth === width && Math.abs(innerHeight - height) > 0 && Math.abs(innerHeight - height) < 150) return;
+      width = innerWidth;
+      height = innerHeight;
+      place();
+    });
     if (ctas) observer.observe(ctas);
     const footer = document.querySelector("footer");
     if (footer) observer.observe(footer);
@@ -1139,7 +1137,6 @@ export function MiniDotan() {
       place();
     };
     window.addEventListener("resize", onResize);
-    dockEl.addEventListener("animationend", place);
     document.fonts?.ready.then(place).catch(() => {});
     return () => {
       cancelAnimationFrame(arm);
@@ -1149,7 +1146,6 @@ export function MiniDotan() {
       hero?.removeEventListener("animationend", onSettle);
       hero?.removeEventListener("transitionend", onSettle);
       document.removeEventListener("dv-hero-cta-settled", onSettle);
-      dockEl.removeEventListener("animationend", place);
       window.removeEventListener("resize", onResize);
     };
   }, [ready, open, consentOn, consentWithForm, edge, side]);
