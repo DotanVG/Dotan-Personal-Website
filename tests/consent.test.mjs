@@ -287,6 +287,10 @@ test('skin copy matches the spec, in both languages', () => {
   assert.match(css, /spritesheet\.webp/);
   assert.match(css, /calc\(var\(--face\) \* 768px \/ 44\)/);
   assert.doesNotMatch(css, /768px \* var\(--face\)/);
+  const globalCss = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+  assert.match(globalCss, /@media \(max-height: 700px\) \{[^}]*html:has\(\[data-dv-consent-skin\]\) \[data-mini-dotan\] \{\s*opacity: 0;/);
+  assert.match(globalCss, /\[data-mini-dotan\] \{\s*transition: opacity 200ms ease;/);
+  assert.match(globalCss, /@media \(prefers-reduced-motion: reduce\) \{\s*\[data-mini-dotan\] \{\s*transition: none;/);
 });
 
 function makeButton(doc) {

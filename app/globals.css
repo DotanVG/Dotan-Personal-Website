@@ -204,3 +204,24 @@ html:has([data-dv-consent-skin]) #top .mt-10 {
     bottom: calc(var(--dv-consent-stack, 200px) + env(safe-area-inset-bottom));
   }
 }
+
+/* Short screens: the lift lands on the hero CTAs. Hide the pet until the choice is made. */
+[data-mini-dotan] {
+  transition: opacity 200ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-mini-dotan] {
+    transition: none;
+  }
+}
+
+@media (max-height: 700px) {
+  html:has([data-dv-consent-skin]) [data-mini-dotan] {
+    opacity: 0;
+  }
+  html:has([data-dv-consent-skin]) [data-mini-dotan],
+  html:has([data-dv-consent-skin]) [data-mini-dotan] * {
+    pointer-events: none;
+  }
+}
