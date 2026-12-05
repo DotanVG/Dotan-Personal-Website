@@ -211,30 +211,33 @@ test("speech bubble stays beside the pet, flips once, and aims the tail", () => 
 test("tail side flips once per sweep and ignores a wiggle", () => {
   const viewport = { width: 1440, height: 900 };
   const pet = { x: 700, y: 40, width: 56, height: 88 };
-  let side = chooseTailSide(pet, viewport, null);
+  let choice = chooseTailSide(pet, viewport, null);
+  let side = choice.side;
   let flips = 0;
   let crossed = 40;
   const order = [side];
   for (let y = 40; y <= 760; y += 4) {
-    const next = chooseTailSide({ ...pet, y }, viewport, side, 1000);
-    if (next !== side) {
+    choice = chooseTailSide({ ...pet, y }, viewport, side, 1000, undefined, choice.anchor);
+    if (choice.side !== side) {
       flips += 1;
       crossed = y;
-      assert.equal(order.includes(next), false);
-      order.push(next);
+      assert.equal(order.includes(choice.side), false);
+      order.push(choice.side);
     }
-    side = next;
+    side = choice.side;
   }
   assert.ok(flips >= 1 && flips <= 2, `flips ${flips}`);
+  const home = { x: pet.x + pet.width / 2, y: crossed + pet.height / 2 };
   for (const delta of [-10, -3, 3, 10, -10]) {
-    const next = chooseTailSide({ ...pet, y: crossed + delta }, viewport, side, 1000);
-    assert.equal(next, side, `wiggle ${delta}`);
+    const next = chooseTailSide({ ...pet, y: crossed + delta }, viewport, side, 1000, undefined, home);
+    assert.equal(next.side, side, `wiggle ${delta}`);
   }
   const open = { width: 1440, height: 900 };
   const mid = { x: 400, y: 400, width: 56, height: 88 };
   const bubble = { width: 280, height: 160 };
-  assert.equal(chooseTailSide(mid, open, "right", 50, bubble), "right");
-  assert.equal(chooseTailSide(mid, open, "right", 200, bubble), "left");
+  const away = { x: mid.x + mid.width / 2 - 48, y: mid.y + mid.height / 2 };
+  assert.equal(chooseTailSide(mid, open, "right", 50, bubble, away).side, "right");
+  assert.equal(chooseTailSide(mid, open, "right", 200, bubble, away).side, "left");
 });
 
 test("only documented animation cells and timings", () => {

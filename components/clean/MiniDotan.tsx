@@ -112,6 +112,7 @@ export function MiniDotan() {
   const dock = useRef<HTMLElement>(null);
   const tailSide = useRef<import("@/lib/miniDotan").TailSide | null>(null);
   const tailFlipAt = useRef(0);
+  const tailAnchor = useRef<{ x: number; y: number } | null>(null);
   const placeBubbleNow = useRef<() => void>(() => {});
   // Corner snaps must land with the pet in the same frame, not slide over 180ms.
   const instantPlace = useRef(false);
@@ -1064,6 +1065,7 @@ export function MiniDotan() {
         ctas,
         current: tailSide.current,
         elapsedMs: tailSide.current ? performance.now() - tailFlipAt.current : undefined,
+        anchor: tailAnchor.current,
         parkAbove: !drag.current,
         floor: !drag.current && !keyboard && footerHeight ? innerHeight - footerHeight : undefined,
       };
@@ -1080,6 +1082,7 @@ export function MiniDotan() {
       else if (!dialog.style.height) dialog.style.height = `${Math.ceil(dialog.scrollHeight)}px`;
       if (!tailSide.current || tailSide.current !== next.side) tailFlipAt.current = performance.now();
       tailSide.current = next.side;
+      tailAnchor.current = next.anchor;
       dialog.setAttribute("data-tail-side", next.side);
       wrap.setAttribute("data-tail-side", next.side);
       const dockRect = dockEl.getBoundingClientRect();

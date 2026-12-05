@@ -232,6 +232,7 @@ export type SpeechPlacement = {
   tail: number;
   /** Max bubble height that still clears the hero CTAs, when the natural one cannot. */
   cap?: number;
+  anchor: { x: number; y: number };
 };
 
 function overlaps(a: Box, b: Box) {
@@ -314,7 +315,8 @@ export function chooseTailSide(
   current: TailSide | null,
   elapsedMs = Number.POSITIVE_INFINITY,
   size: { width: number; height: number } = { width: 280, height: 160 },
-): TailSide {
+  anchor: { x: number; y: number } | null = null,
+): { side: TailSide; anchor: { x: number; y: number } } {
   const score = (side: TailSide) => room(pet, viewport, side);
   const order: TailSide[] = ["bottom", "left", "right", "top"];
   let best: TailSide = order[0];
@@ -322,14 +324,17 @@ export function chooseTailSide(
   if (viewport.height <= 500 && (best === "top" || best === "bottom")) {
     best = score("right") >= score("left") ? "right" : "left";
   }
-  if (!current || current === best) return best;
-  // A side that cannot hold the bubble, by at least the dead-band, switches
-  // immediately. The dwell only blocks a merely-better side, so a wiggle cannot flip.
+  const center = { x: pet.x + pet.width / 2, y: pet.y + pet.height / 2 };
+  if (!current || current === best) return { side: best, anchor: center };
   const shortfall = sideNeed(current, size) - score(current);
-  if (shortfall >= DEAD_BAND) return best;
-  if (elapsedMs < FLIP_DWELL) return current;
-  if (score(best) >= score(current) + TRAVEL) return best;
-  return current;
+  if (shortfall >= DEAD_BAND) return { side: best, anchor: center };
+  const travel = anchor ? Math.hypot(center.x - anchor.x, center.y - anchor.y) : 0;
+  // The other side is ahead, but the pet has to travel 48px and wait 200ms.
+  // Until then the anchor stays put, so a ±10px wiggle never arrives.
+  if (score(best) > score(current) && elapsedMs >= FLIP_DWELL && travel >= TRAVEL) {
+    return { side: best, anchor: center };
+  }
+  return { side: current, anchor: score(best) > score(current) && anchor ? anchor : center };
 }
 
 /** Place the speech bubble on a side of the pet. `side` is the tail's side. */
@@ -341,6 +346,8 @@ export function placeSpeechBubble(input: {
   current?: TailSide | null;
   /** Milliseconds since the current side was chosen. Omit to ignore dwell. */
   elapsedMs?: number;
+  /** Pet center when the current side was chosen, or when it was last still winning. */
+  anchor?: { x: number; y: number } | null;
   /** At rest, keep the bubble's bottom 12px above the hero CTAs and above `floor`. */
   parkAbove?: boolean;
   /** Lowest viewport y the bubble's bottom may reach (the footer's top at max scroll). */
@@ -348,7 +355,15 @@ export function placeSpeechBubble(input: {
 }): SpeechPlacement {
   const ctas = input.ctas ?? [];
   const short = input.viewport.height <= 500;
-  const side = chooseTailSide(input.pet, input.viewport, input.current ?? null, input.elapsedMs, input.size);
+  const choice = chooseTailSide(
+    input.pet,
+    input.viewport,
+    input.current ?? null,
+    input.elapsedMs,
+    input.size,
+    input.anchor,
+  );
+  const side = choice.side;
   const laid = (["bottom", "left", "right", "top"] as TailSide[]).map((item) => {
     const origin = clampBox(rawOrigin(input.pet, input.size, item), input.size, input.viewport);
     const box: Box = { ...origin, width: input.size.width, height: input.size.height };
@@ -400,6 +415,7 @@ export function placeSpeechBubble(input: {
     y: chosen.box.y,
     tail: tailAlong(chosen.side, chosen.box, input.size, input.pet),
     cap,
+    anchor: choice.anchor,
   };
 }
 
