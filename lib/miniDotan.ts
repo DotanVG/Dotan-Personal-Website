@@ -219,8 +219,11 @@ export type Viewport = {
 
 const PET_GAP = 10;
 const VIEW_PAD = 12;
-const FLIP_MARGIN = 24;
 const TAIL = 16;
+/** Current side stays until it has under this much room, or another side leads by TRAVEL. */
+const DEAD_BAND = 32;
+const TRAVEL = 48;
+const FLIP_DWELL = 200;
 
 export type SpeechPlacement = {
   side: TailSide;
@@ -296,6 +299,39 @@ function tailAlong(side: TailSide, origin: { x: number; y: number }, size: { wid
   return Math.min(Math.max(along, margin), Math.max(margin, limit));
 }
 
+/**
+ * Side from the pet and the viewport only. The bubble's own size must not
+ * feed back into the next choice. `elapsedMs` is time since the last flip;
+ * omit it when dwell does not apply.
+ */
+function sideNeed(side: TailSide, size: { width: number; height: number }) {
+  return (side === "top" || side === "bottom" ? size.height : size.width) + PET_GAP;
+}
+
+export function chooseTailSide(
+  pet: Box,
+  viewport: Viewport,
+  current: TailSide | null,
+  elapsedMs = Number.POSITIVE_INFINITY,
+  size: { width: number; height: number } = { width: 280, height: 160 },
+): TailSide {
+  const score = (side: TailSide) => room(pet, viewport, side);
+  const order: TailSide[] = ["bottom", "left", "right", "top"];
+  let best: TailSide = order[0];
+  for (const side of order) if (score(side) > score(best)) best = side;
+  if (viewport.height <= 500 && (best === "top" || best === "bottom")) {
+    best = score("right") >= score("left") ? "right" : "left";
+  }
+  if (!current || current === best) return best;
+  // A side that cannot hold the bubble, by at least the dead-band, switches
+  // immediately. The dwell only blocks a merely-better side, so a wiggle cannot flip.
+  const shortfall = sideNeed(current, size) - score(current);
+  if (shortfall >= DEAD_BAND) return best;
+  if (elapsedMs < FLIP_DWELL) return current;
+  if (score(best) >= score(current) + TRAVEL) return best;
+  return current;
+}
+
 /** Place the speech bubble on a side of the pet. `side` is the tail's side. */
 export function placeSpeechBubble(input: {
   pet: Box;
@@ -303,15 +339,18 @@ export function placeSpeechBubble(input: {
   viewport: Viewport;
   ctas?: Box[];
   current?: TailSide | null;
+  /** Milliseconds since the current side was chosen. Omit to ignore dwell. */
+  elapsedMs?: number;
   /** At rest, keep the bubble's bottom 12px above the hero CTAs and above `floor`. */
   parkAbove?: boolean;
   /** Lowest viewport y the bubble's bottom may reach (the footer's top at max scroll). */
   floor?: number;
 }): SpeechPlacement {
   const ctas = input.ctas ?? [];
-  const sides: TailSide[] = ["bottom", "left", "right", "top"];
-  const laid = sides.map((side) => {
-    const origin = clampBox(rawOrigin(input.pet, input.size, side), input.size, input.viewport);
+  const short = input.viewport.height <= 500;
+  const side = chooseTailSide(input.pet, input.viewport, input.current ?? null, input.elapsedMs, input.size);
+  const laid = (["bottom", "left", "right", "top"] as TailSide[]).map((item) => {
+    const origin = clampBox(rawOrigin(input.pet, input.size, item), input.size, input.viewport);
     const box: Box = { ...origin, width: input.size.width, height: input.size.height };
     const ctaOverlap = ctas.reduce((sum, cta) => {
       if (!overlaps(box, cta)) return sum;
@@ -319,24 +358,20 @@ export function placeSpeechBubble(input: {
       const h = Math.min(box.y + box.height, cta.y + cta.height) - Math.max(box.y, cta.y);
       return sum + Math.max(0, w) * Math.max(0, h);
     }, 0);
-    return { side, box, fits: inside(box, input.viewport), ctaOverlap, room: room(input.pet, input.viewport, side) };
+    return { side: item, box, fits: inside(box, input.viewport), ctaOverlap, room: room(input.pet, input.viewport, item) };
   });
-  const clean = laid.filter((item) => item.fits && item.ctaOverlap === 0);
-  const pool = clean.length ? clean : laid.filter((item) => item.fits);
-  const ranked = (pool.length ? pool : laid).slice().sort((a, b) => b.room - a.room || a.ctaOverlap - b.ctaOverlap);
-  let pick = ranked[0];
-  const current = input.current ? laid.find((item) => item.side === input.current) : undefined;
-  if (
-    current &&
-    current.fits &&
-    current.ctaOverlap === 0 &&
-    current.room + FLIP_MARGIN >= pick.room
-  ) {
-    pick = current;
-  }
-  let chosen = pick;
+  let chosen = laid.find((item) => item.side === side) ?? laid[0];
   let cap: number | undefined;
-  if (input.parkAbove && (ctas.length || input.floor != null)) {
+  if (short) {
+    const minY = (input.viewport.insetTop ?? 0) + VIEW_PAD;
+    const maxBottom = input.viewport.height - (input.viewport.insetBottom ?? 0) - VIEW_PAD;
+    const available = Math.max(44, Math.floor(maxBottom - minY));
+    const height = Math.min(input.size.height, available);
+    const y = Math.min(Math.max(chosen.box.y, minY), Math.max(minY, maxBottom - height));
+    chosen = { ...chosen, box: { ...chosen.box, y } };
+    // A fixed height keeps the pinned actions from jumping when the web font arrives.
+    cap = available;
+  } else if (input.parkAbove && (ctas.length || input.floor != null)) {
     const ctaLimit = ctas.length ? Math.min(...ctas.map((cta) => cta.y)) - CTA_GAP : Infinity;
     const limit = Math.min(ctaLimit, input.floor ?? Infinity);
     const minY = (input.viewport.insetTop ?? 0) + VIEW_PAD;

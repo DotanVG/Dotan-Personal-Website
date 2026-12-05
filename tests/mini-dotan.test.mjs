@@ -4,6 +4,7 @@ import {
   bubbleClearance,
   bubblePad,
   keyboardLift,
+  chooseTailSide,
   placeSpeechBubble,
   shouldReposition,
   tailAimError,
@@ -205,6 +206,35 @@ test("speech bubble stays beside the pet, flips once, and aims the tail", () => 
   });
   assert.equal(wide.side, "bottom");
   assert.ok(wide.y + 171 <= 637 - 12, `wide bottom ${wide.y + 171}`);
+});
+
+test("tail side flips once per sweep and ignores a wiggle", () => {
+  const viewport = { width: 1440, height: 900 };
+  const pet = { x: 700, y: 40, width: 56, height: 88 };
+  let side = chooseTailSide(pet, viewport, null);
+  let flips = 0;
+  let crossed = 40;
+  const order = [side];
+  for (let y = 40; y <= 760; y += 4) {
+    const next = chooseTailSide({ ...pet, y }, viewport, side, 1000);
+    if (next !== side) {
+      flips += 1;
+      crossed = y;
+      assert.equal(order.includes(next), false);
+      order.push(next);
+    }
+    side = next;
+  }
+  assert.ok(flips >= 1 && flips <= 2, `flips ${flips}`);
+  for (const delta of [-10, -3, 3, 10, -10]) {
+    const next = chooseTailSide({ ...pet, y: crossed + delta }, viewport, side, 1000);
+    assert.equal(next, side, `wiggle ${delta}`);
+  }
+  const open = { width: 1440, height: 900 };
+  const mid = { x: 400, y: 400, width: 56, height: 88 };
+  const bubble = { width: 280, height: 160 };
+  assert.equal(chooseTailSide(mid, open, "right", 50, bubble), "right");
+  assert.equal(chooseTailSide(mid, open, "right", 200, bubble), "left");
 });
 
 test("only documented animation cells and timings", () => {

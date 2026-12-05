@@ -103,6 +103,7 @@ export function MiniDotan() {
   );
   const suppressClick = useRef(false);
   const reduced = useReducedMotion();
+  const keyboardOpen = useRef(false);
   const button = useRef<HTMLButtonElement>(null);
   const gear = useRef<HTMLButtonElement>(null);
   const sprite = useRef<HTMLSpanElement>(null);
@@ -110,6 +111,7 @@ export function MiniDotan() {
   const shell = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLElement>(null);
   const tailSide = useRef<import("@/lib/miniDotan").TailSide | null>(null);
+  const tailFlipAt = useRef(0);
   const placeBubbleNow = useRef<() => void>(() => {});
   // Corner snaps must land with the pet in the same frame, not slide over 180ms.
   const instantPlace = useRef(false);
@@ -359,6 +361,7 @@ export function MiniDotan() {
         dock.current?.style.setProperty("--available-height", `${seen}px`);
         dock.current?.style.setProperty("--viewport-top", `${viewport?.offsetTop ?? 0}px`);
         dock.current?.setAttribute("data-typing", "");
+        if (lift >= 80) keyboardOpen.current = true;
         instantPlace.current = true;
         placeBubbleNow.current();
         const field = document.activeElement;
@@ -369,6 +372,14 @@ export function MiniDotan() {
           scroller.scrollTop += fieldRect.top - bubbleRect.top - 8;
         }
       } else dock.current?.removeAttribute("data-typing");
+    };
+    const restorePlacement = () => {
+      if (!keyboardOpen.current || typing()) return;
+      keyboardOpen.current = false;
+      dock.current?.style.setProperty("--keyboard", "0px");
+      dock.current?.removeAttribute("data-typing");
+      instantPlace.current = true;
+      placeBubbleNow.current();
     };
     let watching = false;
     const watchKeyboard = (on: boolean) => {
@@ -387,6 +398,11 @@ export function MiniDotan() {
       const on = typing();
       watchKeyboard(on);
       if (on) applyKeyboard();
+      else restorePlacement();
+    };
+    const onViewport = () => {
+      if (typing()) applyKeyboard();
+      else restorePlacement();
     };
     let focusTimer: ReturnType<typeof setTimeout> | undefined;
     const onBlur = () => {
@@ -394,6 +410,7 @@ export function MiniDotan() {
       focusTimer = setTimeout(onFocus, 0);
     };
     applyChrome();
+    viewport?.addEventListener("resize", onViewport);
     let width = innerWidth;
     let height = innerHeight;
     const onResize = () => {
@@ -414,6 +431,7 @@ export function MiniDotan() {
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", onBlur);
       watchKeyboard(false);
+      viewport?.removeEventListener("resize", onViewport);
     };
   }, [ready, finishDrag]);
 
@@ -1011,11 +1029,11 @@ export function MiniDotan() {
     const dockEl = dock.current;
     if (!ready || !dockEl) return;
     const place = () => {
-      if (dockEl.getAnimations().some((anim) => anim.playState === "running")) return;
+      if (dockEl.getAnimations({ subtree: true }).some((anim) => anim.playState === "running")) return;
       const dialog = bubble.current;
       const wrap = shell.current;
       const pet = button.current?.getBoundingClientRect();
-      if (!dialog || !wrap || wrap.hidden || !pet || pet.width < 1) {
+      if (!dialog || !wrap || wrap.hasAttribute("data-closed") || !pet || pet.width < 1) {
         document.documentElement.style.setProperty("--dv-bubble-pad", "0px");
         return;
       }
@@ -1045,6 +1063,7 @@ export function MiniDotan() {
         viewport: safe,
         ctas,
         current: tailSide.current,
+        elapsedMs: tailSide.current ? performance.now() - tailFlipAt.current : undefined,
         parkAbove: !drag.current,
         floor: !drag.current && !keyboard && footerHeight ? innerHeight - footerHeight : undefined,
       };
@@ -1057,6 +1076,17 @@ export function MiniDotan() {
         cap = next.cap ?? cap;
       }
       dialog.style.maxHeight = cap != null ? `${cap}px` : "";
+      const contentKey = `${consentOn ? 1 : 0}${consentWithForm ? 1 : 0}`;
+      if (dialog.dataset.content !== contentKey || keyboard) {
+        dialog.dataset.content = contentKey;
+        dialog.style.height = "";
+      }
+      // Lock only the consent prompt, so a web-font swap cannot push its buttons.
+      // The contact form and the keyboard keep the flexible height.
+      if (consentOn && !consentWithForm && !keyboard && !dialog.style.height) {
+        dialog.style.height = `${Math.ceil(dialog.scrollHeight)}px`;
+      }
+      if (!tailSide.current || tailSide.current !== next.side) tailFlipAt.current = performance.now();
       tailSide.current = next.side;
       dialog.setAttribute("data-tail-side", next.side);
       wrap.setAttribute("data-tail-side", next.side);
@@ -1086,7 +1116,6 @@ export function MiniDotan() {
     place();
     let arm2 = 0;
     const arm = requestAnimationFrame(() => {
-      place();
       arm2 = requestAnimationFrame(() => dockEl.setAttribute("data-placed", ""));
     });
     const hero = document.getElementById("top");
@@ -1110,6 +1139,7 @@ export function MiniDotan() {
       place();
     };
     window.addEventListener("resize", onResize);
+    dockEl.addEventListener("animationend", place);
     document.fonts?.ready.then(place).catch(() => {});
     return () => {
       cancelAnimationFrame(arm);
@@ -1119,6 +1149,7 @@ export function MiniDotan() {
       hero?.removeEventListener("animationend", onSettle);
       hero?.removeEventListener("transitionend", onSettle);
       document.removeEventListener("dv-hero-cta-settled", onSettle);
+      dockEl.removeEventListener("animationend", place);
       window.removeEventListener("resize", onResize);
     };
   }, [ready, open, consentOn, consentWithForm, edge, side]);
@@ -1228,7 +1259,7 @@ export function MiniDotan() {
         }
       }}
     >
-      <div ref={shell} className={styles.shell} hidden={!open}>
+      <div ref={shell} className={styles.shell} data-closed={open ? undefined : ""}>
       <span className={styles.tail} aria-hidden="true" />
       <div
         id="mini-dotan-contact"
@@ -1361,8 +1392,8 @@ export function MiniDotan() {
             setMessage("");
             setSettings(false);
             if (open) {
-              // Consent is already showing: the first tap reveals the form
-              // under it. A later tap closes and does not record a choice.
+              // closed -> consent only -> form revealed -> closed. Reopening
+              // starts at consent only and never records a choice.
               if (window.dvConsent?.prompting && !consentWithForm) {
                 setConsentWithForm(true);
                 setState(formStatus.current === "idle" ? "contact-open" : formStatus.current);
@@ -1373,7 +1404,7 @@ export function MiniDotan() {
               setState(formStatus.current === "submitting" ? "submitting" : "idle");
               return;
             }
-            if (window.dvConsent?.prompting) setConsentWithForm(true);
+            setConsentWithForm(false);
             setOpen(true);
             setState(
               formStatus.current === "idle"
@@ -1424,14 +1455,16 @@ export function MiniDotan() {
 function ConsentInBubble() {
   const copy = isHebrewConsent() ? consentCopy.he : consentCopy.en;
   return (
-    <div data-dv-consent="" lang={copy === consentCopy.he ? "he" : "en"} dir={copy === consentCopy.he ? "rtl" : "ltr"}>
-      <div className={styles.heading}>
-        <p data-dv-consent-text="">{copy.text}</p>
-        <button type="button" data-dvc="close" aria-label={copy.close} onClick={() => window.dvConsent?.reject()}>
-          ×
-        </button>
+    <div className={styles.consentPane} data-dv-consent="" lang={copy === consentCopy.he ? "he" : "en"} dir={copy === consentCopy.he ? "rtl" : "ltr"}>
+      <div className={styles.consentBody}>
+        <div className={styles.heading}>
+          <p data-dv-consent-text="">{copy.text}</p>
+          <button type="button" data-dvc="close" aria-label={copy.close} onClick={() => window.dvConsent?.reject()}>
+            ×
+          </button>
+        </div>
+        <a className={styles.consentLink} href="/privacy">{copy.privacy}</a>
       </div>
-      <a className={styles.consentLink} href="/privacy">{copy.privacy}</a>
       <div className={styles.consentActions}>
         <button type="button" data-dvc="accept" onClick={() => window.dvConsent?.accept()}>{copy.accept}</button>
         <button type="button" data-dvc="reject" onClick={() => window.dvConsent?.reject()}>{copy.reject}</button>

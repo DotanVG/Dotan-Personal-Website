@@ -4,6 +4,8 @@
   right: max(12px, env(safe-area-inset-right));
   bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--keyboard, 0px));
   z-index: 45;
+  min-height: var(--height);
+  min-width: calc(var(--height) * 0.64 + 44px);
   pointer-events: none;
   color: rgb(var(--ink));
   transform: translate(var(--drag-x, 0px), var(--drag-y, 0px));
@@ -39,7 +41,21 @@
   );
 }
 .dock:has([data-dv-consent]) .shell .bubble {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   max-height: min(220px, 38dvh, var(--bubble-cap, 100dvh));
+}
+.consentPane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.consentBody {
+  overflow: auto;
+  min-height: 0;
 }
 .bubble[hidden] {
   display: none;
@@ -274,8 +290,8 @@
   pointer-events: none;
   transform: translate(var(--bubble-tx, 0px), var(--bubble-ty, 0px));
 }
-.shell[hidden] {
-  display: none;
+.shell[data-closed] {
+  visibility: hidden;
 }
 .dock[data-placed]:not([data-dragging]) .shell {
   transition: transform 180ms ease-out;
@@ -294,32 +310,32 @@
   pointer-events: none;
 }
 .shell[data-tail-side="bottom"] .tail {
-  left: var(--tail, 24px);
+  left: 0;
   bottom: -8px;
   border-right: 1px solid rgb(var(--line));
   border-bottom: 1px solid rgb(var(--line));
-  transform: rotate(45deg);
+  transform: translateX(var(--tail, 24px)) rotate(45deg);
 }
 .shell[data-tail-side="top"] .tail {
-  left: var(--tail, 24px);
+  left: 0;
   top: -8px;
   border-left: 1px solid rgb(var(--line));
   border-top: 1px solid rgb(var(--line));
-  transform: rotate(45deg);
+  transform: translateX(var(--tail, 24px)) rotate(45deg);
 }
 .shell[data-tail-side="left"] .tail {
-  top: var(--tail, 24px);
+  top: 0;
   left: -8px;
   border-left: 1px solid rgb(var(--line));
   border-bottom: 1px solid rgb(var(--line));
-  transform: rotate(45deg);
+  transform: translateY(var(--tail, 24px)) rotate(45deg);
 }
 .shell[data-tail-side="right"] .tail {
-  top: var(--tail, 24px);
+  top: 0;
   right: -8px;
   border-right: 1px solid rgb(var(--line));
   border-top: 1px solid rgb(var(--line));
-  transform: rotate(45deg);
+  transform: translateY(var(--tail, 24px)) rotate(45deg);
 }
 .bubble {
   pointer-events: auto;
@@ -413,8 +429,10 @@
 }
 .consentActions {
   display: flex;
+  flex-shrink: 0;
   gap: 8px;
   padding: 0 12px 12px;
+  background: rgb(var(--canvas-raised));
 }
 .consentActions button {
   flex: 1 1 0;
@@ -430,11 +448,11 @@
   width: min(280px, calc(100vw - 24px));
   max-height: min(220px, 38dvh, var(--bubble-cap, 100dvh));
 }
-@media (max-height: 500px) and (min-width: 431px) {
+@media (max-height: 500px) {
   .dock:has([data-dv-consent]) .bubble,
   .dock:has([data-dv-consent]) .shell .bubble {
-    width: min(230px, calc(100vw - 16px));
-    max-height: min(150px, 32dvh, var(--bubble-cap, 100dvh));
+    width: min(280px, calc(100vw - 24px));
+    max-height: calc(var(--available-height, 100dvh) - 24px);
   }
   .dock:has([data-dv-consent]) .heading p {
     font-size: 13px;
