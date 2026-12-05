@@ -356,13 +356,23 @@
   font: inherit;
   font-weight: 600;
 }
-/* Lift applied by bubbleClearance so the dialog ends 8px above the hero CTAs. */
+/* Clearance is a transform so the pet stays put and scroll never reflows the bubble.
+   The first placement is instant; later changes ease over 180ms. */
 .dock[data-edge="bottom"] .bubble[role="dialog"] {
-  margin-bottom: calc(12px + var(--bubble-raise, 0px));
+  margin-bottom: 12px;
+  transform: translateY(calc(var(--bubble-raise, 0px) * -1));
   max-height: min(
-    calc(var(--available-height, 100dvh) - var(--height) - 100px - var(--bubble-raise, 0px)),
+    calc(var(--available-height, 100dvh) - var(--height) - 100px),
     var(--bubble-cap, 100dvh)
   );
+}
+.dock[data-placed][data-edge="bottom"] .bubble[role="dialog"] {
+  transition: transform 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock[data-placed][data-edge="bottom"] .bubble[role="dialog"] {
+    transition: none;
+  }
 }
 .dock:has([data-dv-consent]) .bubble {
   width: min(280px, calc(100vw - 24px));

@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   bubbleClearance,
+  bubblePad,
+  keyboardLift,
+  shouldReposition,
   clampPetDrag,
   cycles,
   liftTarget,
@@ -112,7 +115,7 @@ test("one hop per burst, cooldown, both directions and intent gating", () => {
   assert.equal(g.distance, 0);
 });
 
-test("bubble ends 8px above the hero CTA row", () => {
+test("bubble ends 12px above the hero CTA row", () => {
   // 375x667: the contact bubble (y 462–553) overlaps "Let's get in touch" (y 518).
   const bubble = { x: 133, y: 462, width: 230, height: 91 };
   const ctas = [
@@ -121,8 +124,8 @@ test("bubble ends 8px above the hero CTA row", () => {
   ];
   const placed = bubbleClearance(bubble, ctas, 64);
   const bottom = bubble.y + bubble.height - placed.raise;
-  assert.equal(placed.raise, 43);
-  assert.ok(bottom <= 518 - 8);
+  assert.equal(placed.raise, 47);
+  assert.ok(bottom <= 518 - 12);
   assert.ok(placed.cap <= bottom - 64 - 8);
   // Already clear: no lift.
   const clear = bubbleClearance({ x: 400, y: 80, width: 230, height: 150 }, [{ x: 24, y: 450, width: 160, height: 40 }], 64);
@@ -138,6 +141,17 @@ test("bubble ends 8px above the hero CTA row", () => {
   // The hero entrance translates the CTAs down by 12px. Resting position is what counts.
   const shifted = bubbleClearance(bubble, ctas.map((cta) => ({ ...cta, y: cta.y + 12 })), 64);
   assert.equal(shifted.raise, placed.raise - 12);
+});
+
+test("a URL-bar resize does not reposition, and the keyboard lifts only while typing", () => {
+  assert.equal(shouldReposition(375, 667, 375, 600), false);
+  assert.equal(shouldReposition(375, 667, 667, 375), true);
+  assert.equal(shouldReposition(375, 800, 375, 600), true);
+  assert.equal(keyboardLift(800, 500, 0, false), 0);
+  assert.equal(keyboardLift(800, 500, 20, true), 280);
+  assert.equal(keyboardLift(800, 820, 0, true), 0);
+  assert.equal(bubblePad(667, 400), 267);
+  assert.equal(bubblePad(667, 700), 0);
 });
 
 test("only documented animation cells and timings", () => {

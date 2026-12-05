@@ -293,19 +293,19 @@ test("Mini Dotan covers none of the hero CTAs", { timeout: 180000 }, async () =>
         const bubble = document.querySelector("[data-mini-dotan] [role=dialog]");
         const ctas = [...document.querySelectorAll("#top a")];
         if (!bubble || bubble.hasAttribute("hidden") || !ctas.length) return false;
-        const bottom = bubble.getBoundingClientRect().bottom;
-        let nearest = Infinity;
-        let distance = Infinity;
+        const box = bubble.getBoundingClientRect();
+        let overlap = 0;
+        let minGap = Infinity;
         for (const cta of ctas) {
-          const top = cta.getBoundingClientRect().top;
-          const gap = Math.abs(top - bottom);
-          if (gap < distance) {
-            distance = gap;
-            nearest = top;
-          }
+          const rect = cta.getBoundingClientRect();
+          const width = Math.max(0, Math.min(box.right, rect.right) - Math.max(box.left, rect.left));
+          const height = Math.max(0, Math.min(box.bottom, rect.bottom) - Math.max(box.top, rect.top));
+          overlap += width * height;
+          if (width > 0) minGap = Math.min(minGap, rect.top - box.bottom);
         }
-        return bottom <= nearest - 8 + 0.5;
+        return overlap === 0 && minGap >= 8 - 0.5;
       });
+      await page.waitForTimeout(220);
       const form = await bubbleLayout(page);
       const formRow = assertBubbleClears(form, `${label} contact`);
       rows.push({ viewport: label, consent: consentRow, contact: formRow, lines: Number(lines.toFixed(2)) });
