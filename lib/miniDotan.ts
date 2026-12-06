@@ -376,6 +376,14 @@ export function placeSpeechBubble(input: {
     return { side: item, box, fits: inside(box, input.viewport), ctaOverlap, room: room(input.pet, input.viewport, item) };
   });
   let chosen = laid.find((item) => item.side === side) ?? laid[0];
+  const adjacent = laid.filter((item) => item.fits && !overlaps(item.box, input.pet));
+  if (overlaps(chosen.box, input.pet) && adjacent.length) {
+    chosen = adjacent.sort((a, b) => b.room - a.room)[0];
+  }
+  if (!input.parkAbove && chosen.ctaOverlap > 0) {
+    const clear = adjacent.filter((item) => item.ctaOverlap === 0).sort((a, b) => b.room - a.room);
+    if (clear.length) chosen = clear[0];
+  }
   let cap: number | undefined;
   if (short) {
     const minY = (input.viewport.insetTop ?? 0) + VIEW_PAD;

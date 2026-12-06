@@ -11,6 +11,7 @@ const modes = [
 ];
 const rect = (page) => page.locator(PET).boundingBox();
 function unmoved(a, b, label) {
+  console.log(JSON.stringify({ stage: label, petDelta: { x: b.x - a.x, y: b.y - a.y, width: b.width - a.width, height: b.height - a.height } }));
   for (const key of ["x", "y", "width", "height"]) assert.ok(Math.abs(a[key] - b[key]) <= 0.5, `${label} ${key}: ${a[key]} -> ${b[key]}`);
 }
 async function settle(page) { await page.waitForTimeout(550); }
@@ -33,9 +34,9 @@ async function drop(page, x, y) {
   await settle(page);
 }
 function geometry() {
-  const b = document.querySelector('[data-mini-dotan] [role="dialog"]').getBoundingClientRect();
-  const p = document.querySelector("[aria-label='Contact Dotan']").getBoundingClientRect();
-  const el = document.querySelector('[data-mini-dotan] [role="dialog"]');
+  const b = document.getElementById("mini-dotan-contact").getBoundingClientRect();
+  const p = document.querySelector("button[aria-label='Contact Dotan']").getBoundingClientRect();
+  const el = document.getElementById("mini-dotan-contact");
   const side = el.dataset.tailSide;
   const tail = document.querySelector('[data-mini-dotan] [class*=tail]').getBoundingClientRect();
   const tip = side === "bottom" ? [tail.x + tail.width / 2, tail.bottom] : side === "top" ? [tail.x + tail.width / 2, tail.top] : side === "left" ? [tail.left, tail.y + tail.height / 2] : [tail.right, tail.y + tail.height / 2];
@@ -55,7 +56,11 @@ for (const mode of modes) {
       await ready(page);
       const spots = [null, [48, 120], [mode.width - 48, 120], [48, mode.height - 48], [mode.width - 48, mode.height - 48]];
       for (const [index, spot] of spots.entries()) {
-        if (spot) await drop(page, ...spot);
+        if (spot) {
+          const previous = await rect(page);
+          await drop(page, ...spot);
+          assert.notDeepEqual(await rect(page), previous, "pet remains draggable above a modal dim");
+        }
         const check = async (stage) => {
           const m = await page.evaluate(geometry);
           console.log(JSON.stringify({ label, index, stage, ...m }));
@@ -67,10 +72,11 @@ for (const mode of modes) {
         await check("consent settled");
         await page.waitForTimeout(500);
         await check("consent stable");
+        await page.screenshot({ path: path.join(OUT, `after-${label}-consent-drop-${index}.png`), scale: "css" });
         const before = await rect(page);
         await tap(page, mode.mobile);
         assert.equal(await page.locator("[data-dv-consent]").isVisible(), true);
-        assert.equal(await page.getByRole("dialog").getByLabel("Name", { exact: true }).count(), 0, "tap never advances consent to the form");
+        assert.equal(await page.getByRole("dialog").getByRole("textbox", { name: "Name", exact: true }).count(), 0, "tap never advances consent to the form");
         unmoved(before, await rect(page), "consent tap");
         await page.locator("[data-dvc='reject']").click();
         await settle(page);
@@ -80,7 +86,9 @@ for (const mode of modes) {
         await settle(page);
         unmoved(before, await rect(page), "form open");
         const form = await page.evaluate(geometry);
+        console.log(JSON.stringify({ label, index, stage: "form", pet: await rect(page), ...form }));
         assert.ok(form.inView, "form clamped");
+        assert.deepEqual(form.scroll, [0, 0], "form opening never scrolls the page");
         if (mode.mobile) {
           assert.ok(form.box.width >= mode.width - 32 && form.box.height >= mode.height * 0.85, "phone form is a large sheet");
         } else {
@@ -94,6 +102,7 @@ for (const mode of modes) {
         await page.getByRole("button", { name: "Close contact form" }).click();
         await settle(page);
         unmoved(before, await rect(page), "form close");
+        assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), [0, 0], "form closing never scrolls the page");
         await page.evaluate(() => window.dvConsent.open());
         await page.locator("[data-dv-consent]").waitFor();
         await settle(page);
@@ -133,9 +142,119 @@ for (const mode of modes) {
         await page.keyboard.press("Tab");
         assert.equal(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')), true);
       }
+      await page.route(/formspree/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' }));
+      const formPet = await rect(page);
+      await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Popup check");
+      await page.getByRole("dialog").getByLabel("Email", { exact: true }).fill("popup@example.test");
+      await page.getByRole("dialog").getByLabel("Message", { exact: true }).fill("Intercepted browser check only.");
+      await page.getByRole("dialog").getByRole("button", { name: "Send message" }).click();
+      await page.getByRole("dialog").getByText("Message sent.", { exact: true }).waitFor();
+      unmoved(formPet, await rect(page), "mocked submission");
       await dim.click({ position: { x: 2, y: 2 } });
       await dim.waitFor({ state: "detached" });
       assert.equal(await page.locator(PET).evaluate((el) => el === document.activeElement), true);
+      const privacy = page.locator("footer [data-dv-consent-open]");
+      await privacy.click();
+      await page.locator("[data-dv-consent]").waitFor();
+      await page.keyboard.press("Escape");
+      await dim.waitFor({ state: "detached" });
+      assert.equal(await privacy.evaluate((el) => el === document.activeElement), true, "focus returns to Privacy settings opener");
+    } finally { await browser.close(); }
+  });
+
+  test(`${label}: spontaneous speech is stationary, non-modal and stays open on pet taps`, { timeout: 120000 }, async () => {
+    const { browser, page } = await launch(mode);
+    try {
+      for (const spot of [null, [48, 120], [mode.width - 48, 120], [48, mode.height - 48], [mode.width - 48, mode.height - 48]]) {
+        await page.goto(BASE, { waitUntil: "domcontentloaded" });
+        await page.locator(PET).waitFor();
+        await settle(page);
+        await page.locator("[data-mini-dotan][data-arriving]").waitFor({ state: "detached" });
+        if (spot) await drop(page, ...spot);
+        const before = await rect(page);
+        const speech = page.getByRole("status").filter({ has: page.getByRole("button", { name: "Dismiss message" }) });
+        await speech.waitFor({ timeout: 15000 });
+        unmoved(before, await rect(page), "speech open");
+        const m = await page.evaluate(geometry);
+        assert.ok(m.inView && m.gap >= 4 && m.gap <= 16 && m.aim <= 15, JSON.stringify(m));
+        assert.equal(await page.locator("[data-mini-dotan-backdrop]").count(), 0);
+        assert.equal(await speech.getAttribute("aria-modal"), null);
+        await page.locator("header a").first().focus();
+        assert.equal(await page.locator("header a").first().evaluate((el) => document.activeElement === el), true, "speech never traps focus");
+        await tap(page, mode.mobile);
+        assert.equal(await speech.isVisible(), true);
+        unmoved(before, await rect(page), "speech tap");
+        await speech.getByRole("button", { name: "Dismiss message" }).click();
+        await settle(page);
+        unmoved(before, await rect(page), "speech close");
+      }
+    } finally { await browser.close(); }
+  });
+
+  test(`${label}: sheets adapt to keyboard and orientation without shifting the pet on open or close`, { timeout: 90000 }, async () => {
+    const { browser, page } = await launch(mode);
+    try {
+      await page.addInitScript(() => {
+        const real = window.visualViewport;
+        let cut = 0;
+        Object.defineProperty(window, "visualViewport", { configurable: true, value: {
+          get width() { return real.width; }, get height() { return real.height - cut; },
+          get offsetTop() { return real.offsetTop; }, get offsetLeft() { return real.offsetLeft; },
+          addEventListener: (...args) => real.addEventListener(...args),
+          removeEventListener: (...args) => real.removeEventListener(...args),
+        } });
+        window.__popupKeyboard = (px) => { cut = px; real.dispatchEvent(new Event("resize")); };
+      });
+      await page.goto(BASE, { waitUntil: "domcontentloaded" });
+      await page.locator(PET).waitFor();
+      await settle(page);
+      await page.locator("[data-mini-dotan][data-arriving]").waitFor({ state: "detached" });
+      const before = await rect(page);
+      await tap(page, mode.mobile);
+      const dialog = page.getByRole("dialog");
+      await dialog.waitFor();
+      if (mode.mobile) {
+        await dialog.getByLabel("Name", { exact: true }).focus();
+        await page.evaluate(() => window.__popupKeyboard(420));
+        await settle(page);
+        unmoved(before, await rect(page), "keyboard viewport shrink");
+        for (const field of ["Name", "Email", "Message"]) {
+          const input = dialog.getByLabel(field, { exact: true });
+          await input.focus();
+          assert.equal(await input.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return r.top >= visualViewport.offsetTop + 12 && r.bottom <= visualViewport.offsetTop + visualViewport.height - 12;
+          }), true, `${field} above keyboard`);
+        }
+        const send = dialog.getByRole("button", { name: "Send message" });
+        await send.scrollIntoViewIfNeeded();
+        assert.equal(await send.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return r.top >= 12 && r.bottom <= visualViewport.height - 12 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }), true, "submit reachable above keyboard");
+        await page.evaluate(() => window.__popupKeyboard(0));
+        await settle(page);
+        unmoved(before, await rect(page), "keyboard restored");
+      }
+      await page.keyboard.press("Escape");
+      await settle(page);
+      unmoved(before, await rect(page), "form close after keyboard");
+      for (const viewport of [{ width: 844, height: 390 }, { width: 1280, height: 640 }]) {
+        await page.setViewportSize(viewport);
+        await settle(page);
+        const resized = await rect(page);
+        await tap(page, mode.mobile);
+        await dialog.waitFor();
+        unmoved(resized, await rect(page), "open after orientation");
+        const fit = await page.evaluate(geometry);
+        assert.ok(fit.inView, "short viewport form clamped");
+        await dialog.getByRole("button", { name: "Send message" }).scrollIntoViewIfNeeded();
+        const send = await dialog.getByRole("button", { name: "Send message" }).boundingBox();
+        assert.ok(send.y >= 12 && send.y + send.height <= viewport.height - 12);
+        await page.keyboard.press("Escape");
+        await settle(page);
+        unmoved(resized, await rect(page), "close after orientation");
+      }
     } finally { await browser.close(); }
   });
 }

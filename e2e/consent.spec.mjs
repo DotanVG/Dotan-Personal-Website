@@ -2,10 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { BASE, realErrors } from "./lib.mjs";
+import { BASE, OUT, realErrors } from "./lib.mjs";
 
 const GA = /google-analytics\.com|googletagmanager\.com|g\.doubleclick\.net/;
 const PROVE = /cdn\.provesrc\.com/;
@@ -15,26 +15,7 @@ const VIEWPORTS = [
 ];
 const SHOTS = [[375, 667], [844, 390], [1440, 900]];
 
-function artDir() {
-  const preferred = "/opt/cursor/artifacts/dot-172";
-  try {
-    mkdirSync(preferred, { recursive: true });
-    return preferred;
-  } catch {
-    const fallback = path.resolve("e2e/artifacts/dot-172");
-    mkdirSync(fallback, { recursive: true });
-    return fallback;
-  }
-}
-
-const ART = artDir();
-
-function overlapArea(a, b) {
-  if (!a || !b) return 0;
-  const width = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
-  const height = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
-  return width * height;
-}
+const ART = OUT;
 
 async function launch({ width = 1440, height = 900, prodHost = false, lang = "en", theme = "light" } = {}) {
   const browser = await chromium.launch({
@@ -204,48 +185,25 @@ test("an iframe embed shows no prompt and loads no GA", { timeout: 60000 }, asyn
   }
 });
 
-async function bubbleLayout(page) {
-  return page.evaluate(() => {
-    const rect = (el) => {
-      const box = el.getBoundingClientRect();
-      return { x: box.x, y: box.y, width: box.width, height: box.height, text: (el.textContent || "").trim().slice(0, 28) };
-    };
-    const bubble = rect(document.querySelector("[data-mini-dotan] [role=dialog]"));
-    const ctas = [...document.querySelectorAll("#top a")].map(rect);
+async function modalLayout(page) {
+  return page.getByRole("dialog").evaluate((el) => {
+    const bubble = el.getBoundingClientRect();
+    const pet = document.querySelector("[data-mini-dotan] button[aria-label='Contact Dotan']").getBoundingClientRect();
     return {
-      bubble,
-      ctas,
-      brand: rect(document.querySelector("header a")),
-      pet: rect(document.querySelector("[data-mini-dotan] button[aria-label='Contact Dotan']")),
+      bubble: bubble.toJSON(), pet: pet.toJSON(),
+      gap: Math.hypot(Math.max(0, bubble.left - pet.right, pet.left - bubble.right), Math.max(0, bubble.top - pet.bottom, pet.top - bubble.bottom)),
+      inView: bubble.left >= 8 && bubble.top >= 8 && bubble.right <= innerWidth - 8 && bubble.bottom <= innerHeight - 8,
+      modal: el.getAttribute("aria-modal"), scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
     };
   });
 }
 
-function assertBubbleClears(layout, label) {
-  const bottom = layout.bubble.y + layout.bubble.height;
-  let nearest = layout.ctas[0];
-  let distance = Infinity;
-  for (const cta of layout.ctas) {
-    const gap = Math.abs(cta.y - bottom);
-    if (gap < distance) {
-      distance = gap;
-      nearest = cta;
-    }
-  }
-  const clearance = nearest.y - bottom;
-  assert.ok(
-    clearance >= 8 - 0.5,
-    `${label} bubble bottom ${bottom.toFixed(1)} is ${clearance.toFixed(1)}px from "${nearest.text}" top ${nearest.y.toFixed(1)}`,
-  );
-  let covered = 0;
-  for (const cta of layout.ctas) covered += overlapArea(layout.bubble, cta);
-  assert.equal(covered, 0, `${label} covers ${covered}px of hero CTAs`);
-  assert.equal(overlapArea(layout.bubble, layout.brand), 0, `${label} covers the header brand`);
-  assert.equal(overlapArea(layout.bubble, layout.pet), 0, `${label} covers the pet`);
-  return { bottom, clearance, nearest: nearest.text, covered };
+function assertPetUnmoved(before, after, label) {
+  for (const key of ["x", "y", "width", "height"])
+    assert.ok(Math.abs(before[key] - after[key]) <= 0.5, `${label} pet.${key}: ${before[key]} -> ${after[key]}`);
 }
 
-test("Mini Dotan covers none of the hero CTAs", { timeout: 180000 }, async () => {
+test("modal popups fit the viewport without moving Mini Dotan", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1440, height: 900 });
   const rows = [];
   try {
@@ -257,60 +215,40 @@ test("Mini Dotan covers none of the hero CTAs", { timeout: 180000 }, async () =>
       await page.evaluate(() => document.fonts.ready);
       await page.locator("[data-hero-ctas][data-settled]").waitFor({ timeout: 4000 });
       const label = `${width}x${height}`;
-      await page.waitForFunction(() => {
-        const bubble = document.querySelector("[data-mini-dotan] [role=dialog]");
-        const ctas = [...document.querySelectorAll("#top a")];
-        if (!bubble || bubble.hasAttribute("hidden") || !ctas.length) return false;
-        const bottom = bubble.getBoundingClientRect().bottom;
-        let nearest = Infinity;
-        let distance = Infinity;
-        for (const cta of ctas) {
-          const top = cta.getBoundingClientRect().top;
-          const gap = Math.abs(top - bottom);
-          if (gap < distance) {
-            distance = gap;
-            nearest = top;
-          }
-        }
-        return bottom <= nearest - 8 + 0.5;
-      });
-      const consent = await bubbleLayout(page);
-      const consentRow = assertBubbleClears(consent, `${label} consent`);
+      const consent = await modalLayout(page);
+      assert.equal(consent.modal, "true", `${label} consent is modal`);
+      assert.ok(consent.inView, `${label} consent inside viewport`);
+      assert.ok(consent.gap >= 4 && consent.gap <= 16, `${label} consent adjacent to pet: ${consent.gap}`);
       const lines = await lineCount(page);
       const targets = await page.evaluate(() => ["[data-dvc='accept']", "[data-dvc='reject']", "[data-dvc='close']", "[data-dv-consent] a"].map((sel) => {
         const rect = document.querySelector(sel).getBoundingClientRect();
         return { sel, width: rect.width, height: rect.height };
       }));
-      for (const target of targets) {
+      for (const target of targets)
         assert.ok(target.width >= 44 && target.height >= 44, `${label} ${target.sel} is ${target.width}x${target.height}`);
-      }
       assert.ok(lines <= 8, `${label} copy is ${lines} lines`);
+      const pet = page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']");
       await page.locator('[data-dvc="reject"]').click();
       await page.locator("[data-dv-consent]").waitFor({ state: "detached" });
-      await page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']").click();
+      assertPetUnmoved(consent.pet, await pet.boundingBox(), `${label} consent close`);
+      const beforeForm = await pet.boundingBox();
+      await pet.click();
       await page.getByRole("dialog", { name: "Contact Dotan" }).waitFor();
-      await page.waitForFunction(() => {
-        const bubble = document.querySelector("[data-mini-dotan] [role=dialog]");
-        const ctas = [...document.querySelectorAll("#top a")];
-        if (!bubble || bubble.hasAttribute("hidden") || !ctas.length) return false;
-        const box = bubble.getBoundingClientRect();
-        let overlap = 0;
-        let minGap = Infinity;
-        for (const cta of ctas) {
-          const rect = cta.getBoundingClientRect();
-          const width = Math.max(0, Math.min(box.right, rect.right) - Math.max(box.left, rect.left));
-          const height = Math.max(0, Math.min(box.bottom, rect.bottom) - Math.max(box.top, rect.top));
-          overlap += width * height;
-          if (width > 0) minGap = Math.min(minGap, rect.top - box.bottom);
-        }
-        return overlap === 0 && minGap >= 8 - 0.5;
-      });
-      await page.waitForTimeout(220);
-      const form = await bubbleLayout(page);
-      const formRow = assertBubbleClears(form, `${label} contact`);
-      rows.push({ viewport: label, consent: consentRow, contact: formRow, lines: Number(lines.toFixed(2)) });
+      const form = await modalLayout(page);
+      assertPetUnmoved(beforeForm, form.pet, `${label} form open`);
+      assert.equal(form.modal, "true", `${label} contact is modal`);
+      assert.ok(form.inView, `${label} form inside viewport`);
+      if (width <= 640 || height <= 640) {
+        assert.ok(form.bubble.width >= width - 40 && form.bubble.height >= height - 40, `${label} contact fills sheet`);
+      } else {
+        assert.ok(form.scrollHeight <= form.clientHeight + 1, `${label} desktop form has no internal scroll`);
+        assert.ok(form.gap >= 4 && form.gap <= 16, `${label} desktop form beside pet: ${form.gap}`);
+      }
+      await page.getByRole("button", { name: "Close contact form" }).click();
+      assertPetUnmoved(beforeForm, await pet.boundingBox(), `${label} form close`);
+      rows.push({ viewport: label, consent, form, lines: Number(lines.toFixed(2)) });
     }
-    writeFileSync(path.join(ART, "overlap.json"), JSON.stringify(rows, null, 2));
+    writeFileSync(path.join(ART, "modal-fit.json"), JSON.stringify(rows, null, 2));
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
@@ -339,12 +277,12 @@ test("Escape rejects, and Tab plus Enter can reject, with no GA", { timeout: 600
     await keys.page.locator("[data-dv-consent]").waitFor();
     assert.equal(await keys.page.locator("[data-mini-dotan] [role='dialog']").getAttribute("aria-live"), "polite");
     const stolen = await keys.page.evaluate(() => document.activeElement?.closest?.("[data-dv-consent]") != null);
-    assert.equal(stolen, false, "the prompt does not take focus on load");
-    const clickable = await keys.page.evaluate(() => {
-      const link = document.querySelector("#top a");
-      return !!link && getComputedStyle(link).pointerEvents !== "none";
-    });
-    assert.equal(clickable, true, "the prompt does not block the page");
+    assert.equal(stolen, true, "the modal prompt takes focus on load");
+    assert.equal(await keys.page.getByRole("dialog").getAttribute("aria-modal"), "true");
+    for (let i = 0; i < 12; i++) {
+      await keys.page.keyboard.press("Tab");
+      assert.equal(await keys.page.evaluate(() => !!document.activeElement?.closest("[role=dialog]")), true, "Tab stays inside the modal");
+    }
     let focused = "";
     let tabs = 0;
     for (; tabs < 12 && focused !== "reject"; tabs += 1) {
@@ -367,7 +305,7 @@ test("Escape rejects, and Tab plus Enter can reject, with no GA", { timeout: 600
 const ENTRANCE = [[375, 667], [390, 844], [360, 740], [320, 568], [412, 915], [430, 932]];
 const ENTRANCE_AT = [0, 300, 800, 1500, 3000];
 
-test("bubble stays 8px above hero CTAs through the entrance", { timeout: 120000 }, async () => {
+test("consent stays beside the pet through the entrance", { timeout: 120000 }, async () => {
   const { browser, page } = await launch({ width: 375, height: 667 });
   const rows = [];
   try {
@@ -380,31 +318,11 @@ test("bubble stays 8px above hero CTAs through the entrance", { timeout: 120000 
       for (const at of ENTRANCE_AT) {
         const wait = started + at - Date.now();
         if (wait > 0) await page.waitForTimeout(wait);
-        const sample = await page.evaluate(() => {
-          const bubble = document.querySelector("[data-mini-dotan] [role=dialog]");
-          const ctas = [...document.querySelectorAll("#top a")];
-          if (!bubble || bubble.hasAttribute("hidden") || bubble.getBoundingClientRect().height < 8 || !ctas.length) return null;
-          const box = bubble.getBoundingClientRect();
-          let nearestTop = 0;
-          let distance = Infinity;
-          let overlap = 0;
-          for (const cta of ctas) {
-            const rect = cta.getBoundingClientRect();
-            const gap = Math.abs(rect.top - box.bottom);
-            if (gap < distance) {
-              distance = gap;
-              nearestTop = rect.top;
-            }
-            const width = Math.max(0, Math.min(box.right, rect.right) - Math.max(box.left, rect.left));
-            const height = Math.max(0, Math.min(box.bottom, rect.bottom) - Math.max(box.top, rect.top));
-            overlap += width * height;
-          }
-          return { gap: nearestTop - box.bottom, overlap };
-        });
-        assert.ok(sample, `${width}x${height} at ${at}ms has a bubble`);
-        assert.ok(sample.gap >= 8 - 0.5, `${width}x${height} at ${at}ms gap is ${sample.gap.toFixed(2)}px`);
-        assert.equal(sample.overlap, 0, `${width}x${height} at ${at}ms overlaps ${sample.overlap}px`);
-        rows.push({ viewport: `${width}x${height}`, at, gap: sample.gap, overlap: sample.overlap });
+        const sample = await modalLayout(page);
+        assert.ok(sample.inView, `${width}x${height} at ${at}ms bubble inside viewport`);
+        assert.ok(sample.gap >= 4 && sample.gap <= 16, `${width}x${height} at ${at}ms pet gap ${sample.gap}`);
+        assert.equal(sample.modal, "true");
+        rows.push({ viewport: `${width}x${height}`, at, ...sample });
       }
     }
     writeFileSync(path.join(ART, "entrance-gap.json"), JSON.stringify(rows, null, 2));
@@ -418,18 +336,21 @@ test("Escape in the contact form keeps the draft and the consent choice", { time
   try {
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
     await page.locator("[data-dv-consent]").waitFor();
-    await page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']").click();
+    await page.locator("[data-dvc='reject']").click();
+    const pet = page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']");
+    await pet.click();
     const dialog = page.getByRole("dialog");
     const name = dialog.getByLabel("Name", { exact: true });
     await name.fill("Ada");
     await page.keyboard.press("Escape");
-    assert.equal(await page.evaluate(() => window.dvConsent.prompting), true);
-    assert.equal(await page.evaluate(() => window.dvConsent.get()), null);
-    assert.equal(await name.inputValue(), "Ada");
-    await page.locator("[data-dvc='reject']").focus();
-    await page.keyboard.press("Escape");
-    await page.waitForFunction(() => window.dvConsent.get() === "denied");
+    assert.equal(await dialog.isVisible(), false);
+    assert.equal(await page.evaluate(() => window.dvConsent.prompting), false);
+    assert.equal(await page.evaluate(() => window.dvConsent.get()), "denied");
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Contact Dotan");
+    await pet.click();
+    assert.equal(await name.inputValue(), "Ada");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.evaluate(() => window.dvConsent.get()), "denied");
   } finally {
     await browser.close();
   }

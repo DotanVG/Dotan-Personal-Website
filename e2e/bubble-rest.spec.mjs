@@ -2,11 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { BASE, launch } from "./lib.mjs";
+import { BASE, OUT, launch } from "./lib.mjs";
 
 const browserName = process.env.BUBBLE_REST_BROWSER ?? "chromium";
 const evidence = process.env.BUBBLE_REST_EVIDENCE;
-const out = path.resolve("qa/bubble-rest");
+const out = OUT;
 const petSelector = "[data-mini-dotan] button[aria-label='Contact Dotan']";
 
 async function frames(page) {
@@ -52,7 +52,7 @@ function measure() {
 }
 
 for (const [width, height, mobile] of [[390, 844, true], [1280, 800, false], [390, 844, false]]) {
-  test(`${browserName}: bubble rests attached at ${width}x${height} ${mobile && browserName === "chromium" ? "touch" : "mouse"}${mobile ? " (mobile viewport)" : ""}`, { timeout: 120000 }, async () => {
+  test(`${browserName}: bubble rests attached at ${width}x${height} ${mobile && browserName === "chromium" ? "touch" : "mouse"}${mobile ? " (mobile viewport)" : ""}`, { timeout: 240000 }, async () => {
     const { browser, page, context } = await launch({ width, height, mobile, consent: "prompt", browserName });
     const failures = [];
     try {

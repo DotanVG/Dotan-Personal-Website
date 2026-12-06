@@ -208,6 +208,29 @@ test("speech bubble stays beside the pet, flips once, and aims the tail", () => 
   assert.ok(wide.y + 171 <= 637 - 12, `wide bottom ${wide.y + 171}`);
 });
 
+test("a tall desktop form chooses an adjacent side instead of covering the pet", () => {
+  const size = { width: 360, height: 515 };
+  for (const pet of [
+    { x: 1128, y: 672, width: 69, height: 108 },
+    { x: 24, y: 72, width: 69, height: 108 },
+    { x: 1128, y: 72, width: 69, height: 108 },
+    { x: 24, y: 672, width: 69, height: 108 },
+  ]) {
+    const placed = placeSpeechBubble({ pet, size, viewport: { width: 1280, height: 800 } });
+    const gap = Math.hypot(Math.max(0, placed.x - pet.x - pet.width, pet.x - placed.x - size.width), Math.max(0, placed.y - pet.y - pet.height, pet.y - placed.y - size.height));
+    assert.equal(gap, 10);
+    assert.ok(placed.x >= 12 && placed.y >= 12 && placed.x + size.width <= 1268 && placed.y + size.height <= 788);
+    assert.ok(tailAimError(placed.side, tailTip({ ...placed, ...size }, placed.side, placed.tail), pet) <= 15);
+  }
+});
+
+test("spontaneous speech prefers a clear adjacent side when a CTA blocks the first choice", () => {
+  const pet = { x: 300, y: 500, width: 56, height: 88 };
+  const placed = placeSpeechBubble({ pet, size: { width: 280, height: 160 }, viewport: { width: 800, height: 800 }, ctas: [{ x: 180, y: 340, width: 260, height: 100 }] });
+  assert.equal(placed.side, "left");
+  assert.equal(placed.x, pet.x + pet.width + 10);
+});
+
 test("tail side flips once per sweep and ignores a wiggle", () => {
   const viewport = { width: 1440, height: 900 };
   const pet = { x: 700, y: 40, width: 56, height: 88 };
