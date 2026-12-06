@@ -2,9 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { site } from "@/content/site";
 
-// DRAFT for Dotan's approval (Dec 3, 2026). Not legal advice. Before main:
-// fill every [to confirm] / [לאישור], drop the draft notice and `robots`, and
-// add /privacy to the sitemap.
 export const metadata: Metadata = {
   title: "Privacy",
   description: "How Dotan Veretzky's website and games handle analytics cookies, the contact form and game saves.",

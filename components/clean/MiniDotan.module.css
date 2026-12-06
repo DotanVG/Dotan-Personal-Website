@@ -8,6 +8,7 @@
   min-width: calc(var(--height) * 0.64 + 44px);
   pointer-events: none;
   color: rgb(var(--ink));
+  translate: 0 var(--rest-y, 0px);
   transform: translate(var(--drag-x, 0px), var(--drag-y, 0px));
 }
 .dock[data-side="left"] {

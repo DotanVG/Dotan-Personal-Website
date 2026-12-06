@@ -1,0 +1,3 @@
+Untouched staging consent.js equals checkout after CRLF normalization: true
+Staging LF header matches: true
+Windows CRLF checkout header matches: false
