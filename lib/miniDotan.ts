@@ -217,7 +217,7 @@ export type Viewport = {
   insetLeft?: number;
 };
 
-const PET_GAP = 10;
+export const PET_GAP = 10;
 const VIEW_PAD = 12;
 const TAIL = 16;
 /** Current side stays until it has under this much room, or another side leads by TRAVEL. */

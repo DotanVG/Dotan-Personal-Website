@@ -1,0 +1,56 @@
+✖ hero blob waits for interaction before loading three.js and the HDR (1945.8124ms)
+✔ the bubble stays locked to Mini Dotan through scroll (13093.8098ms)
+✖ the first placement does not ease the bubble in (3152.4506ms)
+✔ an open bubble does not cover footer tap targets (2320.0326ms)
+✔ Mini Dotan covers none of the hero CTAs (19269.5461ms)
+✔ bubble stays 8px above hero CTAs through the entrance (19905.1814ms)
+✖ 320px top form remains reachable above the keyboard; a real pending request wins over typing (33202.0423ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 4
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 93704.7324
+
+✖ failing tests:
+
+test at e2e\blob-defer.spec.mjs:6:1
+✖ hero blob waits for interaction before loading three.js and the HDR (1945.8124ms)
+  AssertionError [ERR_ASSERTION]: no WebGL canvas before interaction
+
+  1 !== 0
+
+      at TestContext.<anonymous> (file:///B:/Code/codex-worktrees/site-bubble-rest/e2e/blob-defer.spec.mjs:15:12)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at e2e\bubble-scroll.spec.mjs:162:1
+✖ the first placement does not ease the bubble in (3152.4506ms)
+  AssertionError [ERR_ASSERTION]: 320x568 reopen 1 moved 2.00px
+      at TestContext.<anonymous> (file:///B:/Code/codex-worktrees/site-bubble-rest/e2e/bubble-scroll.spec.mjs:215:16)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at e2e\mini-dotan.spec.mjs:456:1
+✖ 320px top form remains reachable above the keyboard; a real pending request wins over typing (33202.0423ms)
+  page.waitForFunction: Timeout 30000ms exceeded.
+      at TestContext.<anonymous> (B:\Code\codex-worktrees\site-bubble-rest\e2e\mini-dotan.spec.mjs:495:16) {
+    name: 'TimeoutError',
+    log: []
+  }

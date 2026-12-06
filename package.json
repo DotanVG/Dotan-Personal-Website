@@ -11,7 +11,7 @@
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --import ./tests/resolve-ts.mjs --test tests/*.test.ts tests/*.test.mjs scripts/*.test.ts",
     "build:e2e": "node e2e/build.mjs",
     "test:e2e": "node --test --test-concurrency=1 e2e/*.spec.mjs",
-    "test:e2e:smoke": "node --test --test-concurrency=1 e2e/seo.spec.mjs e2e/analytics-loading.spec.mjs e2e/consent.spec.mjs e2e/bubble-scroll.spec.mjs e2e/bubble-tail.spec.mjs",
+    "test:e2e:smoke": "node --test --test-concurrency=1 e2e/seo.spec.mjs e2e/analytics-loading.spec.mjs e2e/consent.spec.mjs e2e/bubble-scroll.spec.mjs e2e/bubble-tail.spec.mjs e2e/bubble-rest.spec.mjs",
     "smoke": "node scripts/smoke.mjs",
     "fetch-project-images": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --import ./tests/resolve-ts.mjs scripts/fetch-project-images.ts",
     "prebuild": "npm run fetch-project-images"
