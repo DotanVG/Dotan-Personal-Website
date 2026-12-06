@@ -1,0 +1,198 @@
+
+> dotanv@0.1.0 test:e2e
+> node --test --test-concurrency=1 e2e/*.spec.mjs
+
+✔ gtag.js stays off on this host; Accept still queues consent update and contact events (1299.607ms)
+✔ Decline keeps Google Analytics off across reloads and the footer reopens settings (1392.9809ms)
+✖ hero blob waits for interaction before loading three.js and the HDR (1918.1468ms)
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"load","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":378,"bottom":554,"left":321.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"drop-1","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":22.80487823486328,"y":72,"width":56.3125,"height":88,"top":72,"right":79.11737823486328,"bottom":160,"left":22.80487823486328},"bubble":{"x":22.80487823486328,"y":170,"width":280,"height":174,"top":170,"right":302.8048782348633,"bottom":344,"left":22.80487823486328}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"settled-1","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":12,"y":72,"width":56.3125,"height":88,"top":72,"right":68.3125,"bottom":160,"left":12},"bubble":{"x":12,"y":170,"width":280,"height":174,"top":170,"right":292,"bottom":344,"left":12}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"stable-1","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":12,"y":72,"width":56.3125,"height":88,"top":72,"right":68.3125,"bottom":160,"left":12},"bubble":{"x":12,"y":170,"width":280,"height":174,"top":170,"right":292,"bottom":344,"left":12}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"drop-2","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":310.8563232421875,"y":72,"width":56.3125,"height":88,"top":72,"right":367.1688232421875,"bottom":160,"left":310.8563232421875},"bubble":{"x":87.1688232421875,"y":170,"width":280,"height":174,"top":170,"right":367.1688232421875,"bottom":344,"left":87.1688232421875}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"settled-2","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":72,"width":56.3125,"height":88,"top":72,"right":378,"bottom":160,"left":321.6875},"bubble":{"x":98,"y":170,"width":280,"height":174,"top":170,"right":378,"bottom":344,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"stable-2","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":72,"width":56.3125,"height":88,"top":72,"right":378,"bottom":160,"left":321.6875},"bubble":{"x":98,"y":170,"width":280,"height":174,"top":170,"right":378,"bottom":344,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"drop-3","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":22.794410705566406,"y":647.7058715820312,"width":56.3125,"height":88,"top":647.7058715820312,"right":79.1069107055664,"bottom":735.7058715820312,"left":22.794410705566406},"bubble":{"x":22.794410705566406,"y":463.70587158203125,"width":280,"height":174,"top":463.70587158203125,"right":302.7944107055664,"bottom":637.7058715820312,"left":22.794410705566406}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"settled-3","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":12,"y":466,"width":56.3125,"height":88,"top":466,"right":68.3125,"bottom":554,"left":12},"bubble":{"x":12,"y":282,"width":280,"height":174,"top":282,"right":292,"bottom":456,"left":12}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"stable-3","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":12,"y":466,"width":56.3125,"height":88,"top":466,"right":68.3125,"bottom":554,"left":12},"bubble":{"x":12,"y":282,"width":280,"height":174,"top":282,"right":292,"bottom":456,"left":12}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"drop-4","side":"bottom","gap":10,"aim":0.000020481152915514496,"inView":true,"scroll":[0,0],"pet":{"x":310.8711242675781,"y":648.0755004882812,"width":56.3125,"height":88,"top":648.0755004882812,"right":367.1836242675781,"bottom":736.0755004882812,"left":310.8711242675781},"bubble":{"x":87.18362426757812,"y":464.07550048828125,"width":280,"height":174,"top":464.07550048828125,"right":367.1836242675781,"bottom":638.0755004882812,"left":87.18362426757812}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"settled-4","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":378,"bottom":554,"left":321.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"stable-4","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":378,"bottom":554,"left":321.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"cancel-released","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":378,"bottom":554,"left":321.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"cancel","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":378,"bottom":554,"left":321.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"cancel-stable","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":378,"bottom":554,"left":321.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"lostpointercapture-released","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":378,"bottom":554,"left":321.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"lostpointercapture","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":378,"bottom":554,"left":321.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"lostpointercapture-stable","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":378,"bottom":554,"left":321.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"resize","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":281.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":338,"bottom":554,"left":281.6875},"bubble":{"x":58,"y":282,"width":280,"height":174,"top":282,"right":338,"bottom":456,"left":58}}
+{"browserName":"chromium","width":390,"height":844,"mobile":true,"where":"orientation","side":"right","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":750.890625,"y":262,"width":69.109375,"height":108,"top":262,"right":820,"bottom":370,"left":750.890625},"bubble":{"x":460.890625,"y":204,"width":280,"height":174,"top":204,"right":740.890625,"bottom":378,"left":460.890625}}
+✔ chromium: bubble rests attached at 390x844 touch (mobile viewport) (9941.07ms)
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"load","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1241,"bottom":692,"left":1171.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"drop-1","side":"left","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":24,"y":72,"width":69.109375,"height":108,"top":72,"right":93.109375,"bottom":180,"left":24},"bubble":{"x":103.109375,"y":77,"width":280,"height":169,"top":77,"right":383.109375,"bottom":246,"left":103.109375}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"settled-1","side":"left","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":24,"y":72,"width":69.109375,"height":108,"top":72,"right":93.109375,"bottom":180,"left":24},"bubble":{"x":103.109375,"y":77,"width":280,"height":169,"top":77,"right":383.109375,"bottom":246,"left":103.109375}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"stable-1","side":"left","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":24,"y":72,"width":69.109375,"height":108,"top":72,"right":93.109375,"bottom":180,"left":24},"bubble":{"x":103.109375,"y":77,"width":280,"height":169,"top":77,"right":383.109375,"bottom":246,"left":103.109375}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"drop-2","side":"right","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":72,"width":69.109375,"height":108,"top":72,"right":1241,"bottom":180,"left":1171.890625},"bubble":{"x":881.890625,"y":77,"width":280,"height":169,"top":77,"right":1161.890625,"bottom":246,"left":881.890625}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"settled-2","side":"right","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":72,"width":69.109375,"height":108,"top":72,"right":1241,"bottom":180,"left":1171.890625},"bubble":{"x":881.890625,"y":77,"width":280,"height":169,"top":77,"right":1161.890625,"bottom":246,"left":881.890625}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"stable-2","side":"right","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":72,"width":69.109375,"height":108,"top":72,"right":1241,"bottom":180,"left":1171.890625},"bubble":{"x":881.890625,"y":77,"width":280,"height":169,"top":77,"right":1161.890625,"bottom":246,"left":881.890625}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"drop-3","side":"bottom","gap":10,"aim":0.0000020742217500101075,"inView":true,"scroll":[0,0],"pet":{"x":24,"y":584,"width":69.109375,"height":108,"top":584,"right":93.109375,"bottom":692,"left":24},"bubble":{"x":12,"y":405,"width":280,"height":169,"top":405,"right":292,"bottom":574,"left":12}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"settled-3","side":"bottom","gap":10,"aim":0.0000020742217500101075,"inView":true,"scroll":[0,0],"pet":{"x":24,"y":584,"width":69.109375,"height":108,"top":584,"right":93.109375,"bottom":692,"left":24},"bubble":{"x":12,"y":405,"width":280,"height":169,"top":405,"right":292,"bottom":574,"left":12}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"stable-3","side":"bottom","gap":10,"aim":0.0000020742217500101075,"inView":true,"scroll":[0,0],"pet":{"x":24,"y":584,"width":69.109375,"height":108,"top":584,"right":93.109375,"bottom":692,"left":24},"bubble":{"x":12,"y":405,"width":280,"height":169,"top":405,"right":292,"bottom":574,"left":12}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"drop-4","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1241,"bottom":692,"left":1171.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"settled-4","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1241,"bottom":692,"left":1171.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"stable-4","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1241,"bottom":692,"left":1171.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"cancel-released","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1241,"bottom":692,"left":1171.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"cancel","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1241,"bottom":692,"left":1171.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"cancel-stable","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1241,"bottom":692,"left":1171.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"lostpointercapture-released","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1241,"bottom":692,"left":1171.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"lostpointercapture","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1241,"bottom":692,"left":1171.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"lostpointercapture-stable","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1241,"bottom":692,"left":1171.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"resize","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1131.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1201,"bottom":692,"left":1131.890625},"bubble":{"x":948,"y":405,"width":280,"height":169,"top":405,"right":1228,"bottom":574,"left":948}}
+{"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"orientation","side":"right","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":735.890625,"y":262,"width":69.109375,"height":108,"top":262,"right":805,"bottom":370,"left":735.890625},"bubble":{"x":445.890625,"y":209,"width":280,"height":169,"top":209,"right":725.890625,"bottom":378,"left":445.890625}}
+✔ chromium: bubble rests attached at 1280x800 mouse (9848.0909ms)
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"load","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":363,"bottom":554,"left":306.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"drop-1","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":12,"y":72,"width":56.3125,"height":88,"top":72,"right":68.3125,"bottom":160,"left":12},"bubble":{"x":12,"y":170,"width":280,"height":174,"top":170,"right":292,"bottom":344,"left":12}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"settled-1","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":12,"y":72,"width":56.3125,"height":88,"top":72,"right":68.3125,"bottom":160,"left":12},"bubble":{"x":12,"y":170,"width":280,"height":174,"top":170,"right":292,"bottom":344,"left":12}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"stable-1","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":12,"y":72,"width":56.3125,"height":88,"top":72,"right":68.3125,"bottom":160,"left":12},"bubble":{"x":12,"y":170,"width":280,"height":174,"top":170,"right":292,"bottom":344,"left":12}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"drop-2","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":72,"width":56.3125,"height":88,"top":72,"right":363,"bottom":160,"left":306.6875},"bubble":{"x":98,"y":170,"width":280,"height":174,"top":170,"right":378,"bottom":344,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"settled-2","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":72,"width":56.3125,"height":88,"top":72,"right":363,"bottom":160,"left":306.6875},"bubble":{"x":98,"y":170,"width":280,"height":174,"top":170,"right":378,"bottom":344,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"stable-2","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":72,"width":56.3125,"height":88,"top":72,"right":363,"bottom":160,"left":306.6875},"bubble":{"x":98,"y":170,"width":280,"height":174,"top":170,"right":378,"bottom":344,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"drop-3","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":12,"y":466,"width":56.3125,"height":88,"top":466,"right":68.3125,"bottom":554,"left":12},"bubble":{"x":12,"y":282,"width":280,"height":174,"top":282,"right":292,"bottom":456,"left":12}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"settled-3","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":12,"y":466,"width":56.3125,"height":88,"top":466,"right":68.3125,"bottom":554,"left":12},"bubble":{"x":12,"y":282,"width":280,"height":174,"top":282,"right":292,"bottom":456,"left":12}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"stable-3","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":12,"y":466,"width":56.3125,"height":88,"top":466,"right":68.3125,"bottom":554,"left":12},"bubble":{"x":12,"y":282,"width":280,"height":174,"top":282,"right":292,"bottom":456,"left":12}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"drop-4","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":363,"bottom":554,"left":306.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"settled-4","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":363,"bottom":554,"left":306.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"stable-4","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":363,"bottom":554,"left":306.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"cancel-released","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":363,"bottom":554,"left":306.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"cancel","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":363,"bottom":554,"left":306.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"cancel-stable","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":363,"bottom":554,"left":306.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"lostpointercapture-released","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":363,"bottom":554,"left":306.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"lostpointercapture","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":363,"bottom":554,"left":306.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"lostpointercapture-stable","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":306.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":363,"bottom":554,"left":306.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"resize","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":266.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":323,"bottom":554,"left":266.6875},"bubble":{"x":58,"y":282,"width":280,"height":174,"top":282,"right":338,"bottom":456,"left":58}}
+{"browserName":"chromium","width":390,"height":844,"mobile":false,"where":"orientation","side":"right","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":735.890625,"y":262,"width":69.109375,"height":108,"top":262,"right":805,"bottom":370,"left":735.890625},"bubble":{"x":445.890625,"y":204,"width":280,"height":174,"top":204,"right":725.890625,"bottom":378,"left":445.890625}}
+✔ chromium: bubble rests attached at 390x844 mouse (9608.0377ms)
+✔ the bubble stays locked to Mini Dotan through scroll (13133.9213ms)
+✔ the first placement does not ease the bubble in (62429.6521ms)
+✔ scrolling during the hero entrance does not move the bubble off the pet (1822.995ms)
+✔ orientation changes place the bubble; a URL-bar resize does not move it (3644.8492ms)
+✔ the keyboard offset applies only while an input in the bubble is focused (1185.3685ms)
+✔ reduced motion places the bubble without a transition (1522.8815ms)
+✔ an open bubble does not cover footer tap targets (2403.1325ms)
+✔ scroll gifs, anchored, portrait and landscape (5445.9707ms)
+✔ the tail follows Mini Dotan around the screen (18797.6683ms)
+✔ a slow drag flips the tail side at most once (1613.1257ms)
+✔ tapping Mini Dotan closes the bubble without a consent choice (1246.3399ms)
+✔ keyboard keeps the email field and Send on screen (1270.6081ms)
+✔ a modest height change does not drift the bubble, and touch entrance CLS is zero (27625.1785ms)
+✔ short landscape keeps Accept and No thanks on screen (3368.0718ms)
+✔ the tail flips at most once across a threshold and ignores a wiggle (2655.5647ms)
+✔ closing the keyboard restores the bubble beside the pet (1548.8475ms)
+✔ taps cycle consent, then the form, then closed (1216.4394ms)
+✔ drag gifs at phone and desktop (7641.043ms)
+✔ fresh profile: Reject sends no GA or ads requests across about 60s of navigation (62405.792ms)
+✔ Accept on a prod-host override requests GA exactly once, and the request is intercepted (1088.3692ms)
+✔ an iframe embed shows no prompt and loads no GA (1798.2238ms)
+✔ Mini Dotan covers none of the hero CTAs (19179.9566ms)
+✔ Escape rejects, and Tab plus Enter can reject, with no GA (1846.8353ms)
+✔ bubble stays 8px above hero CTAs through the entrance (19869.8115ms)
+✔ Escape in the contact form keeps the draft and the consent choice (1069.0826ms)
+✔ screenshots: light and dark, Hebrew and English, three viewports (8244.9972ms)
+✔ revoke removes the ProveSource tag without a reload (1486.3174ms)
+✔ the existing Mini Dotan sprite paints and there is no second avatar (1221.1972ms)
+✔ 200% zoom keeps the prompt text readable (920.4457ms)
+✔ reject flow frames (1653.2491ms)
+✔ hero boxes do not move between a pending prompt and a stored choice (2014.0175ms)
+✔ after a choice the pet contact bubble still opens (1070.9022ms)
+✔ hero stays visible through hydration: 390px, no-preference (2424.2977ms)
+✔ hero stays visible through hydration: 390px, reduce (2436.7625ms)
+✔ hero stays visible through hydration: 1440px, no-preference (2350.7275ms)
+✔ hero stays visible through hydration: 1440px, reduce (2477.9687ms)
+✔ mode switches retain the enter fade, respecting no-preference (1672.9808ms)
+✔ mode switches retain the enter fade, respecting reduce (1754.0888ms)
+✔ desktop keyboard loop (29043.0926ms)
+✔ landmark info opens explicitly on foot, pauses the game, and closes cleanly (13646.9078ms)
+✔ companion strips decode into six nonempty transparent cells without edge bleed (821.7799ms)
+✔ Mini Dotan defers assets and stays interactive (390px, idle) (3608.2985ms)
+✔ Mini Dotan defers assets and stays interactive (390px, timer fallback) (1828.6898ms)
+✔ Mini Dotan defers assets and stays interactive (1440px, idle) (3507.3748ms)
+✔ Mini Dotan defers assets and stays interactive (1440px, timer fallback) (1819.2421ms)
+✔ default: greets after a quiet moment and walks while dragged (10375.0497ms)
+✔ quiet mode: no unsolicited bubbles, but still walks when you drag him (10190.9968ms)
+✔ reduced motion: still speaks, and the walk follows the finger (10332.5575ms)
+✔ no-preference: a tap gets a glance, a scroll gets a hop (10371.8404ms)
+✔ reduce: a tap gets a glance; a scroll, which can't hop, gets one held glance (10356.8364ms)
+✔ a swipe that starts on an in-page link still hops; tapping the link doesn't (11433.2159ms)
+✔ touch drag holds him above the finger; release glides into the corner (4202.1565ms)
+✔ desktop mouse drag is unchanged: he stays under the cursor (2934.2618ms)
+✔ hidden: a round face button stays; it summons him with a whirl (4268.7205ms)
+✔ entrance: after load he jumps in from below with the face-button whirl (3479.6692ms)
+✔ entrance: skipped in quiet mode; reduced motion just appears (5813.1308ms)
+✔ settings and arrow keys offer all four docks (2586.1308ms)
+✔ top dock persists, opens its form below, types without stealing focus, and settles (8367.5673ms)
+✔ reduced motion holds the laptop pose and password entry is ignored (4428.9667ms)
+✖ 320px top form remains reachable above the keyboard; a real pending request wins over typing (33222.6963ms)
+✔ dragged vertically, he flies through six thruster frames and docks at the top (5608.7881ms)
+✔ Read the City, then a driven lighthouse read, with the clean view left clear (3931.0189ms)
+✔ Coast Run ends without mentioning an arcade, and replay starts over (2570.841ms)
+✔ a lighthouse read during Read the City finishes Coast Run instead of sending him back (9835.3874ms)
+✔ the mission panel fits a phone and stays closed until asked (2415.7556ms)
+✔ a blocked store still shows the chip, on a phone and with reduced motion (2228.2293ms)
+✔ clean ↔ explore navigation, deep links, Back/Forward, Clean view keeps the query (6564.8247ms)
+✔ blur, tab hide, and overlays release held input; pause freezes time (5423.4032ms)
+✔ works with storage blocked and honours reduced motion (2475.3302ms)
+✔ no WebGL: clear fallback with a way back to the portfolio (866.6866ms)
+✔ GPU context loss pauses with Retry, and Retry restores the same city (3122.8907ms)
+✔ repeated in-page mount/unmount does not leak (9553.6928ms)
+✔ the clean portfolio never downloads the game unless Explore is wanted (5423.8475ms)
+✔ portfolio visibility: 390px, JS false, no-preference (1108.2425ms)
+✔ portfolio visibility: 390px, JS false, reduce (1096.2588ms)
+✔ portfolio visibility: 390px, JS true, no-preference (5866.9534ms)
+✔ portfolio visibility: 390px, JS true, reduce (1325.8238ms)
+✔ portfolio visibility: 1440px, JS false, no-preference (1261.422ms)
+✔ portfolio visibility: 1440px, JS false, reduce (1263.7842ms)
+✔ portfolio visibility: 1440px, JS true, no-preference (5298.0996ms)
+✔ portfolio visibility: 1440px, JS true, reduce (1355.6242ms)
+✔ portrait phone: walk with the stick, enter by tapping, steer + gas together (10561.4837ms)
+✔ short landscape phone keeps the road visible and controls reachable (6279.3824ms)
+✔ rotating the phone mid-drive re-lays out without stuck input (5613.2271ms)
+✔ layout at 390x844 (6321.2795ms)
+✔ layout at 844x390 (6525.9413ms)
+✔ layout at 360x800 (6442.7104ms)
+✔ layout at 768x1024 (6673.2271ms)
+✔ layout at 1440x900 (6210.2365ms)
+✔ layout at 320x640 (6374.8406ms)
+ℹ tests 96
+ℹ suites 0
+ℹ pass 94
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 659156.1896
+
+✖ failing tests:
+
+test at e2e\blob-defer.spec.mjs:6:1
+✖ hero blob waits for interaction before loading three.js and the HDR (1918.1468ms)
+  AssertionError [ERR_ASSERTION]: no WebGL canvas before interaction
+
+  1 !== 0
+
+      at TestContext.<anonymous> (file:///B:/Code/codex-worktrees/site-bubble-rest/e2e/blob-defer.spec.mjs:15:12)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at e2e\mini-dotan.spec.mjs:456:1
+✖ 320px top form remains reachable above the keyboard; a real pending request wins over typing (33222.6963ms)
+  page.waitForFunction: Timeout 30000ms exceeded.
+      at TestContext.<anonymous> (B:\Code\codex-worktrees\site-bubble-rest\e2e\mini-dotan.spec.mjs:495:16) {
+    name: 'TimeoutError',
+    log: []
+  }

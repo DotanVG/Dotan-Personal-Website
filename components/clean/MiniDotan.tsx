@@ -15,6 +15,7 @@ import {
   cycles,
   bubblePad,
   placeSpeechBubble,
+  PET_GAP,
   keyboardLift,
   restingBox,
   shouldReposition,
@@ -113,7 +114,7 @@ export function MiniDotan() {
   const tailSide = useRef<import("@/lib/miniDotan").TailSide | null>(null);
   const tailFlipAt = useRef(0);
   const tailAnchor = useRef<{ x: number; y: number } | null>(null);
-  const placeBubbleNow = useRef<() => void>(() => {});
+  const placeBubbleNow = useRef<(authoritative?: boolean) => void>(() => {});
   // Corner snaps must land with the pet in the same frame, not slide over 180ms.
   const instantPlace = useRef(false);
   const current = useRef({ state, open, settings, typing, edge });
@@ -288,17 +289,28 @@ export function MiniDotan() {
   useLayoutEffect(() => {
     const from = glideFrom.current;
     glideFrom.current = null;
+    if (!dragging) placeBubbleNow.current(true);
     const to = button.current?.getBoundingClientRect();
     if (!from || !to || reduced) return;
+    const dialog = shell.current?.hasAttribute("data-closed") ? null : bubble.current?.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const dx = from.left - to.left;
+    const dy = from.top - to.top;
+    if (dialog && (
+      dialog.left + dx < (viewport?.offsetLeft ?? 0) + 8 ||
+      dialog.top + dy < (viewport?.offsetTop ?? 0) + 8 ||
+      dialog.right + dx > (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth) - 8 ||
+      dialog.bottom + dy > (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight) - 8
+    )) return;
     dock.current?.animate(
       [
         {
-          transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`,
+          transform: `translate(${dx}px, ${dy}px)`,
         },
         { transform: "none" },
       ],
       { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" },
-    ).finished.then(() => placeBubbleNow.current()).catch(() => {});
+    ).finished.then(() => placeBubbleNow.current(!drag.current)).catch(() => {});
   }, [side, edge, dragging, reduced]);
 
   /** Back from hidden: he jumps up from below the screen; the button whirls. */
@@ -1030,18 +1042,25 @@ export function MiniDotan() {
     const dockEl = dock.current;
     if (!ready || !dockEl) return;
     let placedFrame = 0;
-    const place = () => {
+    const place = (authoritative = false) => {
       if (dockEl.getAnimations().some((anim) => anim.playState === "running")) return;
+      const activeDrag = !!drag.current?.moved;
       const dialog = bubble.current;
       const wrap = shell.current;
       const pet = button.current?.getBoundingClientRect();
       if (!dialog || !wrap || wrap.hasAttribute("data-closed") || !pet || pet.width < 1) {
         if (wrap?.hasAttribute("data-closed")) {
+          if (!activeDrag) dockEl.style.removeProperty("--rest-y");
           dockEl.removeAttribute("data-placed");
           cancelAnimationFrame(placedFrame);
         }
         document.documentElement.style.setProperty("--dv-bubble-pad", "0px");
         return;
+      }
+      const instant = authoritative || instantPlace.current || !dockEl.hasAttribute("data-placed");
+      if (instant) {
+        tailSide.current = null;
+        tailAnchor.current = null;
       }
       // scrollHeight is the uncapped content, so a later place() does not have to
       // drop max-height (that flash is a layout shift on a short phone).
@@ -1054,25 +1073,26 @@ export function MiniDotan() {
       const safe = {
         width: viewport?.width ?? innerWidth,
         height: typingNow ? (viewport?.height ?? innerHeight) : innerHeight,
-        insetTop: Math.max(typingNow ? (viewport?.offsetTop ?? 0) : 0, drag.current ? 0 : headerBottom),
+        insetTop: Math.max(typingNow ? (viewport?.offsetTop ?? 0) : 0, activeDrag ? 0 : headerBottom),
         insetRight: 0,
         insetBottom: 0,
         insetLeft: 0,
       };
+      const restingShift = Number.parseFloat(dockEl.style.getPropertyValue("--rest-y")) || 0;
       const ctas = window.scrollY < 1
         ? [...document.querySelectorAll<HTMLElement>("#top a")].map((el) => restingBox(el))
         : [];
       const footerHeight = document.querySelector("footer")?.offsetHeight ?? 0;
       const input = {
-        pet: { x: pet.x, y: pet.y, width: pet.width, height: pet.height },
+        pet: { x: pet.x, y: pet.y - (activeDrag ? 0 : restingShift), width: pet.width, height: pet.height },
         size,
         viewport: safe,
         ctas,
         current: tailSide.current,
         elapsedMs: tailSide.current ? performance.now() - tailFlipAt.current : undefined,
         anchor: tailAnchor.current,
-        parkAbove: !drag.current,
-        floor: !drag.current && !keyboard && footerHeight ? innerHeight - footerHeight : undefined,
+        parkAbove: !activeDrag,
+        floor: !activeDrag && !keyboard && footerHeight ? innerHeight - footerHeight : undefined,
       };
       let next = placeSpeechBubble(input);
       let cap = keyboard ? undefined : next.cap;
@@ -1088,13 +1108,17 @@ export function MiniDotan() {
       if (!tailSide.current || tailSide.current !== next.side) tailFlipAt.current = performance.now();
       tailSide.current = next.side;
       tailAnchor.current = next.anchor;
+      if (!activeDrag) {
+        const shift = next.side === "bottom" ? Math.min(0, next.y + size.height + PET_GAP - input.pet.y) : 0;
+        dockEl.style.setProperty("--rest-y", `${shift}px`);
+        tailAnchor.current = { x: pet.x + pet.width / 2, y: input.pet.y + shift + pet.height / 2 };
+      }
       dialog.setAttribute("data-tail-side", next.side);
       wrap.setAttribute("data-tail-side", next.side);
       const dockRect = dockEl.getBoundingClientRect();
       // First placement of this open, and any snap, is committed with the
       // transition off. data-placed (the 180ms ease) arms on the next frame,
       // so it cannot ease the bubble out from ty 0.
-      const instant = instantPlace.current || !dockEl.hasAttribute("data-placed");
       if (instant) dockEl.removeAttribute("data-placed");
       wrap.style.setProperty("--bubble-tx", `${next.x - dockRect.x}px`);
       wrap.style.setProperty("--bubble-ty", `${next.y - dockRect.y}px`);
@@ -1108,7 +1132,7 @@ export function MiniDotan() {
           dockEl.setAttribute("data-placed", "");
         });
       }
-      if (drag.current) return;
+      if (activeDrag) return;
       const footer = document.querySelector("footer");
       const nav = document.querySelector("header")?.getBoundingClientRect().bottom ?? 64;
       document.documentElement.style.setProperty("--dv-bubble-pad", `${bubblePad({
@@ -1120,7 +1144,7 @@ export function MiniDotan() {
       })}px`);
     };
     placeBubbleNow.current = place;
-    place();
+    place(true);
     const hero = document.getElementById("top");
     const ctas = document.querySelector("[data-hero-ctas]");
     const observer = new ResizeObserver(() => {
@@ -1128,12 +1152,18 @@ export function MiniDotan() {
       if (innerWidth === width && Math.abs(innerHeight - height) > 0 && Math.abs(innerHeight - height) < 150) return;
       width = innerWidth;
       height = innerHeight;
-      place();
+      place(!drag.current);
     });
     if (ctas) observer.observe(ctas);
+    if (button.current) observer.observe(button.current);
     const footer = document.querySelector("footer");
     if (footer) observer.observe(footer);
-    const onSettle = () => place();
+    const onSettle = () => place(!drag.current);
+    const onPetSettle = (event: Event) => {
+      if (event.target === button.current || event.target === dockEl) place(!drag.current);
+    };
+    dockEl.addEventListener("animationend", onPetSettle);
+    dockEl.addEventListener("transitionend", onPetSettle);
     hero?.addEventListener("animationend", onSettle);
     hero?.addEventListener("transitionend", onSettle);
     document.addEventListener("dv-hero-cta-settled", onSettle);
@@ -1145,13 +1175,15 @@ export function MiniDotan() {
       if (!shouldReposition(width, height, nextWidth, nextHeight)) return;
       width = nextWidth;
       height = nextHeight;
-      place();
+      place(true);
     };
     window.addEventListener("resize", onResize);
-    document.fonts?.ready.then(place).catch(() => {});
+    document.fonts?.ready.then(onSettle).catch(() => {});
     return () => {
       cancelAnimationFrame(placedFrame);
       observer.disconnect();
+      dockEl.removeEventListener("animationend", onPetSettle);
+      dockEl.removeEventListener("transitionend", onPetSettle);
       document.documentElement.style.removeProperty("--dv-bubble-pad");
       hero?.removeEventListener("animationend", onSettle);
       hero?.removeEventListener("transitionend", onSettle);
@@ -1160,7 +1192,7 @@ export function MiniDotan() {
     };
   }, [ready, open, consentOn, consentWithForm, edge, side]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!ready) return;
     if (consentOn && !consentWas.current) {
       consentAuto.current = true;

@@ -52,7 +52,7 @@ function measure() {
 }
 
 for (const [width, height, mobile] of [[390, 844, true], [1280, 800, false], [390, 844, false]]) {
-  test(`${browserName}: bubble rests attached at ${width}x${height} ${mobile ? "touch" : "mouse"}`, { timeout: 120000 }, async () => {
+  test(`${browserName}: bubble rests attached at ${width}x${height} ${mobile && browserName === "chromium" ? "touch" : "mouse"}${mobile ? " (mobile viewport)" : ""}`, { timeout: 120000 }, async () => {
     const { browser, page, context } = await launch({ width, height, mobile, consent: "prompt", browserName });
     const failures = [];
     try {
@@ -103,6 +103,42 @@ for (const [width, height, mobile] of [[390, 844, true], [1280, 800, false], [39
         await check(`settled-${i + 1}`, true);
         await page.waitForTimeout(500);
         await check(`stable-${i + 1}`);
+      }
+      for (const end of ["cancel", "lostpointercapture"]) {
+        await page.locator(petSelector).evaluate((el) => el.addEventListener("pointerdown", (event) => { window.__restPointerId = event.pointerId; }, { once: true }));
+        const box = await page.locator(petSelector).boundingBox();
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        if (cdp) {
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 100, y: 200, id: 1 }] });
+        } else {
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await page.mouse.move(100, 200, { steps: 8 });
+        }
+        await frames(page);
+        assert.equal(await page.locator("[data-mini-dotan]").evaluate((el) => el.hasAttribute("data-dragging")), true);
+        const pointerId = await page.evaluate(() => window.__restPointerId);
+        if (end === "lostpointercapture") {
+          await page.locator(petSelector).evaluate((el, id) => el.releasePointerCapture(id), pointerId);
+          if (cdp) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 101, y: 201, id: 1 }] });
+          else await page.mouse.move(101, 201);
+        } else if (cdp) {
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+        } else {
+          await page.locator(petSelector).dispatchEvent("pointercancel", { pointerId });
+        }
+        await frames(page);
+        assert.equal(await page.locator("[data-mini-dotan]").getAttribute("data-dragging"), null, `${end} ended the drag before release`);
+        if (cdp) {
+          if (end !== "cancel") await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        } else await page.mouse.up();
+        await check(`${end}-released`);
+        await settled(page);
+        await check(end);
+        await page.waitForTimeout(500);
+        await check(`${end}-stable`);
       }
       await page.setViewportSize({ width: width - 40, height });
       await settled(page);
