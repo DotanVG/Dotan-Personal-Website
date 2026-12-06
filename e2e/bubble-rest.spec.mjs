@@ -93,8 +93,8 @@ for (const [width, height, mobile] of [[390, 844, true], [1280, 800, false], [39
           const point = { x: from.x + (x - from.x) * step / 12, y: from.y + (y - from.y) * step / 12 };
           if (cdp) await touch("touchMove", point);
           else await page.mouse.move(point.x, point.y);
-          await frames(page);
         }
+        await frames(page);
         if (cdp) await touch("touchEnd");
         else await page.mouse.up();
         await frames(page);

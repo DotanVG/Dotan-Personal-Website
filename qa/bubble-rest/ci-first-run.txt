@@ -1,0 +1,24 @@
+Source: gh run view 47671372224 --job 146151039213 --log
+CI job: https://github.com/DotanVG/Dotan-Personal-Website/actions/runs/47671372224/job/146151039213
+Head: bba031491ab7498aef46d6a1c6c1b30a8406e09d
+The new desktop test exceeded its 120s timeout; all logged geometry samples passed.
+
+2026-12-06T16:14:03.2130629Z # Subtest: chromium: bubble rests attached at 1280x800 mouse
+2026-12-06T16:14:03.2133626Z not ok 4 - chromium: bubble rests attached at 1280x800 mouse
+2026-12-06T16:14:03.2162664Z   ---
+2026-12-06T16:14:03.2163505Z   duration_ms: 120000.447729
+2026-12-06T16:14:03.2164575Z   type: 'test'
+2026-12-06T16:14:03.2165809Z   location: '/home/runner/work/Dotan-Personal-Website/Dotan-Personal-Website/e2e/bubble-rest.spec.mjs:55:3'
+2026-12-06T16:14:03.2167086Z   failureType: 'testTimeoutFailure'
+2026-12-06T16:14:03.2167865Z   error: 'test timed out after 120000ms'
+2026-12-06T16:14:03.2168591Z   code: 'ERR_TEST_FAILURE'
+2026-12-06T16:14:03.2169226Z   ...
+2026-12-06T16:14:05.3399455Z # {"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"settled-4","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1241,"bottom":692,"left":1171.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
+2026-12-06T16:14:06.3097469Z # {"browserName":"chromium","width":1280,"height":800,"mobile":false,"where":"stable-4","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1171.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1241,"bottom":692,"left":1171.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
+
+2026-12-06T16:25:12.0593107Z # tests 45
+2026-12-06T16:25:12.0593737Z # pass 44
+2026-12-06T16:25:12.0594790Z # fail 0
+2026-12-06T16:25:12.0595110Z # cancelled 1
+2026-12-06T16:25:12.0595475Z # skipped 0
+2026-12-06T16:25:12.0596419Z # duration_ms 804644.432572

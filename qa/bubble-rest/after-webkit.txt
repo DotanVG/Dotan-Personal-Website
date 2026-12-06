@@ -19,7 +19,7 @@
 {"browserName":"webkit","width":390,"height":844,"mobile":true,"where":"lostpointercapture-stable","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":378,"bottom":554,"left":321.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
 {"browserName":"webkit","width":390,"height":844,"mobile":true,"where":"resize","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":281.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":338,"bottom":554,"left":281.6875},"bubble":{"x":58,"y":282,"width":280,"height":174,"top":282,"right":338,"bottom":456,"left":58}}
 {"browserName":"webkit","width":390,"height":844,"mobile":true,"where":"orientation","side":"right","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":750.890625,"y":262,"width":69.109375,"height":108,"top":262,"right":820,"bottom":370,"left":750.890625},"bubble":{"x":460.890625,"y":204,"width":280,"height":174,"top":204,"right":740.890625,"bottom":378,"left":460.890625}}
-✔ webkit: bubble rests attached at 390x844 mouse (mobile viewport) (15866.3091ms)
+✔ webkit: bubble rests attached at 390x844 mouse (mobile viewport) (10096.8293ms)
 {"browserName":"webkit","width":1280,"height":800,"mobile":false,"where":"load","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1186.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1256,"bottom":692,"left":1186.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
 {"browserName":"webkit","width":1280,"height":800,"mobile":false,"where":"drop-1","side":"left","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":24,"y":72,"width":69.109375,"height":108,"top":72,"right":93.109375,"bottom":180,"left":24},"bubble":{"x":103.109375,"y":77,"width":280,"height":169,"top":77,"right":383.109375,"bottom":246,"left":103.109375}}
 {"browserName":"webkit","width":1280,"height":800,"mobile":false,"where":"settled-1","side":"left","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":24,"y":72,"width":69.109375,"height":108,"top":72,"right":93.109375,"bottom":180,"left":24},"bubble":{"x":103.109375,"y":77,"width":280,"height":169,"top":77,"right":383.109375,"bottom":246,"left":103.109375}}
@@ -41,7 +41,7 @@
 {"browserName":"webkit","width":1280,"height":800,"mobile":false,"where":"lostpointercapture-stable","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1186.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1256,"bottom":692,"left":1186.890625},"bubble":{"x":988,"y":405,"width":280,"height":169,"top":405,"right":1268,"bottom":574,"left":988}}
 {"browserName":"webkit","width":1280,"height":800,"mobile":false,"where":"resize","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":1146.890625,"y":584,"width":69.109375,"height":108,"top":584,"right":1216,"bottom":692,"left":1146.890625},"bubble":{"x":948,"y":405,"width":280,"height":169,"top":405,"right":1228,"bottom":574,"left":948}}
 {"browserName":"webkit","width":1280,"height":800,"mobile":false,"where":"orientation","side":"right","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":750.890625,"y":262,"width":69.109375,"height":108,"top":262,"right":820,"bottom":370,"left":750.890625},"bubble":{"x":460.890625,"y":209,"width":280,"height":169,"top":209,"right":740.890625,"bottom":378,"left":460.890625}}
-✔ webkit: bubble rests attached at 1280x800 mouse (11214.4666ms)
+✔ webkit: bubble rests attached at 1280x800 mouse (9358.1428ms)
 {"browserName":"webkit","width":390,"height":844,"mobile":false,"where":"load","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":378,"bottom":554,"left":321.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
 {"browserName":"webkit","width":390,"height":844,"mobile":false,"where":"drop-1","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":12,"y":72,"width":56.3125,"height":88,"top":72,"right":68.3125,"bottom":160,"left":12},"bubble":{"x":12,"y":170,"width":280,"height":174,"top":170,"right":292,"bottom":344,"left":12}}
 {"browserName":"webkit","width":390,"height":844,"mobile":false,"where":"settled-1","side":"top","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":12,"y":72,"width":56.3125,"height":88,"top":72,"right":68.3125,"bottom":160,"left":12},"bubble":{"x":12,"y":170,"width":280,"height":174,"top":170,"right":292,"bottom":344,"left":12}}
@@ -63,7 +63,7 @@
 {"browserName":"webkit","width":390,"height":844,"mobile":false,"where":"lostpointercapture-stable","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":321.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":378,"bottom":554,"left":321.6875},"bubble":{"x":98,"y":282,"width":280,"height":174,"top":282,"right":378,"bottom":456,"left":98}}
 {"browserName":"webkit","width":390,"height":844,"mobile":false,"where":"resize","side":"bottom","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":281.6875,"y":466,"width":56.3125,"height":88,"top":466,"right":338,"bottom":554,"left":281.6875},"bubble":{"x":58,"y":282,"width":280,"height":174,"top":282,"right":338,"bottom":456,"left":58}}
 {"browserName":"webkit","width":390,"height":844,"mobile":false,"where":"orientation","side":"right","gap":10,"aim":0,"inView":true,"scroll":[0,0],"pet":{"x":750.890625,"y":262,"width":69.109375,"height":108,"top":262,"right":820,"bottom":370,"left":750.890625},"bubble":{"x":460.890625,"y":204,"width":280,"height":174,"top":204,"right":740.890625,"bottom":378,"left":460.890625}}
-✔ webkit: bubble rests attached at 390x844 mouse (8422.5965ms)
+✔ webkit: bubble rests attached at 390x844 mouse (7202.627ms)
 ℹ tests 3
 ℹ suites 0
 ℹ pass 3
@@ -71,4 +71,4 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 35705.2778
+ℹ duration_ms 26867.9467
