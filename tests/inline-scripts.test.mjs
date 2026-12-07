@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { proveSourceBootstrap } from "../lib/proveSource.ts";
 
 const payloads = [
   '</script><script>globalThis.injected = true</script>',
@@ -22,13 +23,8 @@ test("JSON-LD cannot close its script element and round-trips content", () => {
 });
 
 test("ProveSource inline values stay data, including quotes and script end tags", () => {
-  const source = readFileSync("components/providers/AnalyticsProvider.tsx", "utf8");
-  const template = source.match(/<Script id="provesrc"[^>]*>\s*\{(`[^]*?`)\}/)?.[1];
-  assert.ok(template, "use the actual Script child template");
   for (const value of payloads) {
-    const script = vm.runInNewContext(template, {
-      site: { services: { proveSourceApiKey: value, proveSourceVersion: value } },
-    });
+    const script = proveSourceBootstrap(value, value);
     assert.doesNotMatch(script, /</);
     let received;
     const context = vm.createContext({

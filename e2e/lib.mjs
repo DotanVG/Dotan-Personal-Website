@@ -1,7 +1,7 @@
 // Browser harness for Explore. Drives the real production build through real
 // keyboard, mouse and (CDP) touch input; reads state through the read-only
 // test hook that exists only in `npm run build:e2e` builds (EXPLORE_TEST_HOOK=1).
-import { chromium } from "playwright-core";
+import { chromium, webkit } from "playwright-core";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -12,8 +12,8 @@ mkdirSync(OUT, { recursive: true });
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Launch installed Chrome with GPU enabled (headless). */
-export async function launch({ width = 1440, height = 900, mobile = false, touch = mobile, reducedMotion = "no-preference", init } = {}) {
-  const browser = await chromium.launch({
+export async function launch({ width = 1440, height = 900, mobile = false, touch = mobile, reducedMotion = "no-preference", init, consent = "denied", browserName = "chromium" } = {}) {
+  const browser = await (browserName === "webkit" ? webkit : chromium).launch(browserName === "webkit" ? { headless: true } : {
     channel: process.env.E2E_CHANNEL ?? "chrome",
     headless: process.env.E2E_HEADED ? false : true,
     args: ["--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=d3d11"],
@@ -26,6 +26,16 @@ export async function launch({ width = 1440, height = 900, mobile = false, touch
     reducedMotion,
   });
   if (init) await context.addInitScript(init);
+  // Specs that are not about the prompt expect the pet after a choice.
+  if (consent === "denied") {
+    await context.addInitScript(() => {
+      try {
+        if (!localStorage.getItem("dv-consent")) {
+          localStorage.setItem("dv-consent", JSON.stringify({ v: 2, analytics: "denied", at: "2026-12-05T00:00:00.000Z" }));
+        }
+      } catch { /* private mode */ }
+    });
+  }
   const page = await context.newPage();
   // Never talk to third parties from tests (analytics, social proof, the contact form).
   await page.route(/googletagmanager|google-analytics|provesrc|formspree/, (r) => r.abort());

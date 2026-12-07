@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { site } from "@/content/site";
 import { LinkedInIcon, GitHubIcon, ItchIcon, WhatsAppIcon } from "@/components/ui/icons";
+import { PrivacySettingsButton } from "./PrivacySettingsButton";
 
 const socials = [
   {
@@ -76,7 +77,13 @@ export function Footer() {
       </div>
       <div className="border-t border-line/50">
         <div className="mx-auto flex max-w-page items-center justify-between px-6 py-5 text-xs text-ink/60 md:px-8 dark:text-ink/50">
-          <span>© {new Date().getFullYear()} Dotan Veretzky.</span>
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span>© {new Date().getFullYear()} Dotan Veretzky.</span>
+            <Link href="/privacy" className="underline-offset-4 hover:text-ink hover:underline">
+              Privacy
+            </Link>
+            <PrivacySettingsButton />
+          </span>
           <span>Built with Next.js · React · Three.js</span>
         </div>
       </div>

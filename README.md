@@ -16,6 +16,10 @@ Personal portfolio site for Dotan VG, built as a dual-mode experience:
 - Responsive, animated UI for desktop and mobile
 - Built as a modern App Router project with TypeScript
 
+## Cookie consent
+
+`public/consent.js` is the shared, UI-free consent core (copied into the game repos). The personal site shows the choice in Mini Dotan's speech bubble on the first visit. API and config: [`public/consent.md`](public/consent.md).
+
 ## Tech Stack
 
 - Next.js 15

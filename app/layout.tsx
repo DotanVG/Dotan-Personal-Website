@@ -94,8 +94,21 @@ export default function RootLayout({
     >
       <head>
         <script id="theme-boot" dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+        {/* Shared consent core (same file in every GA site). The pet renders the prompt. */}
+        <script
+          src="/consent.js"
+          defer
+          data-ga-id={site.services.gaId}
+          data-ga-hosts="dotanv.vercel.app"
+          data-own-hosts="dotanv.vercel.app,localhost,127.0.0.1,dotanv-dotanvgs-projects.vercel.app,dotanv-git-main-dotanvgs-projects.vercel.app,dotanv-git-staging-dotanvgs-projects.vercel.app,dotanv-*-dotanvgs-projects.vercel.app"
+          data-manage-config="false"
+          data-privacy-url="/privacy"
+          data-prove-source-key={site.services.proveSourceApiKey}
+          data-prove-source-version={site.services.proveSourceVersion}
+        />
       </head>
       <body className="bg-canvas text-ink antialiased">
+        <div id="dv-consent-root" />
         <noscript>
           <style>{`[data-scroll-reveal] { opacity: 1 !important; transform: none !important; }`}</style>
         </noscript>

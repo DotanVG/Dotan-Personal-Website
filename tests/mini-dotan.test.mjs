@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  bubbleClearance,
+  bubblePad,
+  keyboardLift,
+  chooseTailSide,
+  placeSpeechBubble,
+  shouldReposition,
+  tailAimError,
+  tailTip,
   clampPetDrag,
   cycles,
   liftTarget,
@@ -109,6 +117,150 @@ test("one hop per burst, cooldown, both directions and intent gating", () => {
   g = scrollGesture(g, 500, 16200, false);
   assert.equal(g.hop, false);
   assert.equal(g.distance, 0);
+});
+
+test("bubble ends 12px above the hero CTA row", () => {
+  // 375x667: the contact bubble (y 462–553) overlaps "Let's get in touch" (y 518).
+  const bubble = { x: 133, y: 462, width: 230, height: 91 };
+  const ctas = [
+    { x: 24, y: 518, width: 173, height: 40 },
+    { x: 209, y: 530, width: 129, height: 42 },
+  ];
+  const placed = bubbleClearance(bubble, ctas, 64);
+  const bottom = bubble.y + bubble.height - placed.raise;
+  assert.equal(placed.raise, 47);
+  assert.ok(bottom <= 518 - 12);
+  assert.ok(placed.cap <= bottom - 64 - 8);
+  // Already clear: no lift.
+  const clear = bubbleClearance({ x: 400, y: 80, width: 230, height: 150 }, [{ x: 24, y: 450, width: 160, height: 40 }], 64);
+  assert.equal(clear.raise, 0);
+  // A second pass must not stack the lift.
+  const again = bubbleClearance(
+    { x: bubble.x, y: bubble.y - placed.raise, width: bubble.width, height: bubble.height },
+    ctas,
+    64,
+    placed.raise,
+  );
+  assert.equal(again.raise, placed.raise);
+  // The hero entrance translates the CTAs down by 12px. Resting position is what counts.
+  const shifted = bubbleClearance(bubble, ctas.map((cta) => ({ ...cta, y: cta.y + 12 })), 64);
+  assert.equal(shifted.raise, placed.raise - 12);
+});
+
+test("a URL-bar resize does not reposition, and the keyboard lifts only while typing", () => {
+  assert.equal(shouldReposition(375, 667, 375, 600), false);
+  assert.equal(shouldReposition(375, 667, 667, 375), true);
+  assert.equal(shouldReposition(375, 800, 375, 600), true);
+  assert.equal(keyboardLift(800, 500, 0, false), 0);
+  assert.equal(keyboardLift(800, 500, 20, true), 280);
+  assert.equal(keyboardLift(800, 820, 0, true), 0);
+  assert.equal(bubblePad({ viewportHeight: 390, navBottom: 64, footerHeight: 160, bubbleTop: 73, bubbleBottom: 390 }), 158);
+  assert.equal(bubblePad({ viewportHeight: 844, navBottom: 64, footerHeight: 180, bubbleTop: 700, bubbleBottom: 844 }), 144);
+  // The bubble starts above the footer and still covers it: pad the full lift, not just the overlap slice.
+  assert.equal(bubblePad({ viewportHeight: 667, navBottom: 64, footerHeight: 220, bubbleTop: 380, bubbleBottom: 560 }), 287);
+  assert.equal(bubblePad({ viewportHeight: 667, navBottom: 64, footerHeight: 220, bubbleTop: 40, bubbleBottom: 200 }), 0);
+});
+
+test("speech bubble stays beside the pet, flips once, and aims the tail", () => {
+  const size = { width: 220, height: 140 };
+  const viewport = { width: 390, height: 844, insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0 };
+  const pet = { x: 300, y: 720, width: 56, height: 88 };
+  const first = placeSpeechBubble({ pet, size, viewport });
+  assert.equal(first.side, "bottom");
+  const box = { x: first.x, y: first.y, width: size.width, height: size.height };
+  const gap = pet.y - (box.y + box.height);
+  assert.ok(gap >= 8 && gap <= 12, `gap ${gap}`);
+  const tip = tailTip(box, first.side, first.tail);
+  assert.ok(tailAimError(first.side, tip, pet) <= 15);
+  let side = first.side;
+  let flips = 0;
+  for (let y = 720; y >= 40; y -= 8) {
+    const next = placeSpeechBubble({
+      pet: { ...pet, y },
+      size,
+      viewport,
+      current: side,
+    });
+    if (next.side !== side) flips += 1;
+    side = next.side;
+    assert.ok(next.x >= 8 && next.y >= 8);
+    assert.ok(next.x + size.width <= viewport.width - 8);
+    assert.ok(next.y + size.height <= viewport.height - 8);
+  }
+  assert.equal(flips, 1);
+  const parked = placeSpeechBubble({
+    pet,
+    size,
+    viewport,
+    ctas: [{ x: 24, y: 560, width: 340, height: 44 }],
+    parkAbove: true,
+  });
+  assert.ok(parked.y + size.height <= 560 - 12, `parked bottom ${parked.y + size.height}`);
+  assert.ok(tailAimError(parked.side, tailTip({ x: parked.x, y: parked.y, width: size.width, height: size.height }, parked.side, parked.tail), pet) <= 15);
+  const wide = placeSpeechBubble({
+    pet: { x: 1186, y: 592, width: 56, height: 88 },
+    size: { width: 280, height: 171 },
+    viewport: { width: 1280, height: 720, insetTop: 65 },
+    ctas: [{ x: 80, y: 637, width: 160, height: 42 }],
+    parkAbove: true,
+  });
+  assert.equal(wide.side, "bottom");
+  assert.ok(wide.y + 171 <= 637 - 12, `wide bottom ${wide.y + 171}`);
+});
+
+test("a tall desktop form chooses an adjacent side instead of covering the pet", () => {
+  const size = { width: 360, height: 515 };
+  for (const pet of [
+    { x: 1128, y: 672, width: 69, height: 108 },
+    { x: 24, y: 72, width: 69, height: 108 },
+    { x: 1128, y: 72, width: 69, height: 108 },
+    { x: 24, y: 672, width: 69, height: 108 },
+  ]) {
+    const placed = placeSpeechBubble({ pet, size, viewport: { width: 1280, height: 800 } });
+    const gap = Math.hypot(Math.max(0, placed.x - pet.x - pet.width, pet.x - placed.x - size.width), Math.max(0, placed.y - pet.y - pet.height, pet.y - placed.y - size.height));
+    assert.equal(gap, 10);
+    assert.ok(placed.x >= 12 && placed.y >= 12 && placed.x + size.width <= 1268 && placed.y + size.height <= 788);
+    assert.ok(tailAimError(placed.side, tailTip({ ...placed, ...size }, placed.side, placed.tail), pet) <= 15);
+  }
+});
+
+test("spontaneous speech prefers a clear adjacent side when a CTA blocks the first choice", () => {
+  const pet = { x: 300, y: 500, width: 56, height: 88 };
+  const placed = placeSpeechBubble({ pet, size: { width: 280, height: 160 }, viewport: { width: 800, height: 800 }, ctas: [{ x: 180, y: 340, width: 260, height: 100 }] });
+  assert.equal(placed.side, "left");
+  assert.equal(placed.x, pet.x + pet.width + 10);
+});
+
+test("tail side flips once per sweep and ignores a wiggle", () => {
+  const viewport = { width: 1440, height: 900 };
+  const pet = { x: 700, y: 40, width: 56, height: 88 };
+  let choice = chooseTailSide(pet, viewport, null);
+  let side = choice.side;
+  let flips = 0;
+  let crossed = 40;
+  const order = [side];
+  for (let y = 40; y <= 760; y += 4) {
+    choice = chooseTailSide({ ...pet, y }, viewport, side, 1000, undefined, choice.anchor);
+    if (choice.side !== side) {
+      flips += 1;
+      crossed = y;
+      assert.equal(order.includes(choice.side), false);
+      order.push(choice.side);
+    }
+    side = choice.side;
+  }
+  assert.ok(flips >= 1 && flips <= 2, `flips ${flips}`);
+  const home = { x: pet.x + pet.width / 2, y: crossed + pet.height / 2 };
+  for (const delta of [-10, -3, 3, 10, -10]) {
+    const next = chooseTailSide({ ...pet, y: crossed + delta }, viewport, side, 1000, undefined, home);
+    assert.equal(next.side, side, `wiggle ${delta}`);
+  }
+  const open = { width: 1440, height: 900 };
+  const mid = { x: 400, y: 400, width: 56, height: 88 };
+  const bubble = { width: 280, height: 160 };
+  const away = { x: mid.x + mid.width / 2 - 48, y: mid.y + mid.height / 2 };
+  assert.equal(chooseTailSide(mid, open, "right", 50, bubble, away).side, "right");
+  assert.equal(chooseTailSide(mid, open, "right", 200, bubble, away).side, "left");
 });
 
 test("only documented animation cells and timings", () => {
