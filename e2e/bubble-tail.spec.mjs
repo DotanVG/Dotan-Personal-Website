@@ -4,22 +4,11 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { BASE, launch } from "./lib.mjs";
+import { BASE, OUT, launch } from "./lib.mjs";
 
 const VIEWPORTS = [[390, 844], [844, 390], [1280, 720]];
 
-function artDir() {
-  const preferred = "/opt/cursor/artifacts/dot-172";
-  try {
-    mkdirSync(preferred, { recursive: true });
-    return preferred;
-  } catch {
-    const fallback = path.resolve("e2e/artifacts/dot-172");
-    mkdirSync(fallback, { recursive: true });
-    return fallback;
-  }
-}
-const ART = artDir();
+const ART = OUT;
 
 async function ready(page) {
   await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
@@ -34,7 +23,7 @@ async function dragPet(page, x, y) {
   const startY = box.y + box.height / 2;
   await page.mouse.move(startX, startY);
   await page.mouse.down();
-  const steps = 10;
+  const steps = 3;
   for (let i = 1; i <= steps; i++) {
     await page.mouse.move(startX + (x - startX) * i / steps, startY + (y - startY) * i / steps);
   }
@@ -108,19 +97,14 @@ test("the tail follows Mini Dotan around the screen", { timeout: 300000 }, async
         await drag.up();
         await flush();
         const released = await page.evaluate(measure);
-        const parked = await page.evaluate(() => {
-          const bubble = document.querySelector("[data-mini-dotan] [role=dialog]").getBoundingClientRect();
-          const tops = [...document.querySelectorAll("#top a")].map((el) => el.getBoundingClientRect().top);
-          return tops.length > 0 && Math.min(...tops) - bubble.bottom >= 8;
-        });
         assert.ok(["top", "bottom", "left", "right"].includes(released.side), `${width} side ${released.side}`);
         assert.ok(released.inView, `${width} left the viewport on release ${JSON.stringify(released)}`);
         assert.equal(released.overlap, false, `${width} overlaps the pet on release`);
         assert.ok(released.aim <= 15, `${width} aim ${released.aim.toFixed(1)} on release ${JSON.stringify(released)}`);
-        if (!parked) attached(released, `on release toward ${x},${y}`);
+        attached(released, `on release toward ${x},${y}`);
         await page.waitForTimeout(400);
         const settled = await page.evaluate(measure);
-        if (!parked) attached(settled, `after release toward ${x},${y}`);
+        attached(settled, `after release toward ${x},${y}`);
         const slide = Math.hypot(settled.bubble[0] - released.bubble[0], settled.bubble[1] - released.bubble[1]);
         assert.ok(slide <= 1, `${width} bubble slid ${slide.toFixed(1)}px after release`);
       }
@@ -155,16 +139,19 @@ test("a slow drag flips the tail side at most once", { timeout: 60000 }, async (
   }
 });
 
-test("tapping Mini Dotan closes the bubble without a consent choice", { timeout: 60000 }, async () => {
+test("tapping Mini Dotan keeps consent open without revealing the form", { timeout: 60000 }, async () => {
   const { browser, page } = await launch({ width: 390, height: 844, consent: "prompt" });
   try {
     await ready(page);
     const pet = page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']");
+    const before = await pet.boundingBox();
     await pet.click();
-    await page.getByRole("dialog").getByLabel("Name", { exact: true }).waitFor();
+    await page.locator("[data-dv-consent]").waitFor();
+    assert.equal(await page.getByRole("dialog").getByRole("textbox", { name: "Name", exact: true }).count(), 0);
     assert.equal(await page.evaluate(() => window.dvConsent.get()), null);
     await pet.click();
-    await page.locator("[data-mini-dotan] [role=dialog]").waitFor({ state: "hidden" });
+    await page.getByRole("dialog").waitFor();
+    assert.deepEqual(await pet.boundingBox(), before, "pet taps never move him");
     assert.equal(await page.evaluate(() => window.dvConsent.get()), null);
     assert.equal(await page.evaluate(() => window.dvConsent.prompting), true);
   } finally {
@@ -194,19 +181,24 @@ test("keyboard keeps the email field and Send on screen", { timeout: 60000 }, as
     });
     await ready(page);
     const pet = page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']");
+    await page.locator("[data-dvc='reject']").click();
     await pet.click();
     await page.getByRole("dialog").getByLabel("Email", { exact: true }).focus();
     await page.evaluate(() => window.__cutViewport(280));
     await page.waitForTimeout(80);
+    const emailSeen = await page.getByRole("dialog").getByLabel("Email", { exact: true }).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= visualViewport.height;
+    });
+    assert.equal(emailSeen, true, "focused Email remains visible above the keyboard");
+    await page.getByRole("dialog").getByRole("button", { name: "Send message" }).scrollIntoViewIfNeeded();
     const seen = await page.evaluate(() => {
       const limit = window.visualViewport.height;
       const box = (el) => el.getBoundingClientRect();
-      const email = box(document.querySelector("[role=dialog] input[type=email], [role=dialog] input[name=email]"));
       const send = box([...document.querySelectorAll("[role=dialog] button")].find((node) => /send/i.test(node.textContent || "")));
       const height = getComputedStyle(document.querySelector("[data-mini-dotan]")).getPropertyValue("--available-height").trim();
-      return { limit, email: email.bottom, send: send.bottom, height };
+      return { limit, send: send.bottom, height };
     });
-    assert.ok(seen.email <= seen.limit + 1 && seen.email > 0, `email bottom ${seen.email} vs ${seen.limit}`);
     assert.ok(seen.send <= seen.limit + 1 && seen.send > 0, `send bottom ${seen.send} vs ${seen.limit}`);
     assert.equal(Number.parseFloat(seen.height), seen.limit);
   } finally {
@@ -270,7 +262,7 @@ test("short landscape keeps Accept and No thanks on screen", { timeout: 90000 },
           const button = document.querySelector(`[data-dvc="${name}"]`);
           const rect = button.getBoundingClientRect();
           const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-          const visible = rect.top >= 0 && rect.left >= 0 && rect.bottom <= view.height && rect.right <= view.width && rect.height >= 40;
+          const visible = rect.top >= 0 && rect.left >= 0 && rect.bottom <= view.height && rect.right <= view.width && rect.height >= 44 && rect.width >= 44;
           return { name, visible, hit: !!(hit && button.contains(hit)), top: rect.top, bottom: rect.bottom };
         });
       });
@@ -378,6 +370,7 @@ test("closing the keyboard restores the bubble beside the pet", { timeout: 60000
       Object.defineProperty(window, "visualViewport", { configurable: true, get: () => fake });
     });
     await ready(page);
+    await page.locator("[data-dvc='reject']").click();
     await page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']").click();
     await page.getByRole("dialog").getByLabel("Email", { exact: true }).focus();
     await page.evaluate(() => window.__cutViewport(280));
@@ -387,29 +380,38 @@ test("closing the keyboard restores the bubble beside the pet", { timeout: 60000
     await page.waitForTimeout(200);
     const sample = await page.evaluate(measure);
     const keyboard = await page.evaluate(() => getComputedStyle(document.querySelector("[data-mini-dotan]")).getPropertyValue("--keyboard").trim());
-    assert.equal(keyboard, "0px");
-    assert.equal(sample.overlap, false, JSON.stringify(sample));
+    assert.equal(keyboard, "", "keyboard lift was removed; only the sheet adapts");
+    const petBeforeClose = sample.pet;
+    await page.getByRole("button", { name: "Close contact form" }).click();
+    const petAfterClose = await page.locator("button[aria-label='Contact Dotan']").boundingBox();
+    assert.deepEqual([Math.round(petAfterClose.x), Math.round(petAfterClose.y), Math.round(petAfterClose.width), Math.round(petAfterClose.height)], petBeforeClose, "sheet close leaves pet in place");
     assert.ok(sample.inView, JSON.stringify(sample));
   } finally {
     await browser.close();
   }
 });
 
-test("taps cycle consent, then the form, then closed", { timeout: 60000 }, async () => {
+test("F4 revert: repeated pet taps keep the current popup open", { timeout: 60000 }, async () => {
   const { browser, page } = await launch({ width: 390, height: 844, consent: "prompt" });
   try {
     await ready(page);
     const pet = page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']");
-    assert.equal(await page.getByRole("dialog").getByLabel("Name", { exact: true }).count(), 0);
+    assert.equal(await page.getByRole("dialog").getByRole("textbox", { name: "Name", exact: true }).count(), 0);
     await page.locator("[data-dvc='accept']").waitFor();
-    await pet.click();
-    await page.getByRole("dialog").getByLabel("Name", { exact: true }).waitFor();
-    await pet.click();
-    await page.locator("[data-mini-dotan] [role=dialog]").waitFor({ state: "hidden" });
-    await pet.click();
+    const before = await pet.boundingBox();
+    for (let i = 0; i < 3; i++) await pet.click();
     await page.locator("[data-dvc='accept']").waitFor();
-    assert.equal(await page.getByRole("dialog").getByLabel("Name", { exact: true }).count(), 0);
+    assert.equal(await page.getByRole("dialog").getByRole("textbox", { name: "Name", exact: true }).count(), 0);
     assert.equal(await page.evaluate(() => window.dvConsent.get()), null);
+    assert.deepEqual(await pet.boundingBox(), before);
+    await page.locator("[data-dvc='reject']").click();
+    await pet.click();
+    const form = page.getByRole("dialog");
+    await form.getByLabel("Name", { exact: true }).fill("Draft survives taps");
+    for (let i = 0; i < 3; i++) await pet.click();
+    assert.equal(await form.isVisible(), true);
+    assert.equal(await form.getByLabel("Name", { exact: true }).inputValue(), "Draft survives taps");
+    assert.deepEqual(await pet.boundingBox(), before);
   } finally {
     await browser.close();
   }

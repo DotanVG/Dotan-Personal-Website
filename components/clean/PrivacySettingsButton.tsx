@@ -13,6 +13,8 @@ export function PrivacySettingsButton() {
       type="button"
       data-dv-consent-open
       className="underline-offset-4 hover:text-ink hover:underline"
+      // Safari doesn't focus clicked buttons; retain the opener for dialog focus restoration.
+      onClick={(event) => event.currentTarget.focus({ preventScroll: true })}
     >
       {label}
     </button>

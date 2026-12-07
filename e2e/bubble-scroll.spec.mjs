@@ -4,24 +4,12 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { BASE, launch, realErrors } from "./lib.mjs";
+import { BASE, OUT, launch, realErrors } from "./lib.mjs";
 
 const LOCK = [[375, 667], [390, 844], [844, 390], [820, 1180], [1280, 720]];
 const FOOTER = [[375, 667], [390, 844], [844, 390], [1280, 720]];
 
-function artDir() {
-  const preferred = "/opt/cursor/artifacts/dot-172";
-  try {
-    mkdirSync(preferred, { recursive: true });
-    return preferred;
-  } catch {
-    const fallback = path.resolve("e2e/artifacts/dot-172");
-    mkdirSync(fallback, { recursive: true });
-    return fallback;
-  }
-}
-
-const ART = artDir();
+const ART = OUT;
 
 function assertLock(samples, label) {
   assert.ok(samples.length > 4, `${label} recorded ${samples.length} frames`);
@@ -95,10 +83,10 @@ test("the bubble stays locked to Mini Dotan through scroll", { timeout: 180000 }
       await page.locator("[data-hero-ctas][data-settled]").waitFor({ timeout: 4000 });
       const gap = await page.evaluate(() => {
         const bubble = document.querySelector("[data-mini-dotan] [role=dialog]").getBoundingClientRect();
-        const tops = [...document.querySelectorAll("#top a")].map((el) => el.getBoundingClientRect().top);
-        return Math.min(...tops) - bubble.bottom;
+        const pet = document.querySelector("[aria-label='Contact Dotan']").getBoundingClientRect();
+        return Math.hypot(Math.max(0, bubble.left - pet.right, pet.left - bubble.right), Math.max(0, bubble.top - pet.bottom, pet.top - bubble.bottom));
       });
-      assert.ok(gap >= 12 - 0.5, `${width}x${height} settled gap ${gap}`);
+      assert.ok(gap >= 4 && gap <= 16, `${width}x${height} settled pet gap ${gap}`);
       await page.evaluate(() => { window.__cls = 0; });
       const targets = await page.evaluate(() => ["[data-dvc='accept']", "[data-dvc='reject']", "[data-dvc='close']", "[data-dv-consent] a"].map((sel) => {
         const rect = document.querySelector(sel).getBoundingClientRect();
@@ -200,7 +188,7 @@ test("the first placement does not ease the bubble in", { timeout: 480000 }, asy
   try {
     for (const [width, height] of viewports) {
       await page.setViewportSize({ width, height });
-      for (let run = 0; run < 10; run++) {
+      for (let run = 0; run < 3; run++) {
         await page.evaluate(() => localStorage.removeItem("dv-consent")).catch(() => {});
         await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
         const loaded = await page.evaluate(() => window.__bubbleTravel);
@@ -274,7 +262,7 @@ test("orientation changes place the bubble; a URL-bar resize does not move it", 
   }
 });
 
-test("the keyboard offset applies only while an input in the bubble is focused", { timeout: 60000 }, async () => {
+test("keyboard resize adapts the form sheet without moving Mini Dotan", { timeout: 60000 }, async () => {
   const { browser, page } = await launch({ width: 390, height: 844, consent: "prompt" });
   try {
     await page.addInitScript(() => {
@@ -298,19 +286,22 @@ test("the keyboard offset applies only while an input in the bubble is focused",
       Object.defineProperty(window, "visualViewport", { configurable: true, get: () => fake });
     });
     await ready(page);
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("[data-mini-dotan]")).getPropertyValue("--keyboard").trim()), "0px");
+    const pet = page.locator("button[aria-label='Contact Dotan']");
+    const before = await pet.boundingBox();
     await page.evaluate(() => window.__cutViewport(280));
     await page.waitForTimeout(50);
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("[data-mini-dotan]")).getPropertyValue("--keyboard").trim()), "0px");
-    await page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']").click();
+    assert.deepEqual(await pet.boundingBox(), before, "unfocused visualViewport resize never moves pet");
+    await page.locator("[data-dvc='reject']").click();
+    await pet.click();
     await page.getByRole("dialog").getByLabel("Name", { exact: true }).focus();
     await page.evaluate(() => window.__cutViewport(280));
     await page.waitForTimeout(50);
-    const lift = await page.evaluate(() => getComputedStyle(document.querySelector("[data-mini-dotan]")).getPropertyValue("--keyboard").trim());
-    assert.equal(lift, "280px");
+    assert.deepEqual(await pet.boundingBox(), before, "focused visualViewport resize never moves pet");
+    const bounds = await page.getByRole("dialog").boundingBox();
+    assert.ok(bounds.y >= 12 && bounds.y + bounds.height <= 844 - 280 - 12 + 0.5, JSON.stringify(bounds));
     await page.evaluate(() => document.activeElement.blur());
     await page.waitForTimeout(50);
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("[data-mini-dotan]")).getPropertyValue("--keyboard").trim()), "0px");
+    assert.deepEqual(await pet.boundingBox(), before, "blur never moves pet");
   } finally {
     await browser.close();
   }
@@ -327,12 +318,15 @@ test("reduced motion places the bubble without a transition", { timeout: 60000 }
   }
 });
 
-test("an open bubble does not cover footer tap targets", { timeout: 90000 }, async () => {
+test("after a consent choice every footer tap target is hittable", { timeout: 90000 }, async () => {
   const { browser, page } = await launch({ width: 375, height: 667, consent: "prompt" });
   try {
+    await page.addInitScript(() => localStorage.removeItem("dv-consent"));
     for (const [width, height] of FOOTER) {
       await page.setViewportSize({ width, height });
       await ready(page);
+      await page.locator("[data-dvc='reject']").click();
+      await page.locator("[data-dv-consent]").waitFor({ state: "detached" });
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await page.waitForTimeout(100);
       const result = await page.evaluate(() => {

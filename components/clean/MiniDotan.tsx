@@ -15,9 +15,6 @@ import {
   cycles,
   bubblePad,
   placeSpeechBubble,
-  PET_GAP,
-  keyboardLift,
-  restingBox,
   shouldReposition,
   clampPetDrag,
   liftTarget,
@@ -62,8 +59,6 @@ export function MiniDotan() {
   const [quiet, setQuiet] = useState(false);
   const [open, setOpen] = useState(false);
   const [consentOn, setConsentOn] = useState(false);
-  const [consentWithForm, setConsentWithForm] = useState(false);
-  const consentAuto = useRef(false);
   const [settings, setSettings] = useState(false);
   const [message, setMessage] = useState("");
   const [visible, setVisible] = useState(true);
@@ -104,7 +99,6 @@ export function MiniDotan() {
   );
   const suppressClick = useRef(false);
   const reduced = useReducedMotion();
-  const keyboardOpen = useRef(false);
   const button = useRef<HTMLButtonElement>(null);
   const gear = useRef<HTMLButtonElement>(null);
   const sprite = useRef<HTMLSpanElement>(null);
@@ -216,7 +210,6 @@ export function MiniDotan() {
       gesture.moved = true;
       dock.current?.setAttribute("data-dragging", "");
       gesture.walk = startWalk(dx < 0 ? -1 : 1);
-      setMessage("");
       setSettings(false);
       setState("idle");
       setDragging(true);
@@ -348,105 +341,40 @@ export function MiniDotan() {
     } else if (reduced && now === "hopping") setState("idle");
   }, [reduced, mute]);
 
+  // Speech expires independently of animation (including reduced motion).
+  useEffect(() => {
+    if (!message || open || mute) return;
+    const timer = setTimeout(() => {
+      setMessage("");
+      if (["speaking", "greeting"].includes(current.current.state)) setState("idle");
+    }, 8500);
+    return () => clearTimeout(timer);
+  }, [message, open, mute]);
+
   useEffect(() => {
     if (!ready) return;
     const viewport = window.visualViewport;
-    const applyChrome = () => {
-      const height = viewport?.height ?? innerHeight;
-      dock.current?.toggleAttribute("data-compact-viewport", height < 360);
-      dock.current?.style.setProperty("--available-height", `${height}px`);
-      if (!typing()) dock.current?.style.setProperty("--keyboard", "0px");
-    };
-    const typing = () => {
-      const active = document.activeElement;
-      return (
-        !!bubble.current &&
-        active instanceof HTMLElement &&
-        bubble.current.contains(active) &&
-        active.matches("input, textarea")
-      );
-    };
-    const applyKeyboard = () => {
-      const lift = keyboardLift(innerHeight, viewport?.height ?? innerHeight, viewport?.offsetTop ?? 0, typing());
-      dock.current?.style.setProperty("--keyboard", `${lift}px`);
-      if (typing()) {
-        const seen = viewport?.height ?? innerHeight;
-        dock.current?.style.setProperty("--available-height", `${seen}px`);
-        dock.current?.style.setProperty("--viewport-top", `${viewport?.offsetTop ?? 0}px`);
-        dock.current?.setAttribute("data-typing", "");
-        if (lift >= 80) keyboardOpen.current = true;
-        instantPlace.current = true;
-        placeBubbleNow.current();
-        const field = document.activeElement;
-        const scroller = bubble.current;
-        if (field instanceof HTMLElement && scroller?.contains(field)) {
-          const fieldRect = field.getBoundingClientRect();
-          const bubbleRect = scroller.getBoundingClientRect();
-          scroller.scrollTop += fieldRect.top - bubbleRect.top - 8;
-        }
-      } else dock.current?.removeAttribute("data-typing");
-    };
-    const restorePlacement = () => {
-      if (!keyboardOpen.current || typing()) return;
-      keyboardOpen.current = false;
-      dock.current?.style.setProperty("--keyboard", "0px");
-      dock.current?.removeAttribute("data-typing");
+    const update = () => {
+      dock.current?.style.setProperty("--available-height", `${viewport?.height ?? innerHeight}px`);
       instantPlace.current = true;
-      placeBubbleNow.current();
-    };
-    let watching = false;
-    const watchKeyboard = (on: boolean) => {
-      if (on === watching) return;
-      watching = on;
-      if (on) {
-        viewport?.addEventListener("resize", applyKeyboard);
-        viewport?.addEventListener("scroll", applyKeyboard);
-      } else {
-        viewport?.removeEventListener("resize", applyKeyboard);
-        viewport?.removeEventListener("scroll", applyKeyboard);
-        dock.current?.style.setProperty("--keyboard", "0px");
+      placeBubbleNow.current(true);
+      const field = document.activeElement;
+      const scroller = bubble.current;
+      if (field instanceof HTMLElement && field.matches("input, textarea") && scroller?.contains(field)) {
+        const f = field.getBoundingClientRect();
+        const b = scroller.getBoundingClientRect();
+        if (f.bottom > b.bottom) scroller.scrollTop += f.bottom - b.bottom + 12;
+        else if (f.top < b.top) scroller.scrollTop += f.top - b.top - 12;
       }
     };
-    const onFocus = () => {
-      const on = typing();
-      watchKeyboard(on);
-      if (on) applyKeyboard();
-      else restorePlacement();
-    };
-    const onViewport = () => {
-      if (typing()) applyKeyboard();
-      else restorePlacement();
-    };
-    let focusTimer: ReturnType<typeof setTimeout> | undefined;
-    const onBlur = () => {
-      clearTimeout(focusTimer);
-      focusTimer = setTimeout(onFocus, 0);
-    };
-    applyChrome();
-    viewport?.addEventListener("resize", onViewport);
-    let width = innerWidth;
-    let height = innerHeight;
-    const onResize = () => {
-      const nextWidth = innerWidth;
-      const nextHeight = innerHeight;
-      if (!shouldReposition(width, height, nextWidth, nextHeight)) return;
-      width = nextWidth;
-      height = nextHeight;
-      finishDrag(true);
-      applyChrome();
-    };
-    window.addEventListener("resize", onResize);
-    document.addEventListener("focusin", onFocus);
-    document.addEventListener("focusout", onBlur);
+    update();
+    viewport?.addEventListener("resize", update);
+    document.addEventListener("focusin", update);
     return () => {
-      clearTimeout(focusTimer);
-      window.removeEventListener("resize", onResize);
-      document.removeEventListener("focusin", onFocus);
-      document.removeEventListener("focusout", onBlur);
-      watchKeyboard(false);
-      viewport?.removeEventListener("resize", onViewport);
+      viewport?.removeEventListener("resize", update);
+      document.removeEventListener("focusin", update);
     };
-  }, [ready, finishDrag]);
+  }, [ready]);
 
   function paint(row = 0, col = 0, pose = "original") {
     // Keep the familiar atlas visible until a special strip is fully decoded.
@@ -689,7 +617,6 @@ export function MiniDotan() {
     let pose: number | null = null,
       posed = -Infinity;
     let raf = 0;
-    let messageUntil = 0;
     const candidates = new Map<string, number>();
     const fine = matchMedia("(hover: hover) and (pointer: fine)");
     const coarse = matchMedia("(pointer: coarse)");
@@ -739,8 +666,6 @@ export function MiniDotan() {
     };
     const hop = () => {
       if (DEBUG) diag.current.hops++;
-      messageUntil = 0;
-      setMessage("");
       setState("hopping");
     };
     const position = () =>
@@ -934,12 +859,6 @@ export function MiniDotan() {
     const tick = setInterval(() => {
       const now = performance.now();
       if (busy()) return;
-      if (messageUntil && now > messageUntil) {
-        messageUntil = 0;
-        setMessage("");
-        if (["speaking", "greeting"].includes(current.current.state))
-          setState("idle");
-      }
       if (current.current.state !== "idle") return;
       updateLook(now);
       const b = budget.current;
@@ -975,7 +894,6 @@ export function MiniDotan() {
         pose = null;
         if (current.current.edge !== "top") paint();
         setMessage(line);
-        messageUntil = now + 8500;
       }
     }, 100);
     window.addEventListener("pointermove", move, { passive: true });
@@ -1022,22 +940,55 @@ export function MiniDotan() {
     };
   }, [ready]);
 
-  useEffect(() => {
-    if (!consentOn) return;
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target;
-      const inConsent = target instanceof Element && !!target.closest("[data-dv-consent]");
-      if (event.key !== "Escape" || !window.dvConsent?.prompting || !inConsent) return;
-      event.preventDefault();
-      event.stopPropagation();
-      window.dvConsent.reject();
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [consentOn]);
-
   const consentWas = useRef(false);
-  const returnFocus = useRef(false);
+  const focusReturn = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const dialog = bubble.current;
+    if (!dialog) return;
+    const petButton = button.current;
+    const opener = document.activeElement;
+    focusReturn.current = opener instanceof HTMLElement && opener !== document.body && !dialog.contains(opener)
+      ? opener : petButton;
+    const focusables = () => [...dialog.querySelectorAll<HTMLElement>(
+      'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), textarea:not(:disabled), [tabindex="0"]',
+    )].filter((el) => el.getClientRects().length && el.tabIndex >= 0);
+    const focus = () => (focusables()[0] ?? dialog).focus({ preventScroll: true });
+    focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (window.dvConsent?.prompting) window.dvConsent.reject();
+        else close();
+      } else if (event.key === "Tab") {
+        const items = focusables();
+        const index = items.indexOf(document.activeElement as HTMLElement);
+        if (index < 0 || (!event.shiftKey && index === items.length - 1) || (event.shiftKey && index === 0)) {
+          event.preventDefault();
+          (event.shiftKey ? items.at(-1) : items[0])?.focus({ preventScroll: true });
+        }
+      }
+    };
+    const onFocus = (event: FocusEvent) => {
+      // Pointer taps on the companion keep the current popup open.
+      if (event.target !== button.current && !dialog.contains(event.target as Node)) focus();
+    };
+    const observer = new MutationObserver(() => {
+      if (document.activeElement === document.body) focus();
+    });
+    observer.observe(dialog, { childList: true, subtree: true });
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("focusin", onFocus);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("focusin", onFocus);
+      const target = focusReturn.current;
+      (target?.isConnected ? target : petButton)?.focus({ preventScroll: true });
+    };
+  }, [open]);
+
   useLayoutEffect(() => {
     const dockEl = dock.current;
     if (!ready || !dockEl) return;
@@ -1050,7 +1001,6 @@ export function MiniDotan() {
       const pet = button.current?.getBoundingClientRect();
       if (!dialog || !wrap || wrap.hasAttribute("data-closed") || !pet || pet.width < 1) {
         if (wrap?.hasAttribute("data-closed")) {
-          if (!activeDrag) dockEl.style.removeProperty("--rest-y");
           dockEl.removeAttribute("data-placed");
           cancelAnimationFrame(placedFrame);
         }
@@ -1062,57 +1012,40 @@ export function MiniDotan() {
         tailSide.current = null;
         tailAnchor.current = null;
       }
-      // scrollHeight is the uncapped content, so a later place() does not have to
-      // drop max-height (that flash is a layout shift on a short phone).
-      let size = { width: dialog.offsetWidth, height: Math.max(dialog.offsetHeight, dialog.scrollHeight) };
       const viewport = window.visualViewport;
-      const typingNow = dockEl.hasAttribute("data-typing");
-      const headerBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 64;
-      const lift = keyboardLift(innerHeight, viewport?.height ?? innerHeight, viewport?.offsetTop ?? 0, typingNow);
-      const keyboard = lift >= 80;
-      const safe = {
-        width: viewport?.width ?? innerWidth,
-        height: typingNow ? (viewport?.height ?? innerHeight) : innerHeight,
-        insetTop: Math.max(typingNow ? (viewport?.offsetTop ?? 0) : 0, activeDrag ? 0 : headerBottom),
-        insetRight: 0,
-        insetBottom: 0,
-        insetLeft: 0,
-      };
-      const restingShift = Number.parseFloat(dockEl.style.getPropertyValue("--rest-y")) || 0;
-      const ctas = window.scrollY < 1
-        ? [...document.querySelectorAll<HTMLElement>("#top a")].map((el) => restingBox(el))
-        : [];
-      const footerHeight = document.querySelector("footer")?.offsetHeight ?? 0;
-      const input = {
-        pet: { x: pet.x, y: pet.y - (activeDrag ? 0 : restingShift), width: pet.width, height: pet.height },
+      const vx = viewport?.offsetLeft ?? 0;
+      const vy = viewport?.offsetTop ?? 0;
+      const vw = viewport?.width ?? innerWidth;
+      const vh = viewport?.height ?? innerHeight;
+      const sheet = open && !consentOn && (vw <= 640 || vh <= 640);
+      dockEl.toggleAttribute("data-sheet", sheet);
+      const css = getComputedStyle(dockEl);
+      const inset = (name: string) => Math.max(12, Number.parseFloat(css.getPropertyValue(`--safe-${name}`)) || 0);
+      const left = inset("left"), right = inset("right"), top = inset("top"), bottom = inset("bottom");
+      dialog.style.width = sheet ? `${vw - left - right}px` : "";
+      dialog.style.height = sheet ? `${vh - top - bottom}px` : "";
+      dialog.style.maxHeight = sheet ? `${vh - top - bottom}px` : `${vh - 24}px`;
+      const size = { width: dialog.offsetWidth, height: dialog.offsetHeight };
+      const ctas = !open && window.scrollY < 1
+        ? [...document.querySelectorAll<HTMLElement>("[data-hero-ctas] a")].map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x - vx, y: r.y - vy, width: r.width, height: r.height };
+        }) : [];
+      const next = placeSpeechBubble({
+        pet: { x: pet.x - vx, y: pet.y - vy, width: pet.width, height: pet.height },
         size,
-        viewport: safe,
+        viewport: { width: vw, height: vh },
         ctas,
         current: tailSide.current,
         elapsedMs: tailSide.current ? performance.now() - tailFlipAt.current : undefined,
         anchor: tailAnchor.current,
-        parkAbove: !activeDrag,
-        floor: !activeDrag && !keyboard && footerHeight ? innerHeight - footerHeight : undefined,
-      };
-      let next = placeSpeechBubble(input);
-      let cap = keyboard ? undefined : next.cap;
-      if (cap != null && size.height > cap + 1) {
-        dialog.style.maxHeight = `${cap}px`;
-        size = { width: dialog.offsetWidth, height: dialog.offsetHeight };
-        next = placeSpeechBubble({ ...input, size });
-        cap = next.cap ?? cap;
-      }
-      dialog.style.maxHeight = cap != null ? `${cap}px` : "";
-      if (keyboard || consentWithForm || !consentOn) dialog.style.height = "";
-      else if (!dialog.style.height) dialog.style.height = `${Math.ceil(dialog.scrollHeight)}px`;
+      });
+      next.x += vx;
+      next.y += vy;
+      if (sheet) { next.x = vx + left; next.y = vy + top; }
       if (!tailSide.current || tailSide.current !== next.side) tailFlipAt.current = performance.now();
       tailSide.current = next.side;
       tailAnchor.current = next.anchor;
-      if (!activeDrag) {
-        const shift = next.side === "bottom" ? Math.min(0, next.y + size.height + PET_GAP - input.pet.y) : 0;
-        dockEl.style.setProperty("--rest-y", `${shift}px`);
-        tailAnchor.current = { x: pet.x + pet.width / 2, y: input.pet.y + shift + pet.height / 2 };
-      }
       dialog.setAttribute("data-tail-side", next.side);
       wrap.setAttribute("data-tail-side", next.side);
       const dockRect = dockEl.getBoundingClientRect();
@@ -1156,6 +1089,7 @@ export function MiniDotan() {
     });
     if (ctas) observer.observe(ctas);
     if (button.current) observer.observe(button.current);
+    if (bubble.current) observer.observe(bubble.current);
     const footer = document.querySelector("footer");
     if (footer) observer.observe(footer);
     const onSettle = () => place(!drag.current);
@@ -1190,60 +1124,27 @@ export function MiniDotan() {
       document.removeEventListener("dv-hero-cta-settled", onSettle);
       window.removeEventListener("resize", onResize);
     };
-  }, [ready, open, consentOn, consentWithForm, edge, side]);
+  }, [ready, open, consentOn, message, mute, edge, side]);
 
   useLayoutEffect(() => {
     if (!ready) return;
     if (consentOn && !consentWas.current) {
-      consentAuto.current = true;
       setMessage("");
       setSettings(false);
-      setConsentWithForm(false);
       setOpen(true);
       setState("contact-open");
     } else if (!consentOn && consentWas.current) {
-      returnFocus.current = true;
-      setConsentWithForm(false);
       setOpen(false);
       setState("idle");
     }
     consentWas.current = consentOn;
   }, [consentOn, ready]);
 
-  useEffect(() => {
-    if (consentOn || hidden || !returnFocus.current) return;
-    returnFocus.current = false;
-    button.current?.focus({ preventScroll: true });
-  }, [consentOn, hidden]);
-
-  useEffect(() => {
-    if (!open || consentAuto.current) {
-      consentAuto.current = false;
-      return;
-    }
-    const focus = () => {
-      const target =
-        bubble.current?.querySelector<HTMLElement>("input:not(:disabled)") ??
-        bubble.current?.querySelector<HTMLElement>("[data-dvc='accept']") ??
-        bubble.current?.querySelector<HTMLElement>("button");
-      target?.focus({ preventScroll: true });
-    };
-    focus();
-    // The reused form replaces its children after success and “Send another”.
-    const observer = new MutationObserver(() => {
-      if (document.activeElement === document.body) focus();
-    });
-    if (bubble.current)
-      observer.observe(bubble.current, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, [open, consentWithForm]);
-
   function close() {
     setOpen(false);
     setSettings(false);
     setMessage("");
     setState(formStatus.current === "submitting" ? "submitting" : "idle");
-    button.current?.focus({ preventScroll: true });
   }
   function statusChanged(status: ContactStatus) {
     formStatus.current = status;
@@ -1271,6 +1172,7 @@ export function MiniDotan() {
         })}
       />
     )}
+    {open && <div className={styles.backdrop} data-mini-dotan-backdrop="" aria-hidden="true" onClick={() => { if (!consentOn) close(); }} />}
     <aside
       ref={dock}
       data-mini-dotan
@@ -1297,48 +1199,35 @@ export function MiniDotan() {
         }
       }}
     >
-      <div ref={shell} className={styles.shell} data-closed={open ? undefined : ""}>
+      <div ref={shell} className={styles.shell} data-closed={open || (message && !mute) ? undefined : ""}>
       <span className={styles.tail} aria-hidden="true" />
       <div
         id="mini-dotan-contact"
         ref={bubble}
-        role="dialog"
+        role={open ? "dialog" : "status"}
+        aria-modal={open ? true : undefined}
+        tabIndex={-1}
         data-tail-side="bottom"
-        aria-label={consentOn && !consentWithForm ? (isHebrewConsent() ? consentCopy.he.label : consentCopy.en.label) : "Contact Dotan"}
+        aria-label={open ? (consentOn ? (isHebrewConsent() ? consentCopy.he.label : consentCopy.en.label) : "Contact Dotan") : undefined}
         aria-live={consentOn ? "polite" : undefined}
-        className={styles.bubble}
+        className={`${styles.bubble} ${!open ? styles.message : ""}`}
       >
-        {consentOn && <ConsentInBubble />}
-        {(!consentOn || consentWithForm) && (
-          <>
+        {!open && message && <><p>{message}</p><button type="button" aria-label="Dismiss message" onClick={close}>&times;</button></>}
+        {open && consentOn && <ConsentInBubble />}
+          <div hidden={!open || consentOn}>
             <div className={styles.heading}>
               <div>
                 <strong>Let’s build something.</strong>
                 <p>A note straight to Dotan.</p>
               </div>
-              <button type="button" aria-label="Close contact form" onClick={() => {
-                if (window.dvConsent?.prompting) {
-                  setConsentWithForm(false);
-                  return;
-                }
-                close();
-              }}>
+              <button type="button" aria-label="Close contact form" onClick={close}>
                 ×
               </button>
             </div>
             <ContactForm compact onStatusChange={statusChanged} />
-          </>
-        )}
+          </div>
       </div>
       </div>
-      {!open && message && !mute && (
-        <div className={`${styles.bubble} ${styles.message}`}>
-          <p>{message}</p>
-          <button type="button" aria-label="Dismiss message" onClick={close}>
-            ×
-          </button>
-        </div>
-      )}
       {!open && settings && (
         <div className={`${styles.bubble} ${styles.settings}`}>
           <button
@@ -1427,22 +1316,12 @@ export function MiniDotan() {
               suppressClick.current = false;
               return;
             }
-            setMessage("");
-            setSettings(false);
-            if (open) {
-              // closed -> consent only -> form revealed -> closed. Reopening
-              // starts at consent only and never records a choice.
-              if (window.dvConsent?.prompting && !consentWithForm) {
-                setConsentWithForm(true);
-                setState(formStatus.current === "idle" ? "contact-open" : formStatus.current);
-                return;
-              }
-              setConsentWithForm(false);
-              setOpen(false);
-              setState(formStatus.current === "submitting" ? "submitting" : "idle");
+            if (open || consentOn) {
+              placeBubbleNow.current(true);
               return;
             }
-            setConsentWithForm(false);
+            setMessage("");
+            setSettings(false);
             setOpen(true);
             setState(
               formStatus.current === "idle"
@@ -1463,8 +1342,8 @@ export function MiniDotan() {
           </span>
         </button>
         )}
-        {!open && state !== "submitting" && (
           <button
+            style={open || (message && !mute) || state === "submitting" ? { visibility: "hidden" } : undefined}
             ref={gear}
             type="button"
             className={styles.gear}
@@ -1482,7 +1361,6 @@ export function MiniDotan() {
               ···
             </span>
           </button>
-        )}
       </div>
     </aside>
     </>,

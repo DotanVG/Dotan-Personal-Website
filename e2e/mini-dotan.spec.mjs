@@ -364,7 +364,7 @@ test("settings and arrow keys offer all four docks", { timeout: 60000 }, async (
   }
 });
 
-test("top dock persists, opens its form below, types without stealing focus, and settles", { timeout: 60000 }, async () => {
+test("top dock persists, opens a phone sheet without moving him, types and settles", { timeout: 60000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true });
   try {
     await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
@@ -380,12 +380,13 @@ test("top dock persists, opens its form below, types without stealing focus, and
     assert.equal(await dock.getAttribute("data-edge"), "top");
     const sprite = dock.locator("[data-pose]");
     assert.equal(await sprite.getAttribute("data-pose"), "perching");
+    const character = await pet.boundingBox();
     await pet.tap();
     const dialog = dock.getByRole("dialog", { name: "Contact Dotan" });
     await dialog.waitFor();
     const bounds = await dialog.boundingBox();
-    const character = await pet.boundingBox();
-    assert.ok(bounds.y >= character.y + character.height && bounds.y + bounds.height <= 844, JSON.stringify({ bounds, character }));
+    assert.deepEqual(await pet.boundingBox(), character, "opening sheet leaves top pet in place");
+    assert.ok(bounds.x >= 12 && bounds.y >= 12 && bounds.x + bounds.width <= 378 && bounds.y + bounds.height <= 832 && bounds.width >= 350 && bounds.height >= 804, JSON.stringify({ bounds, character }));
     const name = dialog.locator('input[name="name"]');
     await name.fill("Browser check");
     await page.waitForFunction(() => document.querySelector('[data-mini-dotan] [data-pose="typing"]'));

@@ -149,7 +149,7 @@ export function ContactForm({ compact = false, onStatusChange }: { compact?: boo
               className="hidden"
             />
 
-            <div className="mt-2 flex items-center justify-between gap-4">
+            <div data-contact-actions className="mt-2 flex items-center justify-between gap-4">
               <p className="text-xs text-ink/60 dark:text-ink/50">
                 Powered by Formspree. No spam, ever.
               </p>
