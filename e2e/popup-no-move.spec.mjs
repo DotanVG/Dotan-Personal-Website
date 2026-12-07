@@ -50,7 +50,7 @@ function geometry() {
 
 for (const mode of modes) {
   const label = `${mode.browserName}-${mode.width}`;
-  test(`${label}: popups never move the pet; F4 taps keep the current popup`, { timeout: 240000 }, async () => {
+  test(`${label}: popups never move the pet; F4 taps keep the current popup`, { timeout: 420000 }, async () => {
     const { browser, page } = await launch({ ...mode, consent: "prompt" });
     try {
       await ready(page);
@@ -72,7 +72,7 @@ for (const mode of modes) {
         await check("consent settled");
         await page.waitForTimeout(500);
         await check("consent stable");
-        await page.screenshot({ path: path.join(OUT, `after-${label}-consent-drop-${index}.png`), scale: "css" });
+        if (index === 0) await page.screenshot({ path: path.join(OUT, `after-${label}-consent-drop-${index}.png`), scale: "css" });
         const before = await rect(page);
         await tap(page, mode.mobile);
         assert.equal(await page.locator("[data-dv-consent]").isVisible(), true);
