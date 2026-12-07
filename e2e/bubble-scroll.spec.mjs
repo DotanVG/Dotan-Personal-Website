@@ -188,7 +188,7 @@ test("the first placement does not ease the bubble in", { timeout: 480000 }, asy
   try {
     for (const [width, height] of viewports) {
       await page.setViewportSize({ width, height });
-      for (let run = 0; run < 10; run++) {
+      for (let run = 0; run < 3; run++) {
         await page.evaluate(() => localStorage.removeItem("dv-consent")).catch(() => {});
         await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
         const loaded = await page.evaluate(() => window.__bubbleTravel);

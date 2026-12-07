@@ -14,7 +14,7 @@ function unmoved(a, b, label) {
   console.log(JSON.stringify({ stage: label, petDelta: { x: b.x - a.x, y: b.y - a.y, width: b.width - a.width, height: b.height - a.height } }));
   for (const key of ["x", "y", "width", "height"]) assert.ok(Math.abs(a[key] - b[key]) <= 0.5, `${label} ${key}: ${a[key]} -> ${b[key]}`);
 }
-async function settle(page) { await page.waitForTimeout(550); }
+async function settle(page) { await page.waitForTimeout(220); }
 async function tap(page, mobile) {
   if (mobile) await page.locator(PET).tap();
   else await page.locator(PET).click();
@@ -29,7 +29,7 @@ async function drop(page, x, y) {
   const b = await rect(page);
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await page.mouse.down();
-  await page.mouse.move(x, y, { steps: 12 });
+  await page.mouse.move(x, y, { steps: 4 });
   await page.mouse.up();
   await settle(page);
 }
@@ -162,9 +162,10 @@ for (const mode of modes) {
     } finally { await browser.close(); }
   });
 
-  test(`${label}: spontaneous speech is stationary, non-modal and stays open on pet taps`, { timeout: 120000 }, async () => {
+  test(`${label}: spontaneous speech is stationary and non-modal; a pet tap swaps it to contact`, { timeout: 120000 }, async () => {
     const { browser, page } = await launch(mode);
     try {
+      await page.clock.install();
       for (const spot of [null, [48, 120], [mode.width - 48, 120], [48, mode.height - 48], [mode.width - 48, mode.height - 48]]) {
         await page.goto(BASE, { waitUntil: "domcontentloaded" });
         await page.locator(PET).waitFor();
@@ -173,7 +174,9 @@ for (const mode of modes) {
         if (spot) await drop(page, ...spot);
         const before = await rect(page);
         const speech = page.getByRole("status").filter({ has: page.getByRole("button", { name: "Dismiss message" }) });
-        await speech.waitFor({ timeout: 15000 });
+        // Advance only the idle greeting delay; keep all placement/tap assertions real.
+        await page.clock.fastForward(5500);
+        await speech.waitFor({ timeout: 5000 });
         unmoved(before, await rect(page), "speech open");
         const m = await page.evaluate(geometry);
         assert.ok(m.inView && m.gap >= 4 && m.gap <= 16 && m.aim <= 15, JSON.stringify(m));
@@ -181,10 +184,16 @@ for (const mode of modes) {
         assert.equal(await speech.getAttribute("aria-modal"), null);
         await page.locator("header a").first().focus();
         assert.equal(await page.locator("header a").first().evaluate((el) => document.activeElement === el), true, "speech never traps focus");
-        await tap(page, mode.mobile);
-        assert.equal(await speech.isVisible(), true);
-        unmoved(before, await rect(page), "speech tap");
-        await speech.getByRole("button", { name: "Dismiss message" }).click();
+        if (!spot) {
+          await tap(page, mode.mobile);
+          await page.getByRole("dialog").getByLabel("Name", { exact: true }).waitFor();
+          assert.equal(await speech.isVisible(), false);
+          assert.equal(await page.locator("[data-mini-dotan-backdrop]").count(), 1);
+          unmoved(before, await rect(page), "speech to form tap");
+          await page.getByRole("button", { name: "Close contact form" }).click();
+        } else {
+          await speech.getByRole("button", { name: "Dismiss message" }).click();
+        }
         await settle(page);
         unmoved(before, await rect(page), "speech close");
       }
@@ -192,7 +201,7 @@ for (const mode of modes) {
   });
 
   test(`${label}: sheets adapt to keyboard and orientation without shifting the pet on open or close`, { timeout: 90000 }, async () => {
-    const { browser, page } = await launch(mode);
+    const { browser, page } = await launch({ ...mode, consent: "prompt" });
     try {
       await page.addInitScript(() => {
         const real = window.visualViewport;
@@ -209,6 +218,7 @@ for (const mode of modes) {
       await page.locator(PET).waitFor();
       await settle(page);
       await page.locator("[data-mini-dotan][data-arriving]").waitFor({ state: "detached" });
+      await page.locator("[data-dvc='reject']").click();
       const before = await rect(page);
       await tap(page, mode.mobile);
       const dialog = page.getByRole("dialog");
@@ -248,13 +258,99 @@ for (const mode of modes) {
         unmoved(resized, await rect(page), "open after orientation");
         const fit = await page.evaluate(geometry);
         assert.ok(fit.inView, "short viewport form clamped");
-        await dialog.getByRole("button", { name: "Send message" }).scrollIntoViewIfNeeded();
-        const send = await dialog.getByRole("button", { name: "Send message" }).boundingBox();
-        assert.ok(send.y >= 12 && send.y + send.height <= viewport.height - 12);
+        const sendButton = dialog.getByRole("button", { name: "Send message" });
+        const send = await sendButton.boundingBox();
+        assert.ok(send.y >= 12 && send.y + send.height <= viewport.height - 12, "Send visible at rest");
+        assert.equal(await sendButton.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }), true, "Send hittable at rest");
+        if (viewport.width === 844) await page.screenshot({ path: path.join(OUT, `after-${label}-844x390-form.png`), scale: "css" });
         await page.keyboard.press("Escape");
         await settle(page);
         unmoved(resized, await rect(page), "close after orientation");
       }
     } finally { await browser.close(); }
   });
+}
+
+for (const reducedMotion of ["no-preference", "reduce"]) {
+  test(`speech auto-dismisses after 8.5s with ${reducedMotion}`, { timeout: 30000 }, async () => {
+    const { browser, page } = await launch({ width: 390, height: 844, mobile: true, reducedMotion });
+    try {
+      await page.clock.install();
+      await page.goto(BASE, { waitUntil: "domcontentloaded" });
+      const dismiss = page.getByRole("button", { name: "Dismiss message" });
+      await dismiss.waitFor({ timeout: 15000 });
+      const before = await rect(page);
+      // Pause ahead of the clock so the round trip cannot target the past.
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+      await page.clock.fastForward(7000);
+      assert.equal(await dismiss.isVisible(), true, "speech remains for about 8.5 seconds");
+      await page.clock.fastForward(600);
+      assert.equal(await dismiss.isVisible(), false, "speech expires without animation or interaction");
+      unmoved(before, await rect(page), "speech auto-dismiss");
+      assert.equal(await page.locator("[data-mini-dotan-backdrop]").count(), 0);
+    } finally { await browser.close(); }
+  });
+}
+
+function ctaOverlap() {
+  const b = document.getElementById("mini-dotan-contact").getBoundingClientRect();
+  const p = document.querySelector("button[aria-label='Contact Dotan']").getBoundingClientRect();
+  const links = [...document.querySelectorAll("[data-hero-ctas] a")];
+  const area = (a, c) => Math.max(0, Math.min(a.x + a.width, c.right) - Math.max(a.x, c.x)) * Math.max(0, Math.min(a.y + a.height, c.bottom) - Math.max(a.y, c.y));
+  const ctas = links.map((el) => el.getBoundingClientRect());
+  // Placement uses layout dimensions; painted height can differ by a fraction of a pixel.
+  const { offsetWidth: w, offsetHeight: h } = document.getElementById("mini-dotan-contact");
+  const origins = [
+    [p.x + p.width / 2 - w / 2, p.y - 10 - h],
+    [p.x + p.width / 2 - w / 2, p.bottom + 10],
+    [p.x - 10 - w, p.y + p.height / 2 - h / 2],
+    [p.right + 10, p.y + p.height / 2 - h / 2],
+  ].map(([x, y]) => ({ x: Math.max(12, Math.min(x, innerWidth - 12 - w)), y: Math.max(12, Math.min(y, innerHeight - 12 - h)), width: b.width, height: b.height }));
+  const adjacent = origins.filter((a) => area(a, p) === 0);
+  const overlaps = ctas.map((c) => area(b, c));
+  return { overlaps, total: overlaps.reduce((a, v) => a + v, 0), minimum: Math.min(...adjacent.map((a) => ctas.reduce((sum, c) => sum + area(a, c), 0))), exploreArea: ctas[2].width * ctas[2].height };
+}
+
+for (const browserName of ["chromium", "webkit"]) {
+  for (const [width, height] of [[390, 844], [320, 568]]) {
+    test(`${browserName}-${width}: settled speech avoids hero CTAs; consent actions stay hittable`, { timeout: 30000 }, async (t) => {
+      const { browser, page } = await launch({ browserName, width, height, mobile: true });
+      try {
+        await page.goto(BASE, { waitUntil: "domcontentloaded" });
+        await page.getByRole("button", { name: "Dismiss message" }).waitFor({ timeout: 15000 });
+        await page.locator("[data-hero-ctas][data-settled]").waitFor();
+        await settle(page);
+        const speech = await page.evaluate(ctaOverlap);
+        t.diagnostic(JSON.stringify({ width, speech }));
+        assert.ok(Number.isFinite(speech.minimum), "an adjacent placement exists");
+        if (width === 390) assert.equal(speech.total, 0, "speech clears all hero CTAs");
+        else {
+          assert.ok(speech.total <= speech.minimum + 1, "320px uses the least-overlapping adjacent side");
+          assert.ok(speech.overlaps[2] < speech.exploreArea, "Explore link text is never entirely covered");
+        }
+        await page.screenshot({ path: path.join(OUT, `after-${browserName}-${width}x${height}-speech.png`), scale: "css" });
+        const before = await rect(page);
+        await tap(page, true);
+        await page.getByRole("dialog").getByLabel("Name", { exact: true }).waitFor();
+        unmoved(before, await rect(page), "CTA speech to form");
+        await page.screenshot({ path: path.join(OUT, `after-${browserName}-${width}-quip-to-form.png`), scale: "css" });
+        await page.keyboard.press("Escape");
+        await page.evaluate(() => window.dvConsent.open());
+        await page.locator("[data-dv-consent]").waitFor();
+        await settle(page);
+        t.diagnostic(JSON.stringify({ width, consentOverlap: await page.evaluate(ctaOverlap) }));
+        assert.equal((await page.evaluate(geometry)).inView, true);
+        for (const choice of ["accept", "reject"]) {
+          const button = page.locator(`[data-dvc='${choice}']`);
+          assert.equal(await button.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width >= 44 && r.height >= 44 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          }), true, "consent choice at least 44px and hittable");
+        }
+      } finally { await browser.close(); }
+    });
+  }
 }

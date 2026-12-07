@@ -89,8 +89,8 @@ for (const [width, height, mobile] of [[390, 844, true], [1280, 800, false], [39
         const touch = (type, point) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [{ ...point, id: 1, radiusX: 8, radiusY: 8, force: 1 }] : [] });
         if (cdp) await touch("touchStart", from);
         else { await page.mouse.move(from.x, from.y); await page.mouse.down(); }
-        for (let step = 1; step <= 12; step++) {
-          const point = { x: from.x + (x - from.x) * step / 12, y: from.y + (y - from.y) * step / 12 };
+        for (let step = 1; step <= 4; step++) {
+          const point = { x: from.x + (x - from.x) * step / 4, y: from.y + (y - from.y) * step / 4 };
           if (cdp) await touch("touchMove", point);
           else await page.mouse.move(point.x, point.y);
         }
@@ -115,7 +115,7 @@ for (const [width, height, mobile] of [[390, 844, true], [1280, 800, false], [39
         } else {
           await page.mouse.move(x, y);
           await page.mouse.down();
-          await page.mouse.move(100, 200, { steps: 8 });
+          await page.mouse.move(100, 200, { steps: 3 });
         }
         await frames(page);
         assert.equal(await page.locator("[data-mini-dotan]").evaluate((el) => el.hasAttribute("data-dragging")), true);

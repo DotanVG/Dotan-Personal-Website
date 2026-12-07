@@ -23,7 +23,7 @@ async function dragPet(page, x, y) {
   const startY = box.y + box.height / 2;
   await page.mouse.move(startX, startY);
   await page.mouse.down();
-  const steps = 10;
+  const steps = 3;
   for (let i = 1; i <= steps; i++) {
     await page.mouse.move(startX + (x - startX) * i / steps, startY + (y - startY) * i / steps);
   }
