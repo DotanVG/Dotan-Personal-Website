@@ -15,7 +15,6 @@ import {
   cycles,
   bubblePad,
   placeSpeechBubble,
-  restingBox,
   shouldReposition,
   clampPetDrag,
   liftTarget,
@@ -341,6 +340,16 @@ export function MiniDotan() {
       setState("idle");
     } else if (reduced && now === "hopping") setState("idle");
   }, [reduced, mute]);
+
+  // Speech expires independently of animation (including reduced motion).
+  useEffect(() => {
+    if (!message || open || mute) return;
+    const timer = setTimeout(() => {
+      setMessage("");
+      if (["speaking", "greeting"].includes(current.current.state)) setState("idle");
+    }, 8500);
+    return () => clearTimeout(timer);
+  }, [message, open, mute]);
 
   useEffect(() => {
     if (!ready) return;
@@ -1018,7 +1027,10 @@ export function MiniDotan() {
       dialog.style.maxHeight = sheet ? `${vh - top - bottom}px` : `${vh - 24}px`;
       const size = { width: dialog.offsetWidth, height: dialog.offsetHeight };
       const ctas = !open && window.scrollY < 1
-        ? [...document.querySelectorAll<HTMLElement>("#top a")].map((el) => restingBox(el)) : [];
+        ? [...document.querySelectorAll<HTMLElement>("[data-hero-ctas] a")].map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x - vx, y: r.y - vy, width: r.width, height: r.height };
+        }) : [];
       const next = placeSpeechBubble({
         pet: { x: pet.x - vx, y: pet.y - vy, width: pet.width, height: pet.height },
         size,
@@ -1304,7 +1316,7 @@ export function MiniDotan() {
               suppressClick.current = false;
               return;
             }
-            if (open || (message && !mute)) {
+            if (open || consentOn) {
               placeBubbleNow.current(true);
               return;
             }

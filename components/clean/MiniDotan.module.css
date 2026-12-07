@@ -489,3 +489,21 @@
 :global(.dark) .backdrop { background: rgb(0 0 0 / 0.55); }
 @keyframes dim-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .backdrop { animation: none; } }
+
+.dock[data-sheet] [data-contact-actions] {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: rgb(var(--canvas-raised));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Leave room for speech beside the default phone dock, below the hero links. */
+@media (min-width: 360px) and (max-width: 640px) {
+  .message { width: 250px; }
+}
+
+@media (max-height: 500px) {
+  /* The stationary pet stays above the sheet at the right edge. */
+  .dock[data-sheet] [data-contact-actions] { justify-content: flex-start; }
+}
