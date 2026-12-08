@@ -1,6 +1,6 @@
 /*
- * Dotan's room arcade bridge (v1). Drop this file into a game and load it from the game's
- * index.html: <script src="/arcade-bridge.js" defer></script>
+ * Dotan's room arcade bridge (v1). Copy this file into a game and load it from the game's
+ * index.html with a script tag (src="/arcade-bridge.js", defer).
  *
  * When the game runs inside the 3D room on dotanv.vercel.app, the cabinet's joystick and
  * buttons mirror what the player does. It only reports game keys (arrows, WASD and a few

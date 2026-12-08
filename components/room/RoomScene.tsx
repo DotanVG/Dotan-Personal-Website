@@ -363,6 +363,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       data-settled={settled ? "true" : "false"}
       data-quality={quality}
       data-ready={ready ? "true" : "false"}
+      data-glow={glow ?? "none"}
     >
       <SceneBoundary key={`b${canvasKey}`} onRetry={retry}>
         <Canvas
@@ -520,12 +521,14 @@ function DebugProbe() {
   useEffect(() => {
     if (process.env.MINI_DEBUG !== "1") return;
     const v = new THREE.Vector3();
-    (window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null }).__roomScreenOf = (name) => {
+    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown };
+    w.__roomScreenOf = (name) => {
       const o = scene.getObjectByName(name);
       if (!o) return null;
       o.getWorldPosition(v).project(camera);
       return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height];
     };
+    w.__roomArcade = () => useRoom.getState().arcade;
   }, [camera, scene, size]);
   return null;
 }

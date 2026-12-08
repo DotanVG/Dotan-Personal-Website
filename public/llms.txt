@@ -1,6 +1,6 @@
 # Dotan Veretzky
 
-> Personal portfolio of Dotan Veretzky, a software engineer, game developer, web and AI developer based in Israel. The site can be read as a clean portfolio or explored as a 3D room with an arcade cabinet of his games, a desk computer with his other projects, and a whiteboard career timeline.
+> Personal portfolio of Dotan Veretzky, a software engineer, game developer, web and AI developer based in Israel. The site can be read as a clean portfolio or explored as a 3D room with an arcade cabinet of his games, a desk computer with his other projects and GitHub and LinkedIn profiles, and a whiteboard career timeline.
 
 ## About
 
@@ -26,8 +26,15 @@
 - [BeatEmPie](https://beat-em-pie.vercel.app/): browser beat 'em up.
 - [Orbital Breach](https://orbital-breach.vercel.app/): zero-gravity multiplayer shooter.
 - [Count Dawn](https://count-dawn.vercel.app/): reverse horde survival game.
-- [Dotkemon](https://dotkemon.vercel.app/): browser game.
+- [Dotkemon](https://dotkemon.vercel.app/): 2.5D platform fighter, online with friends, phones as controllers.
 - [URL Metadata Fetcher](https://react-node-url-mdata-fetch-dotanv.netlify.app/): inspect Open Graph, Twitter Card, JSON-LD, and HTML metadata.
+
+## More projects
+
+- [KalMag Mixer](https://dotanv.itch.io/kalmagmixer): musical puzzle loop-platformer, Unity, GMTK Game Jam 2025.
+- [Whack-A-Meteor](https://dotanv.itch.io/whack-a-meteor): Unity 2D space shooter.
+- [Poseidon's Bubble Jam](https://dotanv.itch.io/poseidons-bubble-jam): PICO-8 game, Global Game Jam 2025.
+- [Video Director skill](https://github.com/DotanVG/video-director-skill): Claude Code skill for directing and editing videos on HyperFrames.
 
 ## Source
 

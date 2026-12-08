@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { education } from "@/content/education";
 import { experience } from "@/content/experience";
-import { selectedProjects } from "@/content/selected-projects";
+import { roomProjects, selectedProjects } from "@/content/selected-projects";
 import { profileJsonLd, site } from "@/content/site";
 import { llmsFull } from "@/lib/llmsFull";
 
@@ -15,6 +15,7 @@ test("llms-full.txt carries every content entry, verbatim, and nothing undefined
     ...experience.flatMap((e) => [e.company, e.role, e.start, e.end, ...e.bullets]),
     ...education.flatMap((e) => [e.school, e.degree, e.start, ...e.bullets]),
     ...selectedProjects.flatMap((p) => [p.title, p.description, p.url, p.sourceUrl]),
+    ...roomProjects.flatMap((p) => [p.title, p.description, p.url]),
   ];
   for (const s of must) assert.ok(text.includes(s), `missing: ${s}`);
   assert.doesNotMatch(text, /undefined|null/);
@@ -25,6 +26,7 @@ test("llms-full.txt is a static route and llms.txt links it, with no trace of th
   const llms = readFileSync("public/llms.txt", "utf8");
   assert.match(llms, /https:\/\/dotanv\.vercel\.app\/llms-full\.txt/);
   assert.doesNotMatch(llms, /city|driv/i);
+  for (const p of roomProjects) assert.ok(llms.includes(p.url), `llms.txt lists ${p.title}`);
 });
 
 test("Person JSON-LD is valid JSON and its employer and schools come from content", () => {

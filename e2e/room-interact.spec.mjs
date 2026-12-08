@@ -1,0 +1,188 @@
+// Man-cave v2 interactions (STEVE-SPEC): grabbable props, pendant lamps, the reset control,
+// station hover glow, and the arcade cabinet mirroring a running game's input.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { BASE, launch, realErrors, shot, sleep, touchSession } from "./lib.mjs";
+
+const BRIDGE = readFileSync(new URL("../public/arcade-bridge.js", import.meta.url), "utf8");
+const room = (page) => page.locator("[data-room]");
+const reset = (page) => page.locator("[data-room-reset]");
+const attr = (page, name) => room(page).getAttribute(`data-${name}`);
+const at = (page, name) => page.evaluate((n) => window.__roomScreenOf(n), name);
+
+async function openRoom(page) {
+  // Every game origin answers with a stub that carries the real arcade bridge.
+  await page.route(/https:\/\/((count-dawn|beat-em-pie|orbital-breach|dotkemon)\.vercel\.app|react-node-url-mdata-fetch-dotanv\.netlify\.app)\//, (route) =>
+    route.fulfill({ contentType: "text/html", body: `<!doctype html><title>stub</title><body style="height:100vh;margin:0"><h1>game stub</h1><script>${BRIDGE}</script>` }),
+  );
+  await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
+  await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]', { timeout: 60000 });
+  await page.waitForFunction(() => typeof window.__roomScreenOf === "function");
+}
+
+async function drag(page, [x, y], [dx, dy], { steps = 12, hold = 0 } = {}) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(x + (dx * i) / steps, y + (dy * i) / steps);
+    await sleep(30);
+  }
+  if (hold) await sleep(hold);
+  await page.mouse.up();
+}
+
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+test("a dragged prop shows the reset control; reset brings it home and hides the control", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    assert.equal(await reset(page).getAttribute("data-room-reset"), "hidden", "no reset control in the initial room");
+    const home = await at(page, "ball");
+    await drag(page, home, [220, -40]);
+    await sleep(2500);
+    const moved = await at(page, "ball");
+    assert.ok(dist(home, moved) > 40, `the ball moved (${dist(home, moved).toFixed(0)} px)`);
+    await page.waitForSelector('[data-room-reset="shown"]', { timeout: 5000 });
+    assert.equal(await attr(page, "station"), "overview", "dragging never opens a station");
+    const box = await reset(page).boundingBox();
+    assert.ok(box.width >= 44 && box.height >= 44, "44 px target");
+    assert.ok(box.x + box.width <= 1280 && box.x > 1280 - 80 && box.y < 80, "top-right corner");
+    await shot(page, "room-v2-moved");
+    await reset(page).click();
+    await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 5000 });
+    assert.ok(dist(home, await at(page, "ball")) < 3, "the ball is home again");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a click on a prop is a small hop: no station opens, nothing counts as changed", { timeout: 90000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const mug = await at(page, "mug");
+    await page.mouse.click(mug[0], mug[1]);
+    await sleep(1500);
+    assert.equal(await attr(page, "station"), "overview");
+    assert.equal(await reset(page).getAttribute("data-room-reset"), "hidden");
+    assert.ok(dist(mug, await at(page, "mug")) < 3, "the mug lands where it was");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("lamps: a swing never tears; a strong held pull does, and reset hangs the lamp back", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+  try {
+    await openRoom(page);
+    const home = await at(page, "lamp-mid");
+    // Swing it sideways and let go.
+    await drag(page, [home[0], home[1] + 8], [70, 0], { steps: 10 });
+    await sleep(2000);
+    assert.ok((await at(page, "lamp-mid"))[1] < home[1] + 40, "still hanging after a swing");
+    // A slow, deliberate pull well past the cable's reach, held.
+    await sleep(1500);
+    const now = await at(page, "lamp-mid");
+    await drag(page, [now[0], now[1] + 8], [0, 260], { steps: 20, hold: 700 });
+    await sleep(2500);
+    const fallen = await at(page, "lamp-mid");
+    assert.ok(fallen[1] > 450, `the lamp fell to the floor (y=${fallen[1].toFixed(0)})`);
+    await page.waitForSelector('[data-room-reset="shown"]', { timeout: 5000 });
+    await shot(page, "room-v2-lamp-down");
+    await reset(page).click();
+    await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 6000 });
+    await sleep(800);
+    assert.ok(dist(home, await at(page, "lamp-mid")) < 25, "re-hung where it was");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("station glow follows the pointer and keyboard focus, and never shows on an open station", { timeout: 90000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+  try {
+    await openRoom(page);
+    assert.equal(await attr(page, "glow"), "none");
+    await page.mouse.move(660, 330); // the monitor
+    await page.waitForSelector('[data-room][data-glow="computer"]');
+    await page.mouse.move(640, 30); // empty ceiling
+    await page.waitForSelector('[data-room][data-glow="none"]');
+    await page.keyboard.press("ArrowRight"); // focus (and the camera) move to the Arcade button
+    await page.waitForSelector('[data-room][data-glow="arcade"]');
+    await page.keyboard.press("Enter");
+    await page.locator('[data-room-panel="arcade"]').waitFor();
+    assert.equal(await attr(page, "glow"), "none", "the open station does not glow");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("arcade: the picker and the running game move the cabinet's stick and buttons", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+  try {
+    await openRoom(page);
+    const arcade = () => page.evaluate(() => window.__roomArcade());
+    await page.getByRole("button", { name: /^Arcade/ }).click();
+    const panel = page.locator('[data-room-panel="arcade"]');
+    await panel.waitFor();
+    await page.keyboard.down("ArrowDown");
+    assert.equal((await arcade()).y, -1, "arrow down in the picker pulls the stick back");
+    await page.keyboard.up("ArrowDown");
+    assert.equal((await arcade()).y, 0);
+    await panel.getByRole("button", { name: /Dotkemon/ }).click();
+    const frame = page.frameLocator('iframe[title^="Dotkemon"]');
+    // Let the game page finish loading before playing (as a person would).
+    await frame.locator("h1").waitFor();
+    await sleep(500);
+    await frame.locator("h1").click();
+    await sleep(300);
+    await page.keyboard.down("KeyD");
+    await page.keyboard.down("Space");
+    await page.waitForFunction(() => window.__roomArcade().x > 0.9 && (window.__roomArcade().buttons & 1) === 1, null, { timeout: 5000 });
+    await shot(page, "room-v2-arcade-input");
+    await page.keyboard.up("KeyD");
+    await page.keyboard.up("Space");
+    await page.waitForFunction(() => window.__roomArcade().buttons === 0);
+    // Messages from anything but the game's own frame are ignored.
+    await page.evaluate(() => window.postMessage({ type: "dv-arcade", v: 1, kind: "key", code: "ArrowUp", down: true }, "*"));
+    await sleep(200);
+    assert.notEqual((await arcade()).y, 1, "the page itself cannot drive the cabinet");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("touch at 844x390: a tap on a prop is only a reaction, a drag moves it; reset sits clear of the dock", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true });
+  try {
+    await openRoom(page);
+    const t = await touchSession(page);
+    const ball = await at(page, "ball");
+    await t.down(1, ball[0], ball[1]);
+    await sleep(80);
+    await t.up(1);
+    await sleep(1200);
+    assert.equal(await reset(page).getAttribute("data-room-reset"), "hidden", "a tap moves nothing");
+    assert.equal(await attr(page, "station"), "overview");
+    await t.down(1, ball[0], ball[1]);
+    for (let i = 1; i <= 10; i++) {
+      await t.move(1, ball[0] + i * 14, ball[1] - i * 3);
+      await sleep(30);
+    }
+    await t.up(1);
+    await page.waitForSelector('[data-room-reset="shown"]', { timeout: 6000 });
+    const box = await reset(page).boundingBox();
+    assert.ok(box.x + box.width <= 844 && box.y >= 0 && box.y + box.height < 390 - 60, "inside the top-right, above the dock");
+    await shot(page, "room-v2-touch");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});

@@ -71,9 +71,10 @@ export function createMapper(controls: Controls) {
         y -= (drag.y - drag.y0) / 0.12;
       }
     }
-    if (controls === "aim") {
-      x += aim[0] + look[0];
-      y += aim[1] + look[1];
+    // Mouse aim leans the stick only while no movement key is held: movement wins.
+    if (controls === "aim" && !x && !y) {
+      x = aim[0] + look[0];
+      y = aim[1] + look[1];
     }
     const len = Math.hypot(x, y);
     if (len > 1) { x /= len; y /= len; }
