@@ -75,7 +75,8 @@ export function poseFor(station: StationId | null, width: number, height: number
   const s = station ? SURFACES[station] : OVERVIEW;
   const dock = dockPx(height);
   const freeH = Math.max(1, height - dock - TOP_PX);
-  const fit = fitDistance(s.w, s.h, fovDeg, width / freeH, station ? 1.06 : 1);
+  // Height must fit the free band (freeH of height); width uses the full viewport.
+  const fit = fitDistance(s.w, (s.h * height) / freeH, fovDeg, width / height, station ? 1.06 : 1);
   // Tall phone screens would back the overview out of the room; crop the sides instead.
   const d = station ? fit : Math.min(fit, 6);
   // Visible world height at d covers the full viewport; move the frame up by the dock's share.

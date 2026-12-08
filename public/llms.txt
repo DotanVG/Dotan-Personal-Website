@@ -1,6 +1,6 @@
 # Dotan Veretzky
 
-> Personal portfolio of Dotan Veretzky, a software engineer, game developer, web and AI developer based in Israel. The site can be read as a clean portfolio or walked through as a 3D coastal city.
+> Personal portfolio of Dotan Veretzky, a software engineer, game developer, web and AI developer based in Israel. The site can be read as a clean portfolio or explored as a 3D room with an arcade cabinet of his games, a desk computer with his other projects, and a whiteboard career timeline.
 
 ## About
 
@@ -18,13 +18,15 @@
 - [Experience](https://dotanv.vercel.app/#experience)
 - [Education](https://dotanv.vercel.app/#education)
 - [Contact](https://dotanv.vercel.app/#contact)
-- [Explore mode](https://dotanv.vercel.app/?mode=explore): walkable 3D city version of the same portfolio.
+- [Explore mode](https://dotanv.vercel.app/?mode=explore): 3D room version of the same portfolio.
+- [Full text](https://dotanv.vercel.app/llms-full.txt): the whole portfolio (about, experience, education, projects) as plain text.
 
 ## Selected projects
 
 - [BeatEmPie](https://beat-em-pie.vercel.app/): browser beat 'em up.
 - [Orbital Breach](https://orbital-breach.vercel.app/): zero-gravity multiplayer shooter.
 - [Count Dawn](https://count-dawn.vercel.app/): reverse horde survival game.
+- [Dotkemon](https://dotkemon.vercel.app/): browser game.
 - [URL Metadata Fetcher](https://react-node-url-mdata-fetch-dotanv.netlify.app/): inspect Open Graph, Twitter Card, JSON-LD, and HTML metadata.
 
 ## Source

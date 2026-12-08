@@ -14,7 +14,8 @@ export async function launch({ width = 1440, height = 900, mobile = false, touch
   const browser = await (browserName === "webkit" ? webkit : chromium).launch(browserName === "webkit" ? { headless: true } : {
     channel: process.env.E2E_CHANNEL ?? "chrome",
     headless: process.env.E2E_HEADED ? false : true,
-    args: ["--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=d3d11"],
+    // SwiftShader keeps WebGL available on GPU-less CI runners.
+    args: ["--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=d3d11", "--enable-unsafe-swiftshader"],
   });
   const context = await browser.newContext({
     viewport: { width, height },

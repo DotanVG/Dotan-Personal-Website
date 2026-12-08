@@ -303,13 +303,13 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [game, station, open, overview, preview, openStation]);
 
-  // Opening a station moves focus into its panel once the camera arrives.
+  // Opening a station (or a game) moves focus into its panel once the camera arrives.
   const showPanel = open && station !== null && settled;
   useEffect(() => {
     if (!showPanel) return;
     const el = panel.current?.querySelector<HTMLElement>("[data-autofocus]") ?? panel.current;
     el?.focus({ preventScroll: true });
-  }, [showPanel, station]);
+  }, [showPanel, station, game]); // also after a game opens or closes
 
   const retry = useCallback(() => {
     setLost(false);
