@@ -30,7 +30,7 @@ export const metadata: Metadata = {
     default: `${site.fullName} | ${site.tagline}`,
     template: `%s · ${site.fullName}`,
   },
-  description: `${site.fullName} is a software engineer, game developer, web and AI developer based in ${site.location}. Explore his career as a clean portfolio or as a walkable 3D world.`,
+  description: `${site.fullName} is a software engineer, game developer, web and AI developer based in ${site.location}. Read the portfolio, or step into a 3D room with his games, projects and career timeline.`,
   keywords: [
     "Dotan Veretzky",
     "Software Engineer",
@@ -46,13 +46,13 @@ export const metadata: Metadata = {
   authors: [{ name: site.fullName, url: site.url }],
   creator: site.fullName,
   other: {
-    date: "2026-10-25T08:56:51+00:00",
+    date: "2026-12-08T15:00:24+02:00",
   },
   openGraph: {
     type: "website",
     url: site.url,
     title: `${site.fullName} | ${site.tagline}`,
-    description: `${site.fullName} is a software engineer, game developer, web and AI developer. A portfolio you can read or walk through.`,
+    description: `${site.fullName} is a software engineer, game developer, web and AI developer. A portfolio you can read, or a 3D room you can explore.`,
     siteName: site.fullName,
   },
   twitter: {

@@ -3,7 +3,7 @@
 Personal portfolio site for Dotan VG, built as a dual-mode experience:
 
 - **Clean mode** presents a polished portfolio with cinematic motion, focused copy, and a structured view of experience and education.
-- **Explore mode** is a small driving sandbox: a sunlit coastal city where you walk, take almost any car, drive, crash, and find Dotan's work and study history at eight landmark buildings.
+- **Explore mode** is a 3D "man cave" room: an arcade cabinet that plays Dotan's games, a desk computer with his other projects, and a whiteboard with his career timeline.
 
 [Live Demo](https://dotanv.vercel.app)
 
@@ -30,21 +30,20 @@ Personal portfolio site for Dotan VG, built as a dual-mode experience:
 
 ## Explore mode
 
-Open `/?mode=explore`. Everything plays on a phone held upright as well as with a keyboard.
+Open `/?mode=explore`. The room is built procedurally with React Three Fiber and drei (no model files).
 
-| | Touch | Keyboard |
+| | Mouse / touch | Keyboard |
 |---|---|---|
-| Walk / steer | Left thumb | WASD or arrows (Shift runs) |
-| Look around | Drag the scenery | Drag with the mouse |
-| Enter, exit, read a landmark | Action button | E |
-| Gas / brake-reverse / handbrake | Right pedals, Handbrake | W / S / Space |
-| Jump | Jump | Space |
-| Unstuck car | Unstuck (shown when needed) or menu | R |
-| Pause, controls, settings | Menu button | Esc |
+| Visit a station | Click or tap it, or its dock button | Tab or arrow keys |
+| Open it | Click or tap | Enter |
+| Close a game, then step back to the overview | Close / Overview buttons | Esc |
 
-- `lib/game/` is the simulation: city layout, fixed-step arcade vehicle physics and collisions, damage, traffic, input. It has no rendering or DOM code and runs under Node in tests.
-- `components/explore/` renders it with React Three Fiber and holds the HUD, touch controls and dialogs.
-- Landmark lots are keyed by the experience/education slugs in `content/`; a unit test fails if an entry has no landmark.
+- `components/room/stations.ts`: station order, camera framing (pure, unit tested).
+- `components/room/Room.tsx` and `textures.ts`: geometry, lights, materials, canvas textures.
+- `components/room/Panels.tsx`: the DOM content pinned over each station (game picker and player, projects, career whiteboard), built only from `content/`.
+- `components/room/games.ts`: arcade games. A game is embedded in an iframe only when its own `frame-ancestors` allows this site; otherwise it opens in a new tab. `next.config.ts` `frame-src` lists exactly these origins.
+- Rendering tiers (`quality.ts`) step down DPR, shadows and anti-aliasing on slow devices; with reduced motion, camera moves are instant cuts and nothing animates by itself.
+- `/llms-full.txt` is generated from `content/` at build time.
 
 ## Run Locally
 
@@ -63,7 +62,7 @@ Additional commands:
 npm run typecheck
 npm run lint
 npm run build
-npm test            # simulation, input and layout tests (Node >= 22.18)
+npm test            # unit tests (Node >= 22.18)
 npm run smoke       # HTTP GET checks of the documented staging preview and its assets
 ```
 
@@ -71,17 +70,16 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for the smoke URL override, authentication
 limits, deployment configuration and CI checks. Feature-branch Git deployments
 are disabled; only `main` and `staging` are enabled in `vercel.json`.
 
-Browser checks run against a production build with a read-only test hook compiled in (the site's CSP blocks the dev server's `eval`, so the dev server can't be used for this):
+Browser checks run against a production build (the site's CSP blocks the dev server's `eval`, so the dev server can't be used for this):
 
 ```bash
-npm run build:e2e   # production build + test hook; don't deploy it
+npm run build:e2e   # same as npm run build
 npx next start -p 3300
-npm run test:e2e    # keyboard loop, multi-touch, layouts, navigation, failure cases
-node e2e/perf.mjs   # frame timing while driving
-node e2e/soak.mjs   # 10-minute endurance run
+npm run test:e2e    # Mini Dotan, consent, SEO, room navigation and fallbacks
+node e2e/capture.mjs  # screenshots of every station + keyboard tour frames
 ```
 
-Screenshots and reports land in `e2e/artifacts/`. Run `npm run build` again before deploying.
+Screenshots and reports land in `e2e/artifacts/` (or `E2E_OUT`).
 
 ## License
 

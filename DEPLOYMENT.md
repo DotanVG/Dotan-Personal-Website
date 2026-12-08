@@ -12,7 +12,7 @@
   Vercel dashboard overrides and its runtime version are not verified here.
 - `.github/workflows/ci.yml` runs on pull requests and pushes to `main`/`staging`.
   It installs with `npm ci`, then runs lint, typecheck, unit tests and the production
-  build. A separate job builds with the test hook and runs the existing headless
+  build. A separate job builds the production output and runs the existing headless
   SEO/analytics browser smoke tests against a local server. CI does not deploy.
 
 ## Environment variables
@@ -23,8 +23,7 @@ The `NEXT_PUBLIC_*` entries in `.env.example` are not read by the current source
 setting them alone does not override that configuration.
 
 `next.config.ts` reads `VERCEL_ENV` to disable the Mini Dotan debug panel in
-production. `npm run build:e2e` sets `EXPLORE_TEST_HOOK=1` to compile in a test
-hook. Do not deploy that test build; run `npm run build` for the normal output.
+production. `npm run build:e2e` is the same as `npm run build`.
 
 ## Deployed-site HTTP smoke check
 

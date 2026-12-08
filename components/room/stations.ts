@@ -1,0 +1,88 @@
+// Station layout and camera framing for the room. Pure math, no three.js, so it runs under Node tests.
+
+export type StationId = "arcade" | "computer" | "whiteboard";
+export type Vec3 = [number, number, number];
+
+/** Keyboard and dock order: left to right as seen from the overview. */
+export const STATIONS: StationId[] = ["arcade", "computer", "whiteboard"];
+
+export const STATION_LABEL: Record<StationId, string> = {
+  arcade: "Arcade",
+  computer: "Computer",
+  whiteboard: "Whiteboard",
+};
+
+export const FOV = 45;
+/** CSS pixels kept clear at the bottom of the viewport for the dock (smaller on short landscape phones). */
+export const dockPx = (height: number) => (height < 500 ? 60 : 84);
+export const TOP_PX = 12;
+
+/** A flat rectangle the camera frames head-on: centre, facing direction, up, size in metres. */
+export type Surface = { center: Vec3; normal: Vec3; up: Vec3; w: number; h: number };
+
+export const ARCADE = { pos: [-2.35, 0, -2.15] as Vec3, rotY: 0.55, screenTilt: 0.2 };
+const tilt = ARCADE.screenTilt;
+const sinR = Math.sin(ARCADE.rotY);
+const cosR = Math.cos(ARCADE.rotY);
+/** Local cabinet point -> world (rotation about Y, then translate). */
+export function arcadeToWorld([x, y, z]: Vec3): Vec3 {
+  return [ARCADE.pos[0] + x * cosR + z * sinR, ARCADE.pos[1] + y, ARCADE.pos[2] - x * sinR + z * cosR];
+}
+const arcadeDir = ([x, y, z]: Vec3): Vec3 => [x * cosR + z * sinR, y, -x * sinR + z * cosR];
+export const ARCADE_SCREEN_LOCAL = { center: [0, 1.36, 0.215] as Vec3, w: 0.6, h: 0.45 };
+
+/** Freestanding whiteboard in the right-back corner, mirroring the cabinet. */
+export const WHITEBOARD = { pos: [2.3, 1.45, -1.95] as Vec3, rotY: -0.6, w: 2.1, h: 1.2 };
+
+export const SURFACES: Record<StationId, Surface> = {
+  arcade: {
+    center: arcadeToWorld(ARCADE_SCREEN_LOCAL.center),
+    normal: arcadeDir([0, Math.sin(tilt), Math.cos(tilt)]),
+    up: arcadeDir([0, Math.cos(tilt), -Math.sin(tilt)]),
+    w: ARCADE_SCREEN_LOCAL.w,
+    h: ARCADE_SCREEN_LOCAL.h,
+  },
+  computer: { center: [0.25, 1.14, -2.6], normal: [0, 0, 1], up: [0, 1, 0], w: 0.92, h: 0.52 },
+  whiteboard: {
+    center: WHITEBOARD.pos,
+    normal: [Math.sin(WHITEBOARD.rotY), 0, Math.cos(WHITEBOARD.rotY)],
+    up: [0, 1, 0],
+    w: WHITEBOARD.w,
+    h: WHITEBOARD.h,
+  },
+};
+
+/** Room-wide frame for the overview: looks in from the open front side. */
+const OVERVIEW: Surface = { center: [0, 1.2, -1.6], normal: [0, 0.15, 0.989], up: [0, 0.989, -0.15], w: 7.5, h: 2.5 };
+
+export function cycleStation(current: StationId | null, dir: 1 | -1): StationId {
+  if (current === null) return dir === 1 ? STATIONS[0] : STATIONS[STATIONS.length - 1];
+  const i = STATIONS.indexOf(current);
+  return STATIONS[(i + dir + STATIONS.length) % STATIONS.length];
+}
+
+/** Distance at which a w x h rectangle (times margin) fits a perspective view. */
+export function fitDistance(w: number, h: number, fovDeg: number, aspect: number, margin = 1.08): number {
+  const t = Math.tan((fovDeg * Math.PI) / 360);
+  return margin * Math.max(h / (2 * t), w / (2 * t * aspect));
+}
+
+/**
+ * Camera pose that shows the surface head-on, centred in the part of the
+ * viewport the dock leaves free.
+ */
+export function poseFor(station: StationId | null, width: number, height: number, fovDeg = FOV) {
+  const s = station ? SURFACES[station] : OVERVIEW;
+  const dock = dockPx(height);
+  const freeH = Math.max(1, height - dock - TOP_PX);
+  // Height must fit the free band (freeH of height); width uses the full viewport.
+  const fit = fitDistance(s.w, (s.h * height) / freeH, fovDeg, width / height, station ? 1.06 : 1);
+  // Tall phone screens would back the overview out of the room; crop the sides instead.
+  const d = station ? fit : Math.min(fit, 6);
+  // Visible world height at d covers the full viewport; move the frame up by the dock's share.
+  const visibleH = 2 * d * Math.tan((fovDeg * Math.PI) / 360);
+  const shift = (((dock - TOP_PX) / 2) / height) * visibleH;
+  const target: Vec3 = [0, 1, 2].map((i) => s.center[i] - s.up[i] * shift) as Vec3;
+  const position: Vec3 = [0, 1, 2].map((i) => target[i] + s.normal[i] * d) as Vec3;
+  return { position, target };
+}

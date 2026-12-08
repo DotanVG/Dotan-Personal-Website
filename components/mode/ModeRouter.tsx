@@ -4,11 +4,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { motion, useReducedMotion } from "framer-motion";
 import { useApp } from "@/lib/store";
-import { LoadingScreen } from "@/components/explore/LoadingScreen";
+import { LoadingScreen } from "@/components/room/LoadingScreen";
 import { MiniDotan } from "@/components/clean/MiniDotan";
 
-const ExploreScene = dynamic(
-  () => import("@/components/explore/ExploreScene"),
+const RoomScene = dynamic(
+  () => import("@/components/room/RoomScene"),
   {
     ssr: false,
     loading: () => <LoadingScreen />,
@@ -61,7 +61,7 @@ export function ModeRouter({ cleanContent }: { cleanContent: ReactNode }) {
       animate={{ opacity: 1 }}
       transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
     >
-      <ExploreScene />
+      <RoomScene />
     </motion.div>
   );
 }

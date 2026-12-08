@@ -1,0 +1,444 @@
+"use client";
+
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Caveat } from "next/font/google";
+import * as THREE from "three";
+import { trackEvent } from "@/lib/analytics";
+import { cn } from "@/lib/cn";
+import { useReducedMotion } from "@/lib/useReducedMotion";
+import { LoadingScreen } from "./LoadingScreen";
+import { ArcadePanel, ComputerPanel, EmbedPlayer, WhiteboardPanel } from "./Panels";
+import { createQualityGovernor, type Quality } from "./quality";
+import { Room, type Fonts } from "./Room";
+import type { Game } from "./games";
+import { dockPx, FOV, STATIONS, STATION_LABEL, SURFACES, TOP_PX, cycleStation, poseFor, type StationId } from "./stations";
+
+const hand = Caveat({ subsets: ["latin"], weight: ["500", "700"], display: "swap" });
+
+function webglAvailable(): boolean {
+  try {
+    const c = document.createElement("canvas");
+    const gl = (c.getContext("webgl2") || c.getContext("webgl")) as WebGLRenderingContext | null;
+    if (!gl) return false;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function initialQuality(): Quality {
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const small = Math.min(window.screen.width, window.screen.height) < 820;
+  const fewCores = (navigator.hardwareConcurrency ?? 8) <= 4;
+  return (coarse && small) || fewCores ? "low" : "high";
+}
+
+/** Clean-view URL: same page and query, without the mode switch. */
+function cleanUrl() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("mode");
+  url.hash = "";
+  return url.pathname + url.search;
+}
+
+async function loadFonts(): Promise<Fonts> {
+  const css = getComputedStyle(document.documentElement);
+  const fonts = {
+    hand: hand.style.fontFamily,
+    sans: css.getPropertyValue("--font-sans").trim() || "system-ui, sans-serif",
+    mono: css.getPropertyValue("--font-mono").trim() || "monospace",
+  };
+  // Canvas text needs the faces loaded first; a failed load just falls back.
+  await Promise.all(
+    [`700 40px ${fonts.hand}`, `500 32px ${fonts.hand}`, `600 26px ${fonts.sans}`, `700 30px ${fonts.mono}`].map((f) =>
+      document.fonts.load(f).catch(() => []),
+    ),
+  );
+  return fonts;
+}
+
+export default function RoomScene() {
+  const [webgl, setWebgl] = useState<"checking" | "ok" | "none">("checking");
+  const [fonts, setFonts] = useState<Fonts | null>(null);
+  useEffect(() => {
+    if (!webglAvailable()) return setWebgl("none");
+    setWebgl("ok");
+    let live = true;
+    void loadFonts().then((f) => live && setFonts(f));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (webgl === "none")
+    return (
+      <Fallback
+        title="The 3D room needs WebGL"
+        body="This browser or device has WebGL turned off or unavailable, so the room can't be drawn. The full portfolio is in the clean view."
+      />
+    );
+  if (webgl === "checking" || !fonts) return <LoadingScreen />;
+  return <RoomExperience fonts={fonts} />;
+}
+
+function Fallback({ title, body, onRetry }: { title: string; body: string; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="fixed inset-0 z-40 grid place-items-center bg-[#0b0908] p-6 text-white" data-room-fallback>
+      <div className="max-w-md rounded-2xl border border-white/10 bg-white/[0.06] p-6 shadow-2xl backdrop-blur">
+        <h1 className="font-display text-xl font-semibold">{title}</h1>
+        <p className="mt-2 text-[15px] leading-relaxed text-white/75">{body}</p>
+        <div className="mt-5 flex flex-wrap gap-2.5">
+          {onRetry && (
+            <button type="button" onClick={onRetry} className="min-h-11 rounded-xl bg-white px-5 font-semibold text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+              Retry
+            </button>
+          )}
+          <a href={cleanUrl()} className="inline-flex min-h-11 items-center rounded-xl border border-white/25 px-5 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+            Clean view
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+class SceneBoundary extends Component<{ onRetry: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.error("Room scene failed", error);
+  }
+  render() {
+    if (this.state.failed)
+      return (
+        <Fallback
+          title="The room hit a snag"
+          body="Something went wrong while drawing the 3D room. You can try again, or read everything in the clean view."
+          onRetry={() => {
+            this.setState({ failed: false });
+            this.props.onRetry();
+          }}
+        />
+      );
+    return this.props.children;
+  }
+}
+
+type RigProps = {
+  station: StationId | null;
+  reduced: boolean;
+  onSettled: (settled: boolean) => void;
+};
+
+/** Flies (or, with reduced motion, cuts) the camera to the station's framing. */
+function CameraRig({ station, reduced, onSettled }: RigProps) {
+  const camera = useThree((s) => s.camera as THREE.PerspectiveCamera);
+  const size = useThree((s) => s.size);
+  const goal = useMemo(() => {
+    const p = poseFor(station, size.width, size.height, FOV);
+    return { position: new THREE.Vector3(...p.position), target: new THREE.Vector3(...p.target) };
+  }, [station, size.width, size.height]);
+  const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; settled: boolean } | null>(null);
+  useEffect(() => {
+    if (state.current) state.current.settled = false; // report arrival again for every new goal
+  }, [goal]);
+  useFrame(({ clock, pointer }, delta) => {
+    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), settled: false });
+    // Wall-clock damping: a slow GPU (few frames per second) still arrives in about a second and a half.
+    const k = reduced ? 1 : 1 - Math.exp(-Math.min(delta, 1) * 3.4);
+    s.base.lerp(goal.position, k);
+    s.look.lerp(goal.target, k);
+    const near = s.base.distanceToSquared(goal.position) < 1e-4 && s.look.distanceToSquared(goal.target) < 1e-4;
+    if (near) {
+      s.base.copy(goal.position);
+      s.look.copy(goal.target);
+    }
+    camera.position.copy(s.base);
+    // Overview only: a slow breathing drift and a little pointer parallax. Never with reduced motion.
+    if (!station && !reduced) {
+      const t = clock.elapsedTime;
+      camera.position.x += Math.sin(t * 0.21) * 0.06 + pointer.x * 0.18;
+      camera.position.y += Math.sin(t * 0.17) * 0.03 + pointer.y * 0.08;
+    }
+    camera.lookAt(s.look);
+    if (near !== s.settled) {
+      s.settled = near;
+      onSettled(near);
+    }
+  });
+  return null;
+}
+
+const corner = new THREE.Vector3();
+/** Pins the open panel to the station surface's on-screen rectangle. */
+function PanelTracker({ station, panel }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null> }) {
+  const camera = useThree((s) => s.camera);
+  const size = useThree((s) => s.size);
+  useFrame(() => {
+    const el = panel.current;
+    if (!el || !station) return;
+    const s = SURFACES[station];
+    const n = new THREE.Vector3(...s.normal);
+    const up = new THREE.Vector3(...s.up);
+    const right = up.clone().cross(n);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      corner.set(...s.center).addScaledVector(right, (sx * s.w) / 2).addScaledVector(up, (sy * s.h) / 2).project(camera);
+      const px = ((corner.x + 1) / 2) * size.width;
+      const py = ((1 - corner.y) / 2) * size.height;
+      x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+    }
+    // Keep it usable on screens where the surface frames very small (tall phones).
+    const left = Math.max(8, x0);
+    const top = Math.max(TOP_PX, y0);
+    const width = Math.min(size.width - 8, x1) - left;
+    const dock = dockPx(size.height);
+    const height = Math.max(Math.min(size.height - dock, y1) - top, Math.min(320, size.height - dock - TOP_PX));
+    el.style.transform = `translate(${left}px, ${top}px)`;
+    el.style.width = `${width}px`;
+    el.style.height = `${height}px`;
+  });
+  return null;
+}
+
+function QualityGovernor({ quality, onChange, paused }: { quality: Quality; onChange: (q: Quality) => void; paused: boolean }) {
+  const gov = useMemo(() => createQualityGovernor(quality), [quality]);
+  useEffect(() => {
+    if (paused) gov.pause();
+  }, [paused, gov]);
+  useFrame((_, delta) => {
+    if (paused) return;
+    const next = gov.frame(delta);
+    if (next) onChange(next);
+  });
+  return null;
+}
+
+function RoomExperience({ fonts }: { fonts: Fonts }) {
+  const reduced = useReducedMotion();
+  const [quality, setQuality] = useState<Quality>(() => initialQuality());
+  const [station, setStation] = useState<StationId | null>(null);
+  const [open, setOpen] = useState(false);
+  const [game, setGame] = useState<Game | null>(null);
+  const [settled, setSettled] = useState(false);
+  const [hovered, setHovered] = useState<StationId | null>(null);
+  const [ready, setReady] = useState(false);
+  const [lost, setLost] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [canvasKey, setCanvasKey] = useState(0);
+  const panel = useRef<HTMLDivElement>(null);
+  const dock = useRef<Partial<Record<StationId | "overview", HTMLButtonElement | null>>>({});
+
+  useEffect(() => {
+    const onVis = () => setHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  // One place that moves between stations. A change un-settles at once, so nothing reads
+  // a stale "arrived" flag, and drops any open game.
+  const stationRef = useRef(station);
+  stationRef.current = station;
+  const go = useCallback((s: StationId | null, opened: boolean) => {
+    if (s !== stationRef.current) {
+      setSettled(false);
+      setGame(null);
+    }
+    setStation(s);
+    setOpen(opened);
+  }, []);
+
+  /** Focus or arrows: fly there without opening (an already-open station stays open). */
+  const preview = useCallback((s: StationId) => s !== stationRef.current && go(s, false), [go]);
+
+  const openStation = useCallback(
+    (s: StationId) => {
+      go(s, true);
+      trackEvent("room_station", { station: s });
+    },
+    [go],
+  );
+
+  const overview = useCallback(() => {
+    go(null, false);
+    dock.current.overview?.focus();
+  }, [go]);
+
+  // Keyboard: arrows cycle, Enter opens, Esc steps back (game -> station -> overview).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target instanceof Element ? e.target : null;
+      const inPanel = !!target?.closest("[data-room-panel]");
+      if (e.key === "Escape") {
+        if (document.fullscreenElement) return; // the browser leaves fullscreen first
+        e.preventDefault();
+        if (game) setGame(null);
+        else if (station) overview();
+        return;
+      }
+      if (inPanel || game) return;
+      if (["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(e.key)) {
+        e.preventDefault();
+        const next = cycleStation(station, e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1);
+        dock.current[next]?.focus(); // focus previews the station
+        preview(next);
+        return;
+      }
+      if (e.key === "Enter" && station && !open && !target?.closest("button, a")) {
+        e.preventDefault();
+        openStation(station);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [game, station, open, overview, preview, openStation]);
+
+  // Opening a station (or a game) moves focus into its panel once the camera arrives.
+  const showPanel = open && station !== null && settled;
+  useEffect(() => {
+    if (!showPanel) return;
+    const el = panel.current?.querySelector<HTMLElement>("[data-autofocus]") ?? panel.current;
+    el?.focus({ preventScroll: true });
+  }, [showPanel, station, game]); // also after a game opens or closes
+
+  const retry = useCallback(() => {
+    setLost(false);
+    setReady(false);
+    setCanvasKey((k) => k + 1);
+  }, []);
+
+  const paused = !!game || hidden;
+
+  return (
+    <div
+      className="fixed inset-0 z-10 h-dvh w-full select-none overflow-hidden bg-[#0b0908] text-white"
+      data-room
+      data-station={station ?? "overview"}
+      data-open={open ? "true" : "false"}
+      data-settled={settled ? "true" : "false"}
+      data-quality={quality}
+      data-ready={ready ? "true" : "false"}
+    >
+      <SceneBoundary key={`b${canvasKey}`} onRetry={retry}>
+        <Canvas
+          key={canvasKey}
+          shadows={quality === "high" ? "soft" : false}
+          dpr={quality === "high" ? [1, 2] : quality === "low" ? [1, 1.5] : 1}
+          gl={{ antialias: quality !== "minimal", powerPreference: "high-performance", stencil: false }}
+          camera={{ fov: FOV, near: 0.05, far: 40, position: [0, 2, 4] }}
+          frameloop={paused ? "demand" : "always"}
+          onCreated={({ gl }) => {
+            gl.toneMappingExposure = 1.1;
+            gl.domElement.addEventListener("webglcontextlost", (e) => {
+              e.preventDefault();
+              setLost(true);
+            });
+            requestAnimationFrame(() => setReady(true));
+          }}
+          onPointerMissed={() => setHovered(null)}
+          aria-label="A 3D room with an arcade cabinet, a computer desk and a whiteboard. Use the station buttons below to visit each one."
+        >
+          <CameraRig station={station} reduced={reduced} onSettled={setSettled} />
+          <PanelTracker station={showPanel ? station : null} panel={panel} />
+          <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
+          <Room quality={quality} fonts={fonts} reduced={reduced} hovered={hovered} onHover={setHovered} onSelect={openStation} />
+        </Canvas>
+      </SceneBoundary>
+
+      {/* Vignette: cheap, CSS-only stand-in for a post-processing pass. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(0,0,0,0.55)_100%)]" />
+
+      {showPanel && (
+        <div
+          ref={panel}
+          data-room-panel={station}
+          role="region"
+          aria-label={STATION_LABEL[station]}
+          tabIndex={-1}
+          className={cn("absolute left-0 top-0 z-20 outline-none", !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
+          style={{ width: 0, height: 0 }}
+        >
+          {station === "arcade" &&
+            (game ? (
+              <EmbedPlayer item={game} isGame onClose={() => setGame(null)} />
+            ) : (
+              <ArcadePanel
+                onPick={(g) => {
+                  setGame(g);
+                  trackEvent("room_game", { game: g.title });
+                }}
+              />
+            ))}
+          {station === "computer" && (game ? (
+            <EmbedPlayer item={game} isGame={false} onClose={() => setGame(null)} />
+          ) : <ComputerPanel onPick={setGame} />)}
+          {station === "whiteboard" && <WhiteboardPanel className={hand.className} />}
+        </div>
+      )}
+
+      <nav
+        aria-label="Room stations"
+        className="absolute inset-x-0 bottom-0 z-30 flex min-h-[84px] items-center justify-center gap-2 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2 [@media(max-height:499px)]:min-h-[60px] [@media(max-height:499px)]:pb-2"
+      >
+        <button
+          type="button"
+          onClick={() => window.location.assign(cleanUrl())}
+          className="room-chip mr-auto sm:absolute sm:left-4 sm:mr-0"
+        >
+          Clean view
+        </button>
+        <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/45 p-1 shadow-2xl backdrop-blur-xl">
+          <button
+            ref={(el) => {
+              dock.current.overview = el;
+            }}
+            type="button"
+            aria-pressed={station === null}
+            onClick={overview}
+            className="room-dock-btn"
+          >
+            Overview
+          </button>
+          {STATIONS.map((s) => (
+            <button
+              key={s}
+              ref={(el) => {
+                dock.current[s] = el;
+              }}
+              type="button"
+              aria-pressed={station === s}
+              aria-label={`${STATION_LABEL[s]}: ${s === "arcade" ? "play Dotan's games" : s === "computer" ? "other projects" : "career timeline"}`}
+              data-hover={hovered === s || undefined}
+              onFocus={(e) => {
+                if (e.currentTarget.matches(":focus-visible")) preview(s);
+              }}
+              onClick={() => openStation(s)}
+              className="room-dock-btn"
+            >
+              {STATION_LABEL[s]}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {station === null && ready && (
+        <p className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/55 [@media(max-height:420px)]:hidden">
+          Click a station · ← → to move · Enter to open · Esc to step back
+        </p>
+      )}
+
+      {!ready && <LoadingScreen />}
+      {lost && (
+        <Fallback
+          title="Graphics were interrupted"
+          body="The browser reset the 3D graphics (this can happen after switching apps or on low memory)."
+          onRetry={retry}
+        />
+      )}
+    </div>
+  );
+}

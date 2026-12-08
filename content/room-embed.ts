@@ -1,0 +1,33 @@
+// Vercel preview overrides are build-time only. Production always uses the public project URLs.
+const teamSuffix = "-dotanvgs-projects.vercel.app";
+const overrides = () => ({
+  "count-dawn": process.env.NEXT_PUBLIC_ROOM_COUNT_DAWN,
+  "beat-em-pie": process.env.NEXT_PUBLIC_ROOM_BEAT_EM_PIE,
+  "orbital-breach": process.env.NEXT_PUBLIC_ROOM_ORBITAL_BREACH,
+  "dotkemon": process.env.NEXT_PUBLIC_ROOM_DOTKEMON,
+});
+
+export function frameUrl(publicUrl: string): string {
+  const name = new URL(publicUrl).hostname.replace(/\.vercel\.app$/, "") as keyof ReturnType<typeof overrides>;
+  const raw = (process.env.NEXT_PUBLIC_VERCEL_ENV ?? process.env.VERCEL_ENV) === "preview" ? overrides()[name] : undefined;
+  if (!raw) return publicUrl;
+  const u = new URL(raw);
+  const label = u.hostname.slice(0, -teamSuffix.length);
+  // Vercel truncates project prefixes on some generated deployment URLs.
+  const prefix = name === "beat-em-pie" ? "beat-em" : name === "orbital-breach" ? "orbital" : name;
+  if (u.protocol !== "https:" || u.port || u.username || u.password || u.pathname !== "/" || u.search || u.hash ||
+      !u.hostname.endsWith(teamSuffix) || (!label.startsWith(name + "-") && !label.startsWith(prefix + "-")) || !/^[a-z0-9-]+$/.test(label)) {
+    throw new Error("Invalid room preview origin for " + name);
+  }
+  return u.href;
+}
+
+export const roomPublicUrls = [
+  "https://count-dawn.vercel.app/",
+  "https://beat-em-pie.vercel.app/",
+  "https://orbital-breach.vercel.app/",
+  "https://dotkemon.vercel.app/",
+  "https://react-node-url-mdata-fetch-dotanv.netlify.app/",
+] as const;
+
+export const roomFrameOrigins = () => [...new Set(roomPublicUrls.flatMap((url) => [new URL(url).origin, new URL(frameUrl(url)).origin]))];

@@ -1,4 +1,6 @@
 import type { SiteConfig } from "@/types";
+import { education } from "./education";
+import { experience } from "./experience";
 
 // Bump only when the visible portfolio content changes significantly.
 export const lastContentChange = "2026-11-10";
@@ -56,6 +58,10 @@ export const profileJsonLd = {
       description:
         "Software engineer, game developer, web and AI developer",
       sameAs: [site.social.linkedin, site.social.github, site.social.itch],
+      worksFor: experience
+        .filter((e) => e.current)
+        .map((e) => ({ "@type": "Organization", name: e.company, ...(e.companyUrl && { url: e.companyUrl }) })),
+      alumniOf: education.map((e) => ({ "@type": "EducationalOrganization", name: e.school })),
     },
     {
       "@type": "ProfilePage",

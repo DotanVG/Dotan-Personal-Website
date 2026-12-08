@@ -7,7 +7,7 @@ import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 
 function prefetchExplore() {
-  void import("@/components/explore/ExploreScene");
+  void import("@/components/room/RoomScene");
 }
 
 export function ModeToggle({ className }: { className?: string }) {

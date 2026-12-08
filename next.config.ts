@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { roomFrameOrigins } from "./content/room-embed";
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -9,6 +10,8 @@ const contentSecurityPolicy = [
   "font-src 'self' data:",
   "base-uri 'self'",
   "form-action 'self' https://formspree.io",
+  // Restrict iframes to the room projects and their exact Preview overrides.
+  "frame-src " + roomFrameOrigins().join(" "),
   "frame-ancestors 'none'",
   "object-src 'none'",
 ].join("; ");
@@ -33,10 +36,8 @@ const permissionsPolicy = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // Always inlined, so the Explore test hook compiles out of normal builds
-  // (only `npm run build:e2e` sets it).
   env: {
-    EXPLORE_TEST_HOOK: process.env.EXPLORE_TEST_HOOK === "1" ? "1" : "0",
+    NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV ?? "development",
     // Mini Dotan's ?mini-debug panel: local, staging and previews only.
     MINI_DEBUG: process.env.VERCEL_ENV === "production" ? "0" : "1",
   },
