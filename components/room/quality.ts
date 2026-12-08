@@ -42,3 +42,22 @@ export function createQualityGovernor(start: Quality) {
     },
   };
 }
+
+/** Software rasterisers draw WebGL on the CPU: the room should start at its lightest tier there. */
+export function classifyRenderer(renderer: string): "software" | "gpu" {
+  return /swiftshader|llvmpipe|softpipe|software|basic render driver|mesa offscreen/i.test(renderer) ? "software" : "gpu";
+}
+
+/** Browser only: reads the unmasked renderer string once (falls back to "gpu" when hidden). */
+export function gpuTier(): "software" | "gpu" {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl");
+    if (!gl) return "gpu";
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return classifyRenderer(name);
+  } catch {
+    return "gpu";
+  }
+}

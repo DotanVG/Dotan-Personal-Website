@@ -1,0 +1,1070 @@
+"use client";
+
+// The room's touchable layer (STEVE-SPEC): grabbable props, pendant lamps that swing and can
+// be torn down, station outline glows, and small reactions on the big furniture.
+// Everything here sleeps when untouched: a useFrame that finds nothing awake returns at once.
+
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-three/fiber";
+import * as THREE from "three";
+import { body, nudge, rope, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Rope, type V3 } from "./physics";
+import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, type PropDef } from "./layout";
+import { ARCADE, SURFACES, WHITEBOARD, arcadeToWorld, type StationId } from "./stations";
+import { suppressClick, useRoom } from "./roomStore";
+import { glowSprite } from "./textures";
+import type { Quality } from "./quality";
+
+/** Live objects render on layer 1: lit, pickable and shadowed, but left out of the contact shadows baked once at load. */
+export const LIVE_LAYER = 1;
+function useLiveLayer(ref: React.RefObject<THREE.Object3D | null>) {
+  useLayoutEffect(() => {
+    ref.current?.traverse((o) => o.layers.set(LIVE_LAYER));
+  });
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
+const v1 = new THREE.Vector3();
+const v2 = new THREE.Vector3();
+const q1 = new THREE.Quaternion();
+const e1 = new THREE.Euler();
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+const setCursor = (c: string) => (document.body.style.cursor = c);
+
+type DragHandlers = {
+  /** The pointer moved past the tap threshold: this is a drag. */
+  start: (touch: boolean) => void;
+  move: (point: THREE.Vector3) => void;
+  end: (tap: boolean) => void;
+};
+
+/**
+ * Pointer drag on a plane facing the camera through the grabbed point. A press that
+ * barely moves is a tap (on touch a slightly bigger slop, so it never fights a swipe).
+ */
+function useDrag() {
+  const camera = useThree((s) => s.camera);
+  const gl = useThree((s) => s.gl);
+  return (e: ThreeEvent<PointerEvent>, h: DragHandlers) => {
+    e.stopPropagation();
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const touch = e.pointerType !== "mouse";
+    const id = e.pointerId;
+    const x0 = e.nativeEvent.clientX;
+    const y0 = e.nativeEvent.clientY;
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), e.point);
+    const ray = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const hit = new THREE.Vector3();
+    let dragging = false;
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      if (!dragging) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < (touch ? 10 : 4)) return;
+        dragging = true;
+        h.start(touch);
+      }
+      const r = gl.domElement.getBoundingClientRect();
+      ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      if (ray.ray.intersectPlane(plane, hit)) h.move(hit);
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      if (dragging) suppressClick();
+      h.end(!dragging);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+}
+
+/** Runs `fn` whenever the reset control is pressed (not on mount). */
+function useOnReset(fn: () => void) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    let last = useRoom.getState().resetAt;
+    return useRoom.subscribe((s) => {
+      if (s.resetAt !== last) {
+        last = s.resetAt;
+        ref.current();
+      }
+    });
+  }, []);
+}
+
+// ---------------------------------------------------------------------------
+// Grabbable props (tier B)
+
+type PropSim = {
+  def: PropDef;
+  body: Body;
+  q: THREE.Quaternion;
+  home: THREE.Quaternion;
+  spin: THREE.Vector3;
+  target: V3;
+  offset: V3;
+  back: { t: number; p: V3; q: THREE.Quaternion } | null;
+  changed: boolean;
+};
+
+export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats }) {
+  const group = useRef<THREE.Group>(null);
+  useLiveLayer(group);
+  const refs = useRef<(THREE.Group | null)[]>([]);
+  const sims = useMemo<PropSim[]>(
+    () =>
+      PROPS.map((def) => {
+        const home = new THREE.Quaternion().setFromAxisAngle(UP, def.yaw);
+        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], back: null, changed: false };
+      }),
+    [],
+  );
+  const drag = useDrag();
+  const setChanged = useRoom((s) => s.setChanged);
+  const setDragging = useRoom((s) => s.setDragging);
+
+  useOnReset(() => {
+    for (const s of sims) {
+      if (!s.changed && s.body.asleep) continue;
+      s.body.held = false;
+      s.back = { t: 0, p: [...s.body.p], q: s.q.clone() };
+    }
+  });
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 1 / 20);
+    for (const [i, s] of sims.entries()) {
+      const b = s.body;
+      if (b.asleep && !b.held && !s.back) continue;
+      if (s.back) {
+        // Reset: glide home on a small arc.
+        s.back.t = Math.min(1, s.back.t + dt / (reduced ? 0.01 : 0.7));
+        const k = ease(s.back.t);
+        for (let a = 0; a < 3; a++) b.p[a] = s.back.p[a] + (s.def.home[a] - s.back.p[a]) * k;
+        b.p[1] += Math.sin(Math.PI * k) * 0.08;
+        s.q.slerpQuaternions(s.back.q, s.home, k);
+        if (s.back.t >= 1) {
+          s.back = null;
+          b.p = [...s.def.home];
+          b.v = [0, 0, 0];
+          b.asleep = true;
+          s.q.copy(s.home);
+        }
+      } else {
+        const steps = Math.ceil(dt / (1 / 240));
+        for (let n = 0; n < steps; n++) stepBody(b, dt / steps, COLLIDERS, KEEP_OUT, b.held ? s.target : undefined);
+        orient(s, dt);
+      }
+      const g = refs.current[i];
+      if (g) {
+        g.position.set(...b.p);
+        g.quaternion.copy(s.q);
+      }
+      const moved = Math.hypot(b.p[0] - s.def.home[0], b.p[1] - s.def.home[1], b.p[2] - s.def.home[2]) > 0.05 || s.q.angleTo(s.home) > 0.2;
+      if (moved !== s.changed) {
+        s.changed = moved;
+        setChanged(s.def.id, moved);
+      }
+    }
+  });
+
+  return (
+    <group ref={group}>
+      {sims.map((s, i) => (
+        <group
+          key={s.def.id}
+          name={s.def.id}
+          ref={(g) => {
+            refs.current[i] = g;
+          }}
+          position={s.def.home}
+          quaternion={s.home}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            setCursor("grab");
+          }}
+          onPointerOut={() => setCursor("")}
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) =>
+            drag(e, {
+              start: () => {
+                const b = s.body;
+                s.back = null;
+                b.held = true;
+                b.asleep = false;
+                s.offset = [b.p[0] - e.point.x, b.p[1] - e.point.y, b.p[2] - e.point.z];
+                s.target = [...b.p];
+                setDragging(true);
+                setCursor("grabbing");
+              },
+              move: (pt) => {
+                s.target = [pt.x + s.offset[0], Math.max(s.def.r, pt.y + s.offset[1]), pt.z + s.offset[2]];
+              },
+              end: (tap) => {
+                const b = s.body;
+                b.held = false;
+                b.asleep = false;
+                if (tap) {
+                  // A tap is a small hop, never a move.
+                  b.v = [0, reduced ? 0.6 : 1.1, 0];
+                  s.spin.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 6);
+                } else {
+                  s.spin.set(b.v[2] * 6, (Math.random() - 0.5) * 6, -b.v[0] * 6);
+                  setDragging(false);
+                }
+                setCursor("grab");
+              },
+            })
+          }
+        >
+          <PropMesh kind={s.def.kind} m={mats} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function orient(s: PropSim, dt: number) {
+  const b = s.body;
+  if (s.def.kind === "ball") {
+    // Roll without slipping.
+    const sp = Math.hypot(b.v[0], b.v[2]);
+    if (sp > 1e-4) {
+      v1.set(b.v[2], 0, -b.v[0]).normalize();
+      s.q.premultiply(q1.setFromAxisAngle(v1, (sp * dt) / b.r));
+    }
+    return;
+  }
+  if (b.grounded || b.held) {
+    // Settle upright, keeping the heading; held props lean with the motion.
+    e1.setFromQuaternion(s.q, "YXZ");
+    q1.setFromAxisAngle(UP, e1.y);
+    if (b.held) {
+      const lean = Math.min(0.5, Math.hypot(b.v[0], b.v[2]) * 0.08);
+      if (lean > 1e-3) q1.premultiply(new THREE.Quaternion().setFromAxisAngle(v1.set(b.v[2], 0, -b.v[0]).normalize(), lean));
+    }
+    s.q.slerp(q1, 1 - Math.exp(-dt * 12));
+    s.spin.multiplyScalar(Math.exp(-dt * 10));
+  } else if (s.spin.lengthSq() > 1e-6) {
+    const a = s.spin.length() * dt;
+    s.q.premultiply(q1.setFromAxisAngle(v1.copy(s.spin).normalize(), a));
+  }
+}
+
+export type PropMats = ReturnType<typeof usePropMats>;
+export function usePropMats() {
+  const mats = useMemo(() => {
+    const cube = document.createElement("canvas");
+    cube.width = cube.height = 96;
+    const g = cube.getContext("2d")!;
+    g.fillStyle = "#101014";
+    g.fillRect(0, 0, 96, 96);
+    const colors = ["#e8463c", "#f5a623", "#f7e14b", "#3fb950", "#2f81f7", "#f0f0f0"];
+    for (let i = 0; i < 9; i++) {
+      g.fillStyle = colors[(i * 5 + 2) % 6];
+      g.beginPath();
+      g.roundRect((i % 3) * 32 + 3, Math.floor(i / 3) * 32 + 3, 26, 26, 4);
+      g.fill();
+    }
+    const cubeMap = new THREE.CanvasTexture(cube);
+    cubeMap.colorSpace = THREE.SRGBColorSpace;
+    const ball = document.createElement("canvas");
+    ball.width = 256;
+    ball.height = 128;
+    const b = ball.getContext("2d")!;
+    b.fillStyle = "#d9692b";
+    b.fillRect(0, 0, 256, 128);
+    b.strokeStyle = "#2a160c";
+    b.lineWidth = 3;
+    for (const x of [64, 192]) {
+      b.beginPath();
+      b.moveTo(x, 0);
+      b.lineTo(x, 128);
+      b.stroke();
+    }
+    b.beginPath();
+    b.moveTo(0, 64);
+    b.lineTo(256, 64);
+    b.stroke();
+    const ballMap = new THREE.CanvasTexture(ball);
+    ballMap.colorSpace = THREE.SRGBColorSpace;
+    return {
+      ceramic: new THREE.MeshStandardMaterial({ color: "#e9e3d8", roughness: 0.45 }),
+      coffee: new THREE.MeshStandardMaterial({ color: "#2b160b", roughness: 0.2 }),
+      can: new THREE.MeshStandardMaterial({ color: "#159d93", roughness: 0.3, metalness: 0.6 }),
+      alu: new THREE.MeshStandardMaterial({ color: "#c9ccd1", roughness: 0.3, metalness: 1 }),
+      cube: new THREE.MeshStandardMaterial({ map: cubeMap, roughness: 0.35 }),
+      ball: new THREE.MeshStandardMaterial({ map: ballMap, roughness: 0.7 }),
+      pad: new THREE.MeshStandardMaterial({ color: "#e6e8ee", roughness: 0.45 }),
+      padAccent: new THREE.MeshStandardMaterial({ color: "#3ae8ff", emissive: "#3ae8ff", emissiveIntensity: 0.6, roughness: 0.4 }),
+      duck: new THREE.MeshStandardMaterial({ color: "#ffd21f", roughness: 0.35 }),
+      beak: new THREE.MeshStandardMaterial({ color: "#ff8a1f", roughness: 0.4 }),
+      eye: new THREE.MeshStandardMaterial({ color: "#111", roughness: 0.2 }),
+    };
+  }, []);
+  useEffect(
+    () => () => {
+      for (const m of Object.values(mats)) {
+        m.map?.dispose();
+        m.dispose();
+      }
+    },
+    [mats],
+  );
+  return mats;
+}
+
+/** Procedural props: centred on their collision sphere, base at -r. */
+function PropMesh({ kind, m }: { kind: PropDef["kind"]; m: PropMats }) {
+  switch (kind) {
+    case "mug":
+      return (
+        <group>
+          <mesh material={m.ceramic} castShadow>
+            <cylinderGeometry args={[0.042, 0.038, 0.1, 24, 1, true]} />
+          </mesh>
+          <mesh position-y={-0.049} material={m.ceramic}>
+            <cylinderGeometry args={[0.038, 0.038, 0.004, 24]} />
+          </mesh>
+          <mesh position-y={0.03} material={m.coffee}>
+            <cylinderGeometry args={[0.04, 0.04, 0.004, 24]} />
+          </mesh>
+          <mesh position={[0.048, 0.002, 0]} material={m.ceramic} castShadow>
+            <torusGeometry args={[0.026, 0.007, 8, 16, Math.PI * 1.2]} />
+          </mesh>
+        </group>
+      );
+    case "can":
+      return (
+        <group>
+          <mesh material={m.can} castShadow>
+            <cylinderGeometry args={[0.033, 0.033, 0.112, 24]} />
+          </mesh>
+          {[-1, 1].map((s) => (
+            <mesh key={s} position-y={s * 0.058} material={m.alu}>
+              <cylinderGeometry args={[s > 0 ? 0.028 : 0.031, s > 0 ? 0.031 : 0.028, 0.006, 24]} />
+            </mesh>
+          ))}
+        </group>
+      );
+    case "cube":
+      return (
+        <mesh material={m.cube} castShadow>
+          <boxGeometry args={[0.056, 0.056, 0.056]} />
+        </mesh>
+      );
+    case "ball":
+      return (
+        <mesh material={m.ball} castShadow>
+          <sphereGeometry args={[0.11, 32, 20]} />
+        </mesh>
+      );
+    case "controller":
+      return (
+        <group position-y={-0.025}>
+          <mesh material={m.pad} castShadow>
+            <boxGeometry args={[0.12, 0.028, 0.07]} />
+          </mesh>
+          {[-1, 1].map((s) => (
+            <mesh key={s} position={[s * 0.06, -0.002, 0.022]} rotation-x={0.5} material={m.pad} castShadow>
+              <cylinderGeometry args={[0.024, 0.02, 0.06, 12]} />
+            </mesh>
+          ))}
+          <mesh position={[-0.03, 0.018, -0.005]} material={m.eye}>
+            <cylinderGeometry args={[0.009, 0.009, 0.012, 12]} />
+          </mesh>
+          {[[0.03, -0.014], [0.042, -0.002], [0.03, 0.01], [0.018, -0.002]].map(([x, z]) => (
+            <mesh key={`${x}${z}`} position={[x, 0.016, z]} material={m.padAccent}>
+              <cylinderGeometry args={[0.005, 0.005, 0.006, 10]} />
+            </mesh>
+          ))}
+        </group>
+      );
+    case "duck":
+      return (
+        <group position-y={-0.012}>
+          <mesh scale={[1.25, 0.85, 1]} material={m.duck} castShadow>
+            <sphereGeometry args={[0.045, 20, 14]} />
+          </mesh>
+          <mesh position={[0.03, 0.05, 0]} material={m.duck} castShadow>
+            <sphereGeometry args={[0.026, 16, 12]} />
+          </mesh>
+          <mesh position={[0.058, 0.046, 0]} rotation-z={-Math.PI / 2} scale={[1, 1, 0.6]} material={m.beak}>
+            <coneGeometry args={[0.012, 0.024, 10]} />
+          </mesh>
+          {[-1, 1].map((s) => (
+            <mesh key={s} position={[0.045, 0.058, s * 0.014]} material={m.eye}>
+              <sphereGeometry args={[0.004, 8, 6]} />
+            </mesh>
+          ))}
+          <mesh position={[-0.055, 0.012, 0]} rotation-z={0.8} material={m.duck}>
+            <coneGeometry args={[0.014, 0.03, 10]} />
+          </mesh>
+        </group>
+      );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pendant lamps (STEVE-SPEC §3)
+
+const SEGMENTS = 6;
+const SUB = 1 / 120;
+const SHARDS = 22;
+const WARM = "#ffcf96";
+
+type Shard = { p: V3; v: V3; axis: THREE.Vector3; spin: number; angle: number; s: number };
+type LampSim = {
+  rope: Rope;
+  acc: number;
+  tear: ReturnType<typeof tearState>;
+  grab: V3 | null;
+  offset: V3;
+  lastDist: number;
+  pull: number;
+  torn: boolean;
+  fixture: Body | null;
+  fq: THREE.Quaternion;
+  glass: boolean;
+  shards: Shard[] | null;
+  shardT: number;
+  power: number;
+  flicker: number;
+  shake: number;
+  swingT: number;
+  /** Reset: cable lowering from the canopy (0..1), or null. */
+  hang: number | null;
+  changed: boolean;
+  hoverAt: number;
+};
+
+const lampSim = (i: number): LampSim => {
+  const r = rope(LAMPS[i].anchor, LAMPS[i].length, SEGMENTS);
+  return {
+    rope: r, acc: 0, tear: tearState(), grab: null, offset: [0, 0, 0], lastDist: LAMPS[i].length, pull: 0, torn: false, fixture: null,
+    fq: new THREE.Quaternion(), glass: true, shards: null, shardT: 0, power: 1, flicker: 0, shake: 0, swingT: 0, hang: null, changed: false, hoverAt: 0,
+  };
+};
+
+export function PendantLamps({ quality, reduced, touch }: { quality: Quality; reduced: boolean; touch: boolean }) {
+  const root = useRef<THREE.Group>(null);
+  useLiveLayer(root);
+  const sims = useMemo(() => LAMPS.map((_, i) => lampSim(i)), []);
+  const drag = useDrag();
+  const setChanged = useRoom((s) => s.setChanged);
+  const setDragging = useRoom((s) => s.setDragging);
+  const camera = useThree((s) => s.camera);
+  const tearAt = touch ? TEAR_AT.touch : TEAR_AT.mouse;
+
+  const parts = useRef<{ fixture: THREE.Group | null; glass: THREE.Mesh | null; glow: THREE.Sprite | null; pool: THREE.Mesh | null; light: THREE.PointLight | null; shards: THREE.InstancedMesh | null; cable: THREE.InstancedMesh | null }[]>(
+    LAMPS.map(() => ({ fixture: null, glass: null, glow: null, pool: null, light: null, shards: null, cable: null })),
+  );
+  const m = useMemo(() => {
+    const shade = new THREE.LatheGeometry(
+      [[0.012, 0], [0.02, -0.004], [0.06, -0.03], [0.1, -0.075], [0.125, -0.115], [0.128, -0.12]].map(([x, y]) => new THREE.Vector2(x, y)),
+      40,
+    );
+    const shardGeo = new THREE.BufferGeometry();
+    shardGeo.setAttribute("position", new THREE.Float32BufferAttribute([0, 0.02, 0, -0.012, -0.01, 0.003, 0.014, -0.008, -0.002], 3));
+    shardGeo.computeVertexNormals();
+    const glow = glowSprite();
+    return {
+      shade,
+      shardGeo,
+      glow,
+      metal: new THREE.MeshStandardMaterial({ color: "#1b1b1e", roughness: 0.35, metalness: 0.85, side: THREE.DoubleSide }),
+      brass: new THREE.MeshStandardMaterial({ color: "#b98a4b", roughness: 0.3, metalness: 1 }),
+      cord: new THREE.MeshStandardMaterial({ color: "#121212", roughness: 0.8 }),
+      // One material per lamp: each one's glass and bulb dim on its own.
+      glass: LAMPS.map(() => new THREE.MeshStandardMaterial({ color: "#fff4e3", emissive: WARM, emissiveIntensity: 1.6, roughness: 0.15, transparent: true, opacity: 0.82 })),
+      shard: LAMPS.map(() => new THREE.MeshStandardMaterial({ color: "#f4f8ff", roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.9, side: THREE.DoubleSide })),
+      glowMat: LAMPS.map(() => new THREE.SpriteMaterial({ map: glow, color: WARM, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })),
+      poolMat: LAMPS.map(() => new THREE.MeshBasicMaterial({ map: glow, color: WARM, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })),
+    };
+  }, []);
+  useEffect(
+    () => () => {
+      m.shade.dispose();
+      m.shardGeo.dispose();
+      m.glow.dispose();
+      for (const x of [m.metal, m.brass, m.cord, ...m.glass, ...m.shard, ...m.glowMat, ...m.poolMat]) x.dispose();
+    },
+    [m],
+  );
+
+  const tear = (s: LampSim) => {
+    if (s.torn) return;
+    s.torn = true;
+    s.grab = null;
+    s.rope.attached = false;
+    s.rope.asleep = false;
+    const r = s.rope;
+    const last = r.p.length - 1;
+    const f = r.p[last];
+    const pv = r.prev[last];
+    const dir = v1.set(f[0] - r.p[last - 1][0], f[1] - r.p[last - 1][1], f[2] - r.p[last - 1][2]).normalize();
+    const c: V3 = [f[0] + dir.x * 0.1, f[1] + dir.y * 0.1, f[2] + dir.z * 0.1];
+    const fb = body(c, 0.11);
+    fb.asleep = false;
+    fb.grounded = false;
+    fb.v = [(f[0] - pv[0]) / SUB, (f[1] - pv[1]) / SUB, (f[2] - pv[2]) / SUB];
+    s.fixture = fb;
+    s.fq.setFromUnitVectors(DOWN, dir);
+    s.flicker = 0.45;
+    setDragging(false);
+  };
+
+  const shatter = (s: LampSim, at: THREE.Vector3) => {
+    s.glass = false;
+    s.shardT = 0;
+    s.shards = Array.from({ length: SHARDS }, () => {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 0.6 + Math.random() * 1.6;
+      return {
+        p: [at.x, Math.max(0.03, at.y), at.z] as V3,
+        v: [Math.cos(a) * sp, 0.6 + Math.random() * 1.6, Math.sin(a) * sp] as V3,
+        axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
+        spin: (Math.random() - 0.5) * 30,
+        angle: Math.random() * 6,
+        s: 0.5 + Math.random() * 0.9,
+      };
+    });
+  };
+
+  useOnReset(() => {
+    for (const [i, s] of sims.entries()) {
+      if (!s.changed && !s.shards && s.rope.asleep) continue;
+      const fresh = lampSim(i);
+      if (s.torn) {
+        // Re-hang: the cable lowers from the canopy and the light fades back in.
+        fresh.hang = 0;
+        fresh.power = 0;
+        fresh.rope.asleep = false;
+        // Start as a short straight cable (all points in one spot would fold into a zigzag).
+        const short = (LAMPS[i].length / SEGMENTS) * 0.02;
+        fresh.rope.p.forEach((p, k) => (p[1] = fresh.rope.prev[k][1] = LAMPS[i].anchor[1] - k * short));
+      } else {
+        // Still swinging: calm it down from where it is.
+        fresh.rope.p = s.rope.p.map((p) => [...p] as V3);
+        fresh.rope.prev = s.rope.p.map((p) => [...p] as V3);
+        fresh.rope.asleep = false;
+        fresh.power = s.power;
+        fresh.hang = 1;
+      }
+      // Carried over so the frame loop reports the change back to "unchanged".
+      fresh.changed = s.changed;
+      // Shards fade out quickly rather than vanish.
+      fresh.shards = s.shards;
+      fresh.shardT = s.shards ? Math.max(s.shardT, 2.6) : 0;
+      fresh.glass = true;
+      sims[i] = fresh;
+      parts.current[i].glass!.visible = true;
+    }
+  });
+
+  const mat = useMemo(() => new THREE.Matrix4(), []);
+  const scale = useMemo(() => new THREE.Vector3(), []);
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 1 / 20);
+    for (const [i, s] of sims.entries()) {
+      const r = s.rope;
+      const part = parts.current[i];
+      const busy = !r.asleep || s.grab || s.fixture?.asleep === false || s.shards || s.flicker > 0 || s.hang !== null || s.swingT > 0 || Math.abs(s.power - (s.torn ? 0 : 1)) > 0.001;
+      if (!busy) continue;
+      const L = LAMPS[i].length;
+      if (s.hang !== null) {
+        s.hang = Math.min(1, s.hang + dt / (reduced ? 0.01 : 0.7));
+        r.seg = (L / SEGMENTS) * Math.max(0.02, ease(s.hang));
+        r.asleep = false; // a slow unroll must not count as "still"
+        r.still = 0;
+        // Calm a swinging lamp.
+        for (const [k, p] of r.p.entries()) for (let a = 0; a < 3; a++) r.prev[k][a] += (p[a] - r.prev[k][a]) * 0.2;
+        if (s.hang >= 1) {
+          s.hang = null;
+          r.seg = L / SEGMENTS;
+        }
+      }
+      // Fixed sub-steps keep the verlet stable at any frame rate.
+      s.acc = Math.min(s.acc + dt, 0.1);
+      while (s.acc >= SUB) {
+        s.acc -= SUB;
+        if (s.fixture) {
+          const fb = s.fixture;
+          const vy = fb.v[1];
+          stepBody(fb, SUB, COLLIDERS, []);
+          // The glass breaks on the first hard contact.
+          if (s.glass && (fb.grounded || Math.abs(fb.v[1] - vy) > 1.2)) {
+            v2.set(0, -0.08, 0).applyQuaternion(s.fq).add(v1.set(...fb.p));
+            shatter(s, v2);
+            part.glass!.visible = false;
+          }
+          // The cable trails the fixture.
+          const top = v2.set(0, 0.1, 0).applyQuaternion(s.fq);
+          const last = r.p.length - 1;
+          stepRope(r, SUB, undefined, tearAt, 0.006);
+          r.p[last] = [fb.p[0] + top.x, fb.p[1] + top.y, fb.p[2] + top.z];
+          r.asleep = fb.asleep;
+        } else {
+          stepRope(r, SUB, s.grab ?? undefined, tearAt);
+        }
+      }
+      // Tear rule, fed with how fast the pointer moves away from the anchor.
+      if (s.grab && !s.torn) {
+        const a = LAMPS[i].anchor;
+        const dist = Math.hypot(s.grab[0] - a[0], s.grab[1] - a[1], s.grab[2] - a[2]);
+        s.pull = s.pull * 0.5 + ((dist - s.lastDist) / Math.max(dt, 1e-3)) * 0.5;
+        s.lastDist = dist;
+        const ev = tearCheck(s.tear, r.demand, s.pull, tearAt, dt);
+        if (ev === "warn") s.flicker = Math.max(s.flicker, 0.22);
+        if (ev === "tear") tear(s);
+        s.shake = r.demand >= tearAt * 0.7 ? Math.min(1, r.demand / tearAt) : 0;
+      } else s.shake = 0;
+
+      // Fixture pose.
+      const last = r.p.length - 1;
+      const f = r.p[last];
+      if (s.fixture) {
+        const fb = s.fixture;
+        if (fb.grounded) {
+          // Lying on its side.
+          v1.set(0, -1, 0).applyQuaternion(s.fq);
+          v1.y = 0;
+          if (v1.lengthSq() < 1e-4) v1.set(1, 0, 0);
+          q1.setFromUnitVectors(DOWN, v1.normalize());
+          s.fq.slerp(q1, 1 - Math.exp(-dt * 8));
+        } else s.fq.premultiply(q1.setFromAxisAngle(v1.set(1, 0, 0.3).normalize(), dt * 6));
+        v1.set(0, 0.1, 0).applyQuaternion(s.fq);
+        part.fixture!.position.set(fb.p[0] + v1.x, fb.p[1] + v1.y, fb.p[2] + v1.z);
+      } else {
+        v1.set(f[0] - r.p[last - 1][0], f[1] - r.p[last - 1][1], f[2] - r.p[last - 1][2]).normalize();
+        s.fq.setFromUnitVectors(DOWN, v1);
+        part.fixture!.position.set(f[0], f[1], f[2]);
+        if (s.shake && !reduced) part.fixture!.position.add(v1.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.006 * s.shake));
+      }
+      part.fixture!.quaternion.copy(s.fq);
+      // Cable segments.
+      const cable = part.cable!;
+      for (let k = 0; k < last; k++) {
+        const a = r.p[k];
+        const b = r.p[k + 1];
+        v1.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+        const len = v1.length();
+        q1.setFromUnitVectors(UP, len > 1e-6 ? v1.divideScalar(len) : UP);
+        mat.compose(v2.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q1, scale.set(1, Math.max(len, 1e-4), 1));
+        cable.setMatrixAt(k, mat);
+      }
+      cable.instanceMatrix.needsUpdate = true;
+
+      // Light: on, flickering, or out.
+      const want = s.torn ? 0 : 1;
+      if (s.flicker > 0) {
+        s.flicker = Math.max(0, s.flicker - dt);
+        s.power = Math.random() < 0.5 ? 0.15 : want;
+        if (s.flicker === 0) s.power = want;
+      } else s.power += (want - s.power) * Math.min(1, dt * (s.hang !== null ? 3 : 10));
+      if (Math.abs(s.power - want) < 0.005 && !s.flicker) s.power = want;
+      m.glass[i].emissiveIntensity = 0.05 + 1.6 * s.power;
+      m.glowMat[i].opacity = 0.55 * s.power;
+      m.poolMat[i].opacity = 0.16 * s.power;
+      if (part.light) part.light.intensity = 1.6 * s.power;
+      part.pool!.position.set(part.fixture!.position.x, 0.004, part.fixture!.position.z);
+
+      // Shards: a short burst, then they fade (no lasting physics).
+      if (s.shards && part.shards) {
+        s.shardT += dt;
+        for (const [k, sh] of s.shards.entries()) {
+          sh.v[1] -= 9.81 * dt;
+          for (let a = 0; a < 3; a++) sh.p[a] += sh.v[a] * dt;
+          if (sh.p[1] < 0.004) {
+            sh.p[1] = 0.004;
+            sh.v[1] *= -0.25;
+            sh.v[0] *= 0.55;
+            sh.v[2] *= 0.55;
+            sh.spin *= 0.5;
+          }
+          sh.angle += sh.spin * dt;
+          mat.compose(v1.set(...sh.p), q1.setFromAxisAngle(sh.axis, sh.angle), v2.setScalar(sh.s));
+          part.shards.setMatrixAt(k, mat);
+        }
+        part.shards.instanceMatrix.needsUpdate = true;
+        part.shards.visible = true;
+        m.shard[i].opacity = 0.9 * Math.max(0, 1 - Math.max(0, s.shardT - 2.6) / 0.5);
+        if (s.shardT > 3.1) {
+          s.shards = null;
+          part.shards.visible = false;
+        }
+      }
+
+      // Changed: torn, or still swinging 3 s after it was let go.
+      s.swingT = !s.torn && !s.grab && swing(r) > 0.03 ? s.swingT + dt : 0;
+      const changed = s.torn || s.swingT > 3;
+      if (changed !== s.changed) {
+        s.changed = changed;
+        setChanged(LAMPS[i].id, changed);
+      }
+    }
+  });
+
+  const high = quality === "high";
+  return (
+    <group ref={root}>
+      {LAMPS.map((lamp, i) => {
+        const s = () => sims[i];
+        return (
+          <group key={lamp.id}>
+            {/* Ceiling canopy */}
+            <mesh position={[lamp.anchor[0], lamp.anchor[1] - 0.012, lamp.anchor[2]]} material={m.brass}>
+              <cylinderGeometry args={[0.05, 0.06, 0.024, 24]} />
+            </mesh>
+            <instancedMesh
+              ref={(c) => {
+                parts.current[i].cable = c;
+                if (c) {
+                  // Hang straight at first; frames update it only while the lamp moves.
+                  const seg = lamp.length / SEGMENTS;
+                  for (let k = 0; k < SEGMENTS; k++)
+                    c.setMatrixAt(k, new THREE.Matrix4().compose(new THREE.Vector3(lamp.anchor[0], lamp.anchor[1] - seg * (k + 0.5), lamp.anchor[2]), new THREE.Quaternion(), new THREE.Vector3(1, seg, 1)));
+                  c.instanceMatrix.needsUpdate = true;
+                }
+              }}
+              args={[undefined, undefined, SEGMENTS]}
+              material={m.cord}
+              frustumCulled={false}
+            >
+              <cylinderGeometry args={[0.005, 0.005, 1, 6, 1, true]} />
+            </instancedMesh>
+            <group
+              name={lamp.id}
+              ref={(g) => {
+                parts.current[i].fixture = g;
+              }}
+              position={[lamp.anchor[0], lamp.anchor[1] - lamp.length, lamp.anchor[2]]}
+              onPointerOver={(e) => {
+                e.stopPropagation();
+                setCursor("grab");
+                const st = s();
+                // Brushing past a lamp makes it sway a little.
+                if (!st.torn && !reduced && performance.now() - st.hoverAt > 900) {
+                  st.hoverAt = performance.now();
+                  v1.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar((Math.random() < 0.5 ? -1 : 1) * 0.35);
+                  nudge(st.rope, [v1.x, 0, v1.z]);
+                }
+              }}
+              onPointerOut={() => setCursor("")}
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => {
+                const st = s();
+                if (st.torn) return e.stopPropagation();
+                drag(e, {
+                  start: (isTouch) => {
+                    const f = st.rope.p[st.rope.p.length - 1];
+                    st.offset = [f[0] - e.point.x, f[1] - e.point.y, f[2] - e.point.z];
+                    st.grab = [...f];
+                    st.rope.asleep = false;
+                    st.tear = tearState();
+                    st.lastDist = lamp.length;
+                    st.pull = 0;
+                    void isTouch;
+                    setDragging(true);
+                    setCursor("grabbing");
+                  },
+                  move: (pt) => {
+                    if (st.grab) st.grab = [pt.x + st.offset[0], pt.y + st.offset[1], pt.z + st.offset[2]];
+                  },
+                  end: (tap) => {
+                    st.grab = null;
+                    setDragging(false);
+                    if (tap && !st.torn) {
+                      v1.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(reduced ? 0.3 : 0.9);
+                      nudge(st.rope, [v1.x, 0, v1.z]);
+                    }
+                    setCursor(st.torn ? "" : "grab");
+                  },
+                });
+              }}
+            >
+              <mesh geometry={m.shade} material={m.metal} castShadow />
+              <mesh position-y={-0.012} material={m.brass}>
+                <cylinderGeometry args={[0.018, 0.018, 0.03, 16]} />
+              </mesh>
+              <mesh
+                ref={(g) => {
+                  parts.current[i].glass = g;
+                }}
+                position-y={-0.115}
+                material={m.glass[i]}
+              >
+                <sphereGeometry args={[0.07, 24, 16]} />
+              </mesh>
+              <sprite
+                ref={(g) => {
+                  parts.current[i].glow = g;
+                }}
+                position-y={-0.12}
+                scale={0.75}
+                material={m.glowMat[i]}
+              />
+              {high && (
+                <pointLight
+                  ref={(l) => {
+                    parts.current[i].light = l;
+                  }}
+                  position-y={-0.14}
+                  intensity={1.6}
+                  distance={3}
+                  decay={2}
+                  color={WARM}
+                />
+              )}
+              {/* Hit area a bit larger than the shade, easier on touch. */}
+              <mesh position-y={-0.08} visible={false}>
+                <sphereGeometry args={[0.17, 8, 6]} />
+              </mesh>
+            </group>
+            <mesh
+              ref={(g) => {
+                parts.current[i].pool = g;
+              }}
+              rotation-x={-Math.PI / 2}
+              position={[lamp.anchor[0], 0.004, lamp.anchor[2]]}
+              scale={1.7}
+              material={m.poolMat[i]}
+              raycast={() => null}
+            >
+              <planeGeometry />
+            </mesh>
+            <instancedMesh
+              ref={(c) => {
+                parts.current[i].shards = c;
+              }}
+              args={[m.shardGeo, m.shard[i], SHARDS]}
+              visible={false}
+              frustumCulled={false}
+              raycast={() => null}
+            />
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Station hover glow (brief §2): a soft light comes on and a bright pulse runs around
+// the station's outline. Fades in and out; costs nothing while hidden.
+
+const glowVertex = /* glsl */ `
+varying vec2 vUv;
+varying float vFacing;
+void main() {
+  vUv = uv;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vFacing = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
+  gl_Position = projectionMatrix * mv;
+}`;
+const glowFragment = /* glsl */ `
+uniform float uTime;
+uniform float uFade;
+uniform float uHalo;
+uniform vec3 uA;
+uniform vec3 uB;
+varying vec2 vUv;
+varying float vFacing;
+void main() {
+  float u = vUv.x;
+  float h1 = pow(1.0 - fract(u - uTime * 0.18), 7.0);
+  float h2 = pow(1.0 - fract(u + 0.5 - uTime * 0.18), 7.0);
+  vec3 col = mix(uA, uB, 0.5 + 0.5 * sin(u * 12.566 - uTime * 0.8));
+  float a = (0.28 + 2.4 * (h1 + h2)) * uFade;
+  if (uHalo > 0.5) a *= 0.32 * pow(vFacing, 1.6);
+  gl_FragColor = vec4(col * a, 1.0);
+}`;
+
+function roundedRect(w: number, h: number, r: number): THREE.Vector3[] {
+  const pts: THREE.Vector3[] = [];
+  const corners: [number, number, number][] = [[w / 2 - r, h / 2 - r, 0], [-w / 2 + r, h / 2 - r, Math.PI / 2], [-w / 2 + r, -h / 2 + r, Math.PI], [w / 2 - r, -h / 2 + r, (3 * Math.PI) / 2]];
+  for (const [cx, cy, a0] of corners) for (let k = 0; k <= 6; k++) pts.push(new THREE.Vector3(cx + Math.cos(a0 + (k / 6) * (Math.PI / 2)) * r, cy + Math.sin(a0 + (k / 6) * (Math.PI / 2)) * r, 0));
+  return pts;
+}
+
+type GlowDef = { id: StationId; paths: THREE.Vector3[][]; pos: V3; rotY: number; a: string; b: string; light: V3 };
+const GLOWS: GlowDef[] = [
+  {
+    id: "arcade",
+    paths: [CABINET_HALF + CABINET_SIDE + 0.012, -CABINET_HALF - CABINET_SIDE - 0.012].map((x) => CABINET_PROFILE.map(([z, y]) => new THREE.Vector3(x, y + (y === 0 ? 0.01 : 0), z + 0.005))),
+    pos: ARCADE.pos,
+    rotY: ARCADE.rotY,
+    a: "#3ae8ff",
+    b: "#ff4fa3",
+    light: arcadeToWorld([0, 1.55, 0.75]),
+  },
+  {
+    id: "computer",
+    paths: [roundedRect(SURFACES.computer.w + 0.075, SURFACES.computer.h + 0.075, 0.025)],
+    pos: [SURFACES.computer.center[0], SURFACES.computer.center[1], SURFACES.computer.center[2] + 0.004],
+    rotY: 0,
+    a: "#7fb2ff",
+    b: "#c58bff",
+    light: [0.25, 1.4, -1.95],
+  },
+  {
+    id: "whiteboard",
+    paths: [roundedRect(WHITEBOARD.w + 0.11, WHITEBOARD.h + 0.11, 0.03)],
+    pos: [WHITEBOARD.pos[0] + Math.sin(WHITEBOARD.rotY) * 0.012, WHITEBOARD.pos[1], WHITEBOARD.pos[2] + Math.cos(WHITEBOARD.rotY) * 0.012],
+    rotY: WHITEBOARD.rotY,
+    a: "#ffd9a8",
+    b: "#7fb2ff",
+    light: [2.3 + Math.sin(WHITEBOARD.rotY) * 1.2, 2.1, -1.95 + Math.cos(WHITEBOARD.rotY) * 1.2],
+  },
+];
+
+export function StationGlow({ glow, quality, reduced }: { glow: StationId | null; quality: Quality; reduced: boolean }) {
+  const high = quality === "high";
+  const items = useMemo(
+    () =>
+      GLOWS.map((g) => {
+        const uniforms = (halo: number) => ({ uTime: { value: 0 }, uFade: { value: 0 }, uHalo: { value: halo }, uA: { value: new THREE.Color(g.a).multiplyScalar(1.6) }, uB: { value: new THREE.Color(g.b).multiplyScalar(1.6) } });
+        const mat = (halo: number) => new THREE.ShaderMaterial({ vertexShader: glowVertex, fragmentShader: glowFragment, uniforms: uniforms(halo), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+        const curves = g.paths.map((p) => new THREE.CatmullRomCurve3(p, true, "catmullrom", g.id === "arcade" ? 0.05 : 0.5));
+        return {
+          g,
+          core: mat(0),
+          halo: mat(1),
+          coreGeo: curves.map((c) => new THREE.TubeGeometry(c, 220, 0.0055, 6, true)),
+          haloGeo: curves.map((c) => new THREE.TubeGeometry(c, 220, 0.03, 10, true)),
+          fade: 0,
+        };
+      }),
+    [],
+  );
+  useEffect(
+    () => () => {
+      for (const it of items) for (const x of [it.core, it.halo, ...it.coreGeo, ...it.haloGeo]) x.dispose();
+    },
+    [items],
+  );
+  const groups = useRef<(THREE.Group | null)[]>([]);
+  const lights = useRef<(THREE.PointLight | null)[]>([]);
+  useFrame(({ clock }, delta) => {
+    for (const [i, it] of items.entries()) {
+      const want = glow === it.g.id ? 1 : 0;
+      if (want === 0 && it.fade === 0) continue;
+      it.fade += (want - it.fade) * Math.min(1, delta * (want ? 5 : 4));
+      if (Math.abs(want - it.fade) < 0.003) it.fade = want;
+      const t = reduced ? 0.7 : clock.elapsedTime;
+      for (const mtl of [it.core, it.halo]) {
+        mtl.uniforms.uTime.value = t;
+        mtl.uniforms.uFade.value = it.fade;
+      }
+      const g = groups.current[i];
+      if (g) g.visible = it.fade > 0;
+      const l = lights.current[i];
+      if (l) l.intensity = it.fade * 2.4;
+    }
+  });
+  return (
+    <>
+      {items.map((it, i) => (
+        <group key={it.g.id}>
+          <group
+            ref={(g) => {
+              groups.current[i] = g;
+            }}
+            position={it.g.pos}
+            rotation-y={it.g.rotY}
+            visible={false}
+          >
+            {it.coreGeo.map((geo, k) => (
+              <mesh key={k} geometry={geo} material={it.core} raycast={() => null} />
+            ))}
+            {it.haloGeo.map((geo, k) => (
+              <mesh key={`h${k}`} geometry={geo} material={it.halo} raycast={() => null} />
+            ))}
+          </group>
+          {high && (
+            <pointLight
+              ref={(l) => {
+                lights.current[i] = l;
+              }}
+              position={it.g.light}
+              intensity={0}
+              distance={2.6}
+              decay={2}
+              color={it.g.a}
+            />
+          )}
+        </group>
+      ))}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Reactive furniture (tier C): hover or click gives a small spring, then it settles.
+
+export type ReactKind = "squash" | "sway" | "tilt";
+
+export function Reactive({ kind, reduced, children, ...group }: { kind: ReactKind; reduced: boolean; children: ReactNode } & Omit<ThreeElements["group"], "children">) {
+  const ref = useRef<THREE.Group>(null);
+  const st = useRef({ x: 0, v: 0, hoverAt: 0 });
+  const kick = (amount: number) => {
+    if (reduced) return;
+    st.current.v += amount;
+  };
+  useFrame((_, delta) => {
+    const s = st.current;
+    if (Math.abs(s.x) < 1e-4 && Math.abs(s.v) < 1e-4) return;
+    const dt = Math.min(delta, 1 / 30);
+    // Underdamped spring: a couple of wobbles, then rest.
+    s.v += (-160 * s.x - 7 * s.v) * dt;
+    s.x += s.v * dt;
+    const g = ref.current;
+    if (!g) return;
+    if (kind === "squash") g.scale.set(1 + s.x * 0.5, 1 - s.x, 1 + s.x * 0.5);
+    else if (kind === "sway") g.rotation.z = s.x * 1.4;
+    else g.rotation.z = s.x * 1.2;
+    if (Math.abs(s.x) < 1e-4 && Math.abs(s.v) < 1e-4) {
+      s.x = s.v = 0;
+      g.scale.set(1, 1, 1);
+      g.rotation.z = 0;
+    }
+  });
+  return (
+    <group
+      ref={ref}
+      {...group}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        setCursor("pointer");
+        if (performance.now() - st.current.hoverAt > 700) {
+          st.current.hoverAt = performance.now();
+          kick(0.12);
+        }
+      }}
+      onPointerOut={() => setCursor("")}
+      onClick={(e) => {
+        e.stopPropagation();
+        kick(0.4);
+      }}
+    >
+      {children}
+    </group>
+  );
+}
+
+/** Enables layer 1 on the camera and the raycaster, once. */
+export function LiveLayer() {
+  const camera = useThree((s) => s.camera);
+  const raycaster = useThree((s) => s.raycaster);
+  useLayoutEffect(() => {
+    camera.layers.enable(LIVE_LAYER);
+    raycaster.layers.enable(LIVE_LAYER);
+  }, [camera, raycaster]);
+  return null;
+}

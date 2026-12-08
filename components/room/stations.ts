@@ -17,8 +17,12 @@ export const FOV = 45;
 export const dockPx = (height: number) => (height < 500 ? 60 : 84);
 export const TOP_PX = 12;
 
-/** A flat rectangle the camera frames head-on: centre, facing direction, up, size in metres. */
-export type Surface = { center: Vec3; normal: Vec3; up: Vec3; w: number; h: number };
+/**
+ * A flat rectangle the camera frames head-on: centre, facing direction, up, size in metres.
+ * `below` widens the framing under the rectangle (the arcade's joystick and buttons) without
+ * changing the rectangle the station panel is pinned to.
+ */
+export type Surface = { center: Vec3; normal: Vec3; up: Vec3; w: number; h: number; below?: number };
 
 export const ARCADE = { pos: [-2.35, 0, -2.15] as Vec3, rotY: 0.55, screenTilt: 0.2 };
 const tilt = ARCADE.screenTilt;
@@ -30,6 +34,8 @@ export function arcadeToWorld([x, y, z]: Vec3): Vec3 {
 }
 const arcadeDir = ([x, y, z]: Vec3): Vec3 => [x * cosR + z * sinR, y, -x * sinR + z * cosR];
 export const ARCADE_SCREEN_LOCAL = { center: [0, 1.36, 0.215] as Vec3, w: 0.6, h: 0.45 };
+/** Extra framing under the arcade screen so the joystick and buttons stay in view. */
+export const ARCADE_CONTROLS_BELOW = 0.16;
 
 /** Freestanding whiteboard in the right-back corner, mirroring the cabinet. */
 export const WHITEBOARD = { pos: [2.3, 1.45, -1.95] as Vec3, rotY: -0.6, w: 2.1, h: 1.2 };
@@ -41,6 +47,7 @@ export const SURFACES: Record<StationId, Surface> = {
     up: arcadeDir([0, Math.cos(tilt), -Math.sin(tilt)]),
     w: ARCADE_SCREEN_LOCAL.w,
     h: ARCADE_SCREEN_LOCAL.h,
+    below: ARCADE_CONTROLS_BELOW,
   },
   computer: { center: [0.25, 1.14, -2.6], normal: [0, 0, 1], up: [0, 1, 0], w: 0.92, h: 0.52 },
   whiteboard: {
@@ -73,16 +80,34 @@ export function fitDistance(w: number, h: number, fovDeg: number, aspect: number
  */
 export function poseFor(station: StationId | null, width: number, height: number, fovDeg = FOV) {
   const s = station ? SURFACES[station] : OVERVIEW;
+  const below = s.below ?? 0;
   const dock = dockPx(height);
   const freeH = Math.max(1, height - dock - TOP_PX);
   // Height must fit the free band (freeH of height); width uses the full viewport.
-  const fit = fitDistance(s.w, (s.h * height) / freeH, fovDeg, width / height, station ? 1.06 : 1);
+  const fit = fitDistance(s.w, ((s.h + below) * height) / freeH, fovDeg, width / height, station ? 1.06 : 1);
   // Tall phone screens would back the overview out of the room; crop the sides instead.
   const d = station ? fit : Math.min(fit, 6);
   // Visible world height at d covers the full viewport; move the frame up by the dock's share.
   const visibleH = 2 * d * Math.tan((fovDeg * Math.PI) / 360);
   const shift = (((dock - TOP_PX) / 2) / height) * visibleH;
-  const target: Vec3 = [0, 1, 2].map((i) => s.center[i] - s.up[i] * shift) as Vec3;
+  const target: Vec3 = [0, 1, 2].map((i) => s.center[i] - s.up[i] * (shift + below / 2)) as Vec3;
   const position: Vec3 = [0, 1, 2].map((i) => target[i] + s.normal[i] * d) as Vec3;
   return { position, target };
+}
+
+/**
+ * Where the open station panel goes, from the surface's projected bounds (CSS px). On small
+ * screens a panel gets at least ~320 px of height: it normally grows down, but the arcade's
+ * grows up over the marquee so its joystick and buttons below stay visible.
+ */
+export function panelRect(x0: number, y0: number, x1: number, y1: number, width: number, height: number, growUp = false) {
+  const left = Math.max(8, x0);
+  const w = Math.min(width - 8, x1) - left;
+  const dock = dockPx(height);
+  const minH = Math.min(320, height - dock - TOP_PX);
+  let top = Math.max(TOP_PX, y0);
+  const bottom = Math.min(height - dock, y1);
+  if (!growUp) return { left, top, width: w, height: Math.max(bottom - top, minH) };
+  if (bottom - top < minH) top = Math.max(TOP_PX, bottom - minH);
+  return { left, top, width: w, height: bottom - top };
 }
