@@ -14,7 +14,8 @@
     "test:e2e:smoke": "node --test --test-concurrency=1 e2e/seo.spec.mjs e2e/analytics-loading.spec.mjs e2e/consent.spec.mjs e2e/bubble-scroll.spec.mjs e2e/bubble-tail.spec.mjs e2e/bubble-rest.spec.mjs e2e/popup-no-move.spec.mjs e2e/room.spec.mjs",
     "smoke": "node scripts/smoke.mjs",
     "fetch-project-images": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --import ./tests/resolve-ts.mjs scripts/fetch-project-images.ts",
-    "prebuild": "npm run fetch-project-images"
+    "fetch-github": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --import ./tests/resolve-ts.mjs scripts/fetch-github.ts",
+    "prebuild": "npm run fetch-project-images && npm run fetch-github"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.0",

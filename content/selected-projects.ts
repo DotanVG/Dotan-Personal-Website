@@ -44,3 +44,52 @@ export const selectedProjects: SelectedProject[] = [
     sourceUrl: "https://github.com/DotanVG/react-node-url-metadata-fetcher",
   },
 ];
+
+/**
+ * More public work, shown only inside the 3D room: Dotkemon on the arcade, the rest on the
+ * desk computer. Descriptions come from each project's own public page or repository.
+ * Their hosts refuse iframes (itch.io, GitHub), so the computer links out to them.
+ */
+export type RoomProject = Pick<Project, "title" | "description" | "tags"> & {
+  url: string;
+  sourceUrl?: string;
+  /** Crop wide key art to the 16:9 tile instead of letterboxing it. */
+  cover?: boolean;
+};
+
+export const roomProjects: RoomProject[] = [
+  {
+    title: "Dotkemon",
+    description: "A free 2.5D platform fighter: Choochā, Pashosh and Sūshi brawl in the browser, online with friends, with phones as controllers.",
+    tags: ["Godot", "Multiplayer"],
+    url: "https://dotkemon.vercel.app/",
+    cover: true,
+  },
+  {
+    title: "KalMag Mixer",
+    description: "A musical puzzle loop-platformer built in Unity for GMTK Game Jam 2025.",
+    tags: ["Unity", "C#", "Game jam"],
+    url: "https://dotanv.itch.io/kalmagmixer",
+    sourceUrl: "https://github.com/DotanVG/KalMagMixer",
+  },
+  {
+    title: "Whack-A-Meteor",
+    description: "A Unity 2D space shooter, and the first step of Dotan's game development journey.",
+    tags: ["Unity", "C#"],
+    url: "https://dotanv.itch.io/whack-a-meteor",
+    sourceUrl: "https://github.com/DotanVG/Whack-A-Meteor-2D-Space-Shooter",
+  },
+  {
+    title: "Poseidon's Bubble Jam",
+    description: "A PICO-8 game made for Global Game Jam 2025.",
+    tags: ["PICO-8", "Game jam"],
+    url: "https://dotanv.itch.io/poseidons-bubble-jam",
+  },
+  {
+    title: "Video Director skill",
+    description: "A Claude Code skill that directs and edits videos on HyperFrames: trailers, promos, social cuts and beat-synced edits.",
+    tags: ["Claude Code", "AI", "Video"],
+    url: "https://github.com/DotanVG/video-director-skill",
+    sourceUrl: "https://github.com/DotanVG/video-director-skill",
+  },
+];
