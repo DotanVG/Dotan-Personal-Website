@@ -146,6 +146,12 @@ export function whiteboard(hand: string, w: number, h: number) {
   return tex(c);
 }
 
+/**
+ * A canvas texture never needs the full 1200 px art: ask Next's image optimizer for a
+ * resized AVIF/WebP (one of its allowed widths), the same way next/image would.
+ */
+export const sizedSrc = (src: string, width: 384 | 640 | 828) => `/_next/image?url=${encodeURIComponent(src)}&w=${width}&q=75`;
+
 function loadImage(src: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
@@ -201,7 +207,7 @@ export function monitorScreen(sans: string) {
   void Promise.all(
     deskProjects.map((p) => {
       const src = selectedProjectImages[p.url]?.src;
-      return src ? loadImage(src).catch(() => null) : Promise.resolve(null);
+      return src ? loadImage(sizedSrc(src, 828)).catch(() => null) : Promise.resolve(null);
     }),
   ).then(draw);
   return t;
@@ -245,6 +251,6 @@ export function arcadeScreen(mono: string) {
     t.needsUpdate = true;
   };
   draw([]);
-  void Promise.all(games.map((game) => (game.image ? loadImage(game.image.src).catch(() => null) : Promise.resolve(null)))).then(draw);
+  void Promise.all(games.map((game) => (game.image ? loadImage(sizedSrc(game.image.src, 384)).catch(() => null) : Promise.resolve(null)))).then(draw);
   return t;
 }

@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import type { Quality } from "./quality";
 import { ARCADE, ARCADE_SCREEN_LOCAL, SURFACES, WHITEBOARD, type StationId } from "./stations";
-import { arcadeScreen, glowSprite, monitorScreen, neon, rug, whiteboard, woodFloor } from "./textures";
+import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
 import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, CONTROL_PANEL, LOUNGE, POSTERS } from "./layout";
 import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
 import { breathe, neonLevel } from "./flicker";
@@ -137,7 +137,7 @@ export function Room({ quality, fonts, reduced, touch, hovered, glow, onHover, o
       </Reactive>
       <Posters reduced={reduced} />
       <GrabProps reduced={reduced} mats={propMats} />
-      <PendantLamps quality={quality} reduced={reduced} touch={touch} />
+      <PendantLamps reduced={reduced} touch={touch} />
       <StationGlow glow={glow} quality={quality} reduced={reduced} />
 
       <ContactShadows frames={1} position={[0, 0.002, 0]} scale={[W, D]} blur={2.4} far={1.6} opacity={0.65} resolution={high ? 512 : 256} color="#000" />
@@ -559,7 +559,7 @@ function Posters({ reduced }: { reduced: boolean }) {
     const loader = new THREE.TextureLoader();
     return POSTERS.map((p) => {
       const src = selectedProjectImages[p.url]?.src;
-      const map = src ? loader.load(src) : null;
+      const map = src ? loader.load(sizedSrc(src, 640)) : null;
       if (map) {
         map.colorSpace = THREE.SRGBColorSpace;
         map.anisotropy = 4;

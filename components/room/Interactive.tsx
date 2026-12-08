@@ -455,7 +455,7 @@ const lampSim = (i: number): LampSim => {
   };
 };
 
-export function PendantLamps({ quality, reduced, touch }: { quality: Quality; reduced: boolean; touch: boolean }) {
+export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: boolean }) {
   const root = useRef<THREE.Group>(null);
   useLiveLayer(root);
   const sims = useMemo(() => LAMPS.map((_, i) => lampSim(i)), []);
@@ -465,8 +465,9 @@ export function PendantLamps({ quality, reduced, touch }: { quality: Quality; re
   const camera = useThree((s) => s.camera);
   const tearAt = touch ? TEAR_AT.touch : TEAR_AT.mouse;
 
-  const parts = useRef<{ fixture: THREE.Group | null; glass: THREE.Mesh | null; glow: THREE.Sprite | null; pool: THREE.Mesh | null; light: THREE.PointLight | null; shards: THREE.InstancedMesh | null; cable: THREE.InstancedMesh | null }[]>(
-    LAMPS.map(() => ({ fixture: null, glass: null, glow: null, pool: null, light: null, shards: null, cable: null })),
+  // No real-time light per lamp: bulb, glow and floor pool carry the look at a fraction of the cost.
+  const parts = useRef<{ fixture: THREE.Group | null; glass: THREE.Mesh | null; glow: THREE.Sprite | null; pool: THREE.Mesh | null; shards: THREE.InstancedMesh | null; cable: THREE.InstancedMesh | null }[]>(
+    LAMPS.map(() => ({ fixture: null, glass: null, glow: null, pool: null, shards: null, cable: null })),
   );
   const m = useMemo(() => {
     const shade = new THREE.LatheGeometry(
@@ -670,7 +671,6 @@ export function PendantLamps({ quality, reduced, touch }: { quality: Quality; re
       m.glass[i].emissiveIntensity = 0.05 + 1.6 * s.power;
       m.glowMat[i].opacity = 0.55 * s.power;
       m.poolMat[i].opacity = 0.16 * s.power;
-      if (part.light) part.light.intensity = 1.6 * s.power;
       part.pool!.position.set(part.fixture!.position.x, 0.004, part.fixture!.position.z);
 
       // Shards: a short burst, then they fade (no lasting physics).
@@ -709,7 +709,6 @@ export function PendantLamps({ quality, reduced, touch }: { quality: Quality; re
     }
   });
 
-  const high = quality === "high";
   return (
     <group ref={root}>
       {LAMPS.map((lamp, i) => {
@@ -808,18 +807,6 @@ export function PendantLamps({ quality, reduced, touch }: { quality: Quality; re
                 scale={0.75}
                 material={m.glowMat[i]}
               />
-              {high && (
-                <pointLight
-                  ref={(l) => {
-                    parts.current[i].light = l;
-                  }}
-                  position-y={-0.14}
-                  intensity={1.6}
-                  distance={3}
-                  decay={2}
-                  color={WARM}
-                />
-              )}
               {/* Hit area a bit larger than the shade, easier on touch. */}
               <mesh position-y={-0.08} visible={false}>
                 <sphereGeometry args={[0.17, 8, 6]} />
@@ -948,8 +935,25 @@ export function StationGlow({ glow, quality, reduced }: { glow: StationId | null
     [items],
   );
   const groups = useRef<(THREE.Group | null)[]>([]);
-  const lights = useRef<(THREE.PointLight | null)[]>([]);
+  // One light shared by the three stations (each extra light costs every material's shader).
+  // It fades out, moves to the newly hovered station, then fades in.
+  const light = useRef<THREE.PointLight>(null);
+  const lightAt = useRef<number>(-1);
   useFrame(({ clock }, delta) => {
+    const l = light.current;
+    if (l) {
+      const want = GLOWS.findIndex((g) => g.id === glow);
+      if (want !== lightAt.current && l.intensity > 0.05) l.intensity *= Math.exp(-delta * 14);
+      else {
+        if (want !== lightAt.current && want >= 0) {
+          lightAt.current = want;
+          l.position.set(...GLOWS[want].light);
+          l.color.set(GLOWS[want].a);
+        }
+        const target = want >= 0 && want === lightAt.current ? 2.4 : 0;
+        l.intensity += (target - l.intensity) * Math.min(1, delta * 5);
+      }
+    }
     for (const [i, it] of items.entries()) {
       const want = glow === it.g.id ? 1 : 0;
       if (want === 0 && it.fade === 0) continue;
@@ -962,8 +966,6 @@ export function StationGlow({ glow, quality, reduced }: { glow: StationId | null
       }
       const g = groups.current[i];
       if (g) g.visible = it.fade > 0;
-      const l = lights.current[i];
-      if (l) l.intensity = it.fade * 2.4;
     }
   });
   return (
@@ -985,20 +987,9 @@ export function StationGlow({ glow, quality, reduced }: { glow: StationId | null
               <mesh key={`h${k}`} geometry={geo} material={it.halo} raycast={() => null} />
             ))}
           </group>
-          {high && (
-            <pointLight
-              ref={(l) => {
-                lights.current[i] = l;
-              }}
-              position={it.g.light}
-              intensity={0}
-              distance={2.6}
-              decay={2}
-              color={it.g.a}
-            />
-          )}
         </group>
       ))}
+      {high && <pointLight ref={light} intensity={0} distance={2.6} decay={2} />}
     </>
   );
 }
