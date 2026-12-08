@@ -147,7 +147,8 @@ function CameraRig({ station, reduced, onSettled }: RigProps) {
   }, [goal]);
   useFrame(({ clock, pointer }, delta) => {
     const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), settled: false });
-    const k = reduced ? 1 : 1 - Math.exp(-Math.min(delta, 0.1) * 3.4);
+    // Wall-clock damping: a slow GPU (few frames per second) still arrives in about a second and a half.
+    const k = reduced ? 1 : 1 - Math.exp(-Math.min(delta, 1) * 3.4);
     s.base.lerp(goal.position, k);
     s.look.lerp(goal.target, k);
     const near = s.base.distanceToSquared(goal.position) < 1e-4 && s.look.distanceToSquared(goal.target) < 1e-4;

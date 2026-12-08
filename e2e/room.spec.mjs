@@ -20,7 +20,7 @@ async function openRoom(page, query = "?mode=explore") {
 }
 
 const settled = (page, station) =>
-  page.waitForSelector(`[data-room][data-station="${station}"][data-settled="true"]`, { timeout: 15000 });
+  page.waitForSelector(`[data-room][data-station="${station}"][data-settled="true"]`, { timeout: 30000 });
 const focusedText = (page) => page.evaluate(() => document.activeElement?.textContent?.trim());
 
 test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; games load only when picked", { timeout: 120000 }, async () => {
@@ -110,11 +110,20 @@ test("reduced motion: camera moves are instant cuts", { timeout: 90000 }, async 
   const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce" });
   try {
     await openRoom(page);
+    // Count animation frames, not ms (CI software GL can take seconds per frame). Includes Playwright polling latency.
     for (const key of ["ArrowRight", "ArrowRight", "ArrowRight"]) {
-      const t0 = Date.now();
+      await page.evaluate(() => {
+        window.__frames = 0;
+        const tick = () => {
+          window.__frames++;
+          window.__raf = requestAnimationFrame(tick);
+        };
+        window.__raf = requestAnimationFrame(tick);
+      });
       await page.keyboard.press(key);
-      await page.waitForSelector('[data-room][data-settled="true"]', { timeout: 2000 });
-      assert.ok(Date.now() - t0 < 600, `settled in ${Date.now() - t0} ms`);
+      await page.waitForSelector('[data-room][data-settled="true"]', { timeout: 30000 });
+      const frames = await page.evaluate(() => (cancelAnimationFrame(window.__raf), window.__frames));
+      assert.ok(frames <= 15, `cut in ${frames} frames (a flight takes ~90)`);
     }
     assert.equal(await attr(page, "station"), "whiteboard");
     assert.deepEqual(realErrors(logs), []);
