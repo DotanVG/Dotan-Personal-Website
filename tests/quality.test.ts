@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { QUALITY_WARMUP_S, createQualityGovernor } from "@/components/explore/quality";
+import { QUALITY_WARMUP_S, createQualityGovernor } from "@/components/room/quality";
 
 const run = (g: ReturnType<typeof createQualityGovernor>, fps: number, seconds: number) => {
   const changes: string[] = [];
