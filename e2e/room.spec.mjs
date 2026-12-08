@@ -55,7 +55,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     // A second game loads in the same player and keeps the fallback link.
     await panel.getByRole("button", { name: /Count Dawn/ }).click();
     assert.equal(await page.getByRole("link", { name: /Open in new tab/ }).getAttribute("href"), "https://count-dawn.vercel.app/");
-    assert.equal(await page.locator("iframe").count(), 0);
+    assert.equal(await panel.locator('iframe[title^="Count Dawn"]').getAttribute("src"), "https://count-dawn.vercel.app/");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await settled(page, "overview");
@@ -74,17 +74,6 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     await page.keyboard.press("Escape");
     await settled(page, "overview");
 
-    // Computer projects open lazily with the same external fallback.
-    await page.getByRole("button", { name: /^Computer:/ }).click();
-    const computer = page.locator('[data-room-panel="computer"]');
-    await computer.getByRole("button", { name: "Open project" }).click();
-    const project = computer.locator('iframe[title^="URL Metadata Fetcher"]');
-    assert.equal(await project.getAttribute("src"), "https://react-node-url-mdata-fetch-dotanv.netlify.app/");
-    await page.getByRole("button", { name: /Close project/ }).click();
-    assert.equal(await project.count(), 0);
-    await page.keyboard.press("Escape");
-    await settled(page, "overview");
-
     // Tab onto a station button previews it without opening.
     await page.keyboard.press("Tab");
     assert.equal(await focusedText(page), "Arcade");
@@ -95,7 +84,12 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     await page.keyboard.press("Enter");
     const desk = page.locator('[data-room-panel="computer"]');
     await desk.waitFor();
-    assert.equal(await desk.getByRole("link", { name: /Open live/ }).first().getAttribute("href"), "https://react-node-url-mdata-fetch-dotanv.netlify.app/");
+    assert.equal(await desk.locator("iframe").count(), 0);
+    await desk.getByRole("button", { name: "Open project" }).click();
+    const project = desk.locator('iframe[title^="URL Metadata Fetcher"]');
+    assert.equal(await project.getAttribute("src"), "https://react-node-url-mdata-fetch-dotanv.netlify.app/");
+    await page.getByRole("button", { name: /Close project/ }).click();
+    assert.equal(await project.count(), 0);
 
     assert.deepEqual(realErrors(logs), []);
   } finally {
