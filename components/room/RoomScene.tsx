@@ -237,39 +237,32 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
-  // Any station change un-settles at once, so nothing reads a stale "arrived" flag.
-  const go = useCallback((s: StationId | null) => {
-    setStation((cur) => {
-      if (cur !== s) setSettled(false);
-      return s;
-    });
+  // One place that moves between stations. A change un-settles at once, so nothing reads
+  // a stale "arrived" flag, and drops any open game.
+  const stationRef = useRef(station);
+  stationRef.current = station;
+  const go = useCallback((s: StationId | null, opened: boolean) => {
+    if (s !== stationRef.current) {
+      setSettled(false);
+      setGame(null);
+    }
+    setStation(s);
+    setOpen(opened);
   }, []);
 
-  const preview = useCallback(
-    (s: StationId | null) => {
-      setStation((cur) => {
-        if (cur !== s) {
-          setOpen(false);
-          setGame(null);
-        }
-        return cur;
-      });
-      go(s);
+  /** Focus or arrows: fly there without opening (an already-open station stays open). */
+  const preview = useCallback((s: StationId) => s !== stationRef.current && go(s, false), [go]);
+
+  const openStation = useCallback(
+    (s: StationId) => {
+      go(s, true);
+      trackEvent("room_station", { station: s });
     },
     [go],
   );
 
-  const openStation = useCallback((s: StationId) => {
-    go(s);
-    setOpen(true);
-    setGame(null);
-    trackEvent("room_station", { station: s });
-  }, [go]);
-
   const overview = useCallback(() => {
-    go(null);
-    setOpen(false);
-    setGame(null);
+    go(null, false);
     dock.current.overview?.focus();
   }, [go]);
 
