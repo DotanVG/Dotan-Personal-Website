@@ -5,6 +5,7 @@ import Image from "next/image";
 import { education } from "@/content/education";
 import { experience } from "@/content/experience";
 import { selectedProjectImages } from "@/content/selected-project-images";
+import { frameUrl } from "@/content/room-embed";
 import { site } from "@/content/site";
 import { cn } from "@/lib/cn";
 import { deskProjects, games, type Game } from "./games";
@@ -35,7 +36,6 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
               )}
               <span className="relative bg-gradient-to-t from-black/90 to-transparent px-3 pb-2 pt-6 text-[clamp(11px,1.9cqw,17px)] font-bold">
                 {g.title}
-                {!g.embed && <span className="ml-2 text-[0.75em] font-normal text-white/60">opens in a new tab</span>}
               </span>
             </button>
           </li>
@@ -45,7 +45,7 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
   );
 }
 
-export function GamePlayer({ game, onClose }: { game: Game; onClose: () => void }) {
+export function EmbedPlayer({ item, isGame, onClose }: { item: Pick<Game, "title" | "url">; isGame: boolean; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   useEffect(() => {
@@ -58,62 +58,43 @@ export function GamePlayer({ game, onClose }: { game: Game; onClose: () => void 
     if (document.fullscreenElement) return void document.exitFullscreen();
     const el = box.current;
     // iPhone Safari has no element fullscreen: a new tab is the closest thing.
-    if (!el?.requestFullscreen || !document.fullscreenEnabled) return void window.open(game.url, "_blank", "noopener");
-    el.requestFullscreen().catch(() => window.open(game.url, "_blank", "noopener"));
+    if (!el?.requestFullscreen || !document.fullscreenEnabled) return void window.open(item.url, "_blank", "noopener");
+    el.requestFullscreen().catch(() => window.open(item.url, "_blank", "noopener"));
   }
 
   const btn = "inline-flex min-h-9 items-center rounded-full border border-white/15 bg-white/5 px-3 text-xs font-medium text-white/85 transition hover:bg-white/15 hover:text-white";
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden rounded-[1.5%] bg-black font-sans text-white" data-game={game.title}>
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-[1.5%] bg-black font-sans text-white" data-game={isGame ? item.title : undefined}>
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2">
-        <h2 className="mr-auto truncate text-sm font-semibold">{game.title}</h2>
-        {game.embed && (
-          <button type="button" onClick={toggleFullscreen} className={btn} data-autofocus>
-            {full ? "Exit fullscreen" : "Fullscreen"}
-          </button>
-        )}
-        <a href={game.url} target="_blank" rel="noopener" className={btn}>
-          Open in new tab ↗
+        <h2 className="mr-auto truncate text-sm font-semibold">{item.title}</h2>
+        <button type="button" onClick={toggleFullscreen} className={btn} data-autofocus>
+          {full ? "Exit fullscreen" : "Fullscreen"}
+        </button>
+        <a href={item.url} target="_blank" rel="noopener" className={btn}>
+          Open in new tab
         </a>
-        <button type="button" onClick={onClose} className={btn} aria-label="Close game and go back to the game list">
+        <button type="button" onClick={onClose} className={btn} aria-label={isGame ? "Close game and go back to the game list" : "Close project and go back to the project list"}>
           Close
         </button>
       </div>
       <div ref={box} className="relative min-h-0 flex-1 bg-black">
-        {game.embed ? (
-          <iframe
-            src={game.url}
-            title={`${game.title} (playable game)`}
-            className="absolute inset-0 h-full w-full border-0"
-            loading="lazy"
-            allow="fullscreen; gamepad; autoplay; clipboard-write"
-            sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms allow-orientation-lock"
-            referrerPolicy="strict-origin-when-cross-origin"
-          />
-        ) : (
-          <div className="absolute inset-0 grid place-items-center overflow-y-auto p-4">
-            {game.image && <Image src={game.image.src} alt={game.image.alt} fill sizes="80vw" className="object-cover opacity-35 blur-[2px]" />}
-            <div className="relative max-w-md text-center">
-              {game.description && <p className="text-pretty text-sm leading-relaxed text-white/85">{game.description}</p>}
-              <a
-                href={game.url}
-                target="_blank"
-                rel="noopener"
-                data-autofocus
-                className="mt-4 inline-flex min-h-11 items-center rounded-full bg-[#3ae8ff] px-6 font-semibold text-black"
-              >
-                Play {game.title} ↗
-              </a>
-              <p className="mt-3 text-xs text-white/60">This game runs on its own site, so it opens in a new tab.</p>
-            </div>
-          </div>
-        )}
+        <iframe
+          src={frameUrl(item.url)}
+          title={item.title + (isGame ? " (playable game)" : " (live project)")}
+          className="absolute inset-0 h-full w-full border-0"
+          allow={isGame ? "fullscreen; gamepad; autoplay; clipboard-write" : "fullscreen; clipboard-write"}
+          sandbox={isGame
+            ? "allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms allow-orientation-lock"
+            : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"}
+          referrerPolicy="strict-origin-when-cross-origin"
+        />
       </div>
+      <p className="px-3 py-1 text-xs text-white/70">Not loading? Use Open in new tab above.</p>
     </div>
   );
 }
 
-export function ComputerPanel() {
+export function ComputerPanel({ onPick }: { onPick: (project: (typeof deskProjects)[number]) => void }) {
   const links = [
     ["GitHub", site.social.github],
     ["itch.io", site.social.itch],
@@ -150,9 +131,9 @@ export function ComputerPanel() {
                     ))}
                   </p>
                   <p className="mt-3 flex gap-2">
-                    <a href={p.url} target="_blank" rel="noopener" data-autofocus={i === 0 || undefined} className="inline-flex min-h-9 items-center rounded-full bg-white px-4 text-xs font-semibold text-black">
-                      Open live ↗
-                    </a>
+                    <button type="button" onClick={() => onPick(p)} data-autofocus={i === 0 || undefined} className="inline-flex min-h-9 items-center rounded-full bg-white px-4 text-xs font-semibold text-black">
+                      Open project
+                    </button>
                     <a href={p.sourceUrl} target="_blank" rel="noopener" className="inline-flex min-h-9 items-center rounded-full border border-white/25 px-4 text-xs font-semibold">
                       Source ↗
                     </a>
