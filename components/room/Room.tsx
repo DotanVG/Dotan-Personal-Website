@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useFrame, type ThreeEvent } from "@react-three/fiber";
-import { ContactShadows, Environment, Lightformer, RoundedBox } from "@react-three/drei";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { ContactShadows, RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import type { Quality } from "./quality";
-import { ARCADE, ARCADE_SCREEN_LOCAL, SURFACES, WHITEBOARD, type StationId } from "./stations";
+import { ARCADE, ARCADE_SCREEN_LOCAL, SURFACES, WHITEBOARD, type StationId, type Vec3 } from "./stations";
 import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
 import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, CONTROL_PANEL, LOUNGE, POSTERS } from "./layout";
 import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
@@ -117,12 +117,7 @@ export function Room({ quality, fonts, reduced, touch, hovered, glow, onHover, o
       <fog attach="fog" args={["#0b0908", 9, 18]} />
       <LiveLayer />
       <Lights high={high} m={m} reduced={reduced} />
-      <Environment resolution={high ? 256 : quality === "low" ? 128 : 64} frames={1} environmentIntensity={0.55}>
-        <Lightformer form="rect" intensity={2.2} color="#ffd9b0" position={[0, 4, 0]} rotation-x={Math.PI / 2} scale={[6, 4, 1]} />
-        <Lightformer form="rect" intensity={1.2} color="#9fb8ff" position={[-5, 1.5, 2]} rotation-y={Math.PI / 2} scale={[3, 2, 1]} />
-        <Lightformer form="rect" intensity={3} color={PINK} position={[0.25, 2.3, -4]} scale={[2, 0.4, 1]} />
-        <Lightformer form="rect" intensity={2} color={CYAN} position={[-4, 1.5, -2]} rotation-y={Math.PI / 2} scale={[1, 2, 1]} />
-      </Environment>
+      <RoomEnvironment />
 
       <Shell m={m} />
       <SlatWall m={m} />
@@ -143,6 +138,47 @@ export function Room({ quality, fonts, reduced, touch, hovered, glow, onHover, o
       <ContactShadows frames={1} position={[0, 0.002, 0]} scale={[W, D]} blur={2.4} far={1.6} opacity={0.65} resolution={high ? 512 : 256} color="#000" />
     </>
   );
+}
+
+/** Soft studio panels: [color, intensity, position, scale]. Each faces the room's centre. */
+const PANELS: [string, number, Vec3, Vec3][] = [
+  ["#ffd9b0", 2.2, [0, 4, 0], [6, 4, 1]],
+  ["#9fb8ff", 1.2, [-5, 1.5, 2], [3, 2, 1]],
+  [PINK, 3, [0.25, 2.3, -4], [2, 0.4, 1]],
+  [CYAN, 2, [-4, 1.5, -2], [1, 2, 1]],
+];
+
+/**
+ * Reflections: four emissive panels baked once into a PMREM environment map. Same look as
+ * drei's <Environment> with <Lightformer>s, without the HDR/EXR loaders it ships (~23 kB gz).
+ */
+function RoomEnvironment() {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  useLayoutEffect(() => {
+    const env = new THREE.Scene();
+    const geo = new THREE.PlaneGeometry();
+    for (const [color, intensity, pos, scale] of PANELS) {
+      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity), side: THREE.DoubleSide, toneMapped: false }));
+      mesh.position.set(...pos);
+      mesh.scale.set(...scale);
+      mesh.lookAt(0, 0, 0);
+      env.add(mesh);
+    }
+    const pmrem = new THREE.PMREMGenerator(gl);
+    // ponytail: fixed 256 px cube (three r170 has no size option), upgrade when three >= r171
+    const target = pmrem.fromScene(env, 0, 0.1, 100);
+    scene.environment = target.texture;
+    scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+    geo.dispose();
+    env.traverse((o) => (o as THREE.Mesh).isMesh && ((o as THREE.Mesh).material as THREE.Material).dispose());
+    return () => {
+      scene.environment = null;
+      target.dispose();
+    };
+  }, [gl, scene]);
+  return null;
 }
 
 function Lights({ high, m, reduced }: { high: boolean; m: Mats; reduced: boolean }) {

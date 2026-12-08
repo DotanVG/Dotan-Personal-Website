@@ -265,7 +265,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   // Ready once the precompiled scene has drawn its first frame.
   const onCompiled = useCallback(() => {
     setCompiled(true);
-    requestAnimationFrame(() => requestAnimationFrame(() => setReady(true)));
+    requestAnimationFrame(() => setReady(true)); // after the frame that draws the room
   }, []);
   const [lost, setLost] = useState(false);
   const [hidden, setHidden] = useState(false);
