@@ -213,7 +213,8 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
                 if (tap) {
                   // A tap is a small hop, never a move.
                   b.v = [0, reduced ? 0.6 : 1.1, 0];
-                  s.spin.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 6);
+                  // A little wobble on landing, never a turn: a tap must not count as a change.
+                  s.spin.set((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3);
                 } else {
                   s.spin.set(b.v[2] * 6, (Math.random() - 0.5) * 6, -b.v[0] * 6);
                   setDragging(false);
@@ -438,8 +439,10 @@ type LampSim = {
   flicker: number;
   shake: number;
   swingT: number;
-  /** Reset: cable lowering from the canopy (0..1), or null. */
+  /** Reset: 0..1 while the cable lowers from the canopy (or a swinging lamp eases home), else null. */
   hang: number | null;
+  /** Where a still-swinging lamp's points were when reset started. */
+  from: V3[] | null;
   changed: boolean;
   hoverAt: number;
 };
@@ -448,7 +451,7 @@ const lampSim = (i: number): LampSim => {
   const r = rope(LAMPS[i].anchor, LAMPS[i].length, SEGMENTS);
   return {
     rope: r, acc: 0, tear: tearState(), grab: null, offset: [0, 0, 0], lastDist: LAMPS[i].length, pull: 0, torn: false, fixture: null,
-    fq: new THREE.Quaternion(), glass: true, shards: null, shardT: 0, power: 1, flicker: 0, shake: 0, swingT: 0, hang: null, changed: false, hoverAt: 0,
+    fq: new THREE.Quaternion(), glass: true, shards: null, shardT: 0, power: 1, flicker: 0, shake: 0, swingT: 0, hang: null, from: null, changed: false, hoverAt: 0,
   };
 };
 
@@ -541,21 +544,11 @@ export function PendantLamps({ quality, reduced, touch }: { quality: Quality; re
     for (const [i, s] of sims.entries()) {
       if (!s.changed && !s.shards && s.rope.asleep) continue;
       const fresh = lampSim(i);
-      if (s.torn) {
-        // Re-hang: the cable lowers from the canopy and the light fades back in.
-        fresh.hang = 0;
-        fresh.power = 0;
-        fresh.rope.asleep = false;
-        // Start as a short straight cable (all points in one spot would fold into a zigzag).
-        const short = (LAMPS[i].length / SEGMENTS) * 0.02;
-        fresh.rope.p.forEach((p, k) => (p[1] = fresh.rope.prev[k][1] = LAMPS[i].anchor[1] - k * short));
-      } else {
-        // Still swinging: calm it down from where it is.
-        fresh.rope.p = s.rope.p.map((p) => [...p] as V3);
-        fresh.rope.prev = s.rope.p.map((p) => [...p] as V3);
-        fresh.rope.asleep = false;
+      fresh.hang = 0;
+      if (s.torn) fresh.power = 0; // re-hung: the cable lowers from the canopy, the light fades in
+      else {
+        fresh.from = s.rope.p.map((p) => [...p] as V3); // still swinging: eases home from where it is
         fresh.power = s.power;
-        fresh.hang = 1;
       }
       // Carried over so the frame loop reports the change back to "unchanged".
       fresh.changed = s.changed;
@@ -579,20 +572,25 @@ export function PendantLamps({ quality, reduced, touch }: { quality: Quality; re
       if (!busy) continue;
       const L = LAMPS[i].length;
       if (s.hang !== null) {
+        // Placed, not simulated: a cable unrolling from a point would fold into a zigzag.
         s.hang = Math.min(1, s.hang + dt / (reduced ? 0.01 : 0.7));
-        r.seg = (L / SEGMENTS) * Math.max(0.02, ease(s.hang));
-        r.asleep = false; // a slow unroll must not count as "still"
-        r.still = 0;
-        // Calm a swinging lamp.
-        for (const [k, p] of r.p.entries()) for (let a = 0; a < 3; a++) r.prev[k][a] += (p[a] - r.prev[k][a]) * 0.2;
+        const k = ease(s.hang);
+        const a = LAMPS[i].anchor;
+        for (let n = 0; n < r.p.length; n++) {
+          const y = a[1] - n * (L / SEGMENTS) * (s.from ? 1 : Math.max(0.02, k));
+          const from = s.from?.[n];
+          r.p[n] = from ? [from[0] + (a[0] - from[0]) * k, from[1] + (y - from[1]) * k, from[2] + (a[2] - from[2]) * k] : [a[0], y, a[2]];
+          r.prev[n] = [...r.p[n]];
+        }
+        r.asleep = true; // no simulation while placed
         if (s.hang >= 1) {
           s.hang = null;
-          r.seg = L / SEGMENTS;
+          s.from = null;
         }
       }
       // Fixed sub-steps keep the verlet stable at any frame rate.
       s.acc = Math.min(s.acc + dt, 0.1);
-      while (s.acc >= SUB) {
+      while (s.acc >= SUB && !r.asleep) {
         s.acc -= SUB;
         if (s.fixture) {
           const fb = s.fixture;

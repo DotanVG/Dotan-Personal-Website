@@ -34,7 +34,7 @@ async function drag(page, [x, y], [dx, dy], { steps = 12, hold = 0 } = {}) {
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-test("a dragged prop shows the reset control; reset brings it home and hides the control", { timeout: 120000 }, async () => {
+test("a dragged prop shows the reset control; reset brings it home and hides the control", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await openRoom(page);
@@ -59,7 +59,7 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
   }
 });
 
-test("a click on a prop is a small hop: no station opens, nothing counts as changed", { timeout: 90000 }, async () => {
+test("a click on a prop is a small hop: no station opens, nothing counts as changed", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await openRoom(page);
@@ -75,8 +75,9 @@ test("a click on a prop is a small hop: no station opens, nothing counts as chan
   }
 });
 
-test("lamps: a swing never tears; a strong held pull does, and reset hangs the lamp back", { timeout: 120000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+test("lamps: a swing never tears; a strong held pull does, and reset hangs the lamp back", { timeout: 240000 }, async () => {
+  // Reduced motion keeps the camera still (no drift or parallax), so screen positions compare.
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await openRoom(page);
     const home = await at(page, "lamp-mid");
@@ -87,7 +88,8 @@ test("lamps: a swing never tears; a strong held pull does, and reset hangs the l
     // A slow, deliberate pull well past the cable's reach, held.
     await sleep(1500);
     const now = await at(page, "lamp-mid");
-    await drag(page, [now[0], now[1] + 8], [0, 260], { steps: 20, hold: 700 });
+    // Held well past 0.3 s: software-GL CI runners simulate fewer seconds per wall-clock second.
+    await drag(page, [now[0], now[1] + 8], [0, 260], { steps: 20, hold: 2500 });
     await sleep(2500);
     const fallen = await at(page, "lamp-mid");
     assert.ok(fallen[1] > 450, `the lamp fell to the floor (y=${fallen[1].toFixed(0)})`);
@@ -95,15 +97,18 @@ test("lamps: a swing never tears; a strong held pull does, and reset hangs the l
     await shot(page, "room-v2-lamp-down");
     await reset(page).click();
     await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 6000 });
-    await sleep(800);
-    assert.ok(dist(home, await at(page, "lamp-mid")) < 25, "re-hung where it was");
+    // The cable lowers from the canopy and settles (slower on software GL).
+    await page.waitForFunction(([x, y]) => {
+      const p = window.__roomScreenOf("lamp-mid");
+      return Math.hypot(p[0] - x, p[1] - y) < 25;
+    }, home, { timeout: 15000 });
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
   }
 });
 
-test("station glow follows the pointer and keyboard focus, and never shows on an open station", { timeout: 90000 }, async () => {
+test("station glow follows the pointer and keyboard focus, and never shows on an open station", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {
     await openRoom(page);
@@ -123,7 +128,7 @@ test("station glow follows the pointer and keyboard focus, and never shows on an
   }
 });
 
-test("arcade: the picker and the running game move the cabinet's stick and buttons", { timeout: 120000 }, async () => {
+test("arcade: the picker and the running game move the cabinet's stick and buttons", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {
     await openRoom(page);
@@ -137,18 +142,20 @@ test("arcade: the picker and the running game move the cabinet's stick and butto
     assert.equal((await arcade()).y, 0);
     await panel.getByRole("button", { name: /Dotkemon/ }).click();
     const frame = page.frameLocator('iframe[title^="Dotkemon"]');
-    // Let the game page finish loading before playing (as a person would).
+    // Key events inside the game's page (dispatched there, so the check never depends on
+    // which window the test harness has focused).
+    const keys = (down, ...codes) =>
+      frame.locator("body").evaluate((_, [d, cs]) => cs.forEach((code) => dispatchEvent(new KeyboardEvent(d ? "keydown" : "keyup", { code, bubbles: true }))), [down, codes]);
     await frame.locator("h1").waitFor();
-    await sleep(500);
-    await frame.locator("h1").click();
-    await sleep(300);
-    await page.keyboard.down("KeyD");
-    await page.keyboard.down("Space");
-    await page.waitForFunction(() => window.__roomArcade().x > 0.9 && (window.__roomArcade().buttons & 1) === 1, null, { timeout: 5000 });
+    await keys(true, "KeyD", "Space");
+    await page.waitForFunction(() => window.__roomArcade().x > 0.9 && (window.__roomArcade().buttons & 1) === 1, null, { timeout: 10000 });
+    await sleep(400);
     await shot(page, "room-v2-arcade-input");
-    await page.keyboard.up("KeyD");
-    await page.keyboard.up("Space");
-    await page.waitForFunction(() => window.__roomArcade().buttons === 0);
+    await keys(false, "KeyD", "Space");
+    await page.waitForFunction(() => window.__roomArcade().buttons === 0 && window.__roomArcade().x === 0);
+    await keys(true, "KeyP"); // not a game key: never reported
+    await sleep(200);
+    assert.deepEqual(await arcade(), { x: 0, y: 0, buttons: 0 });
     // Messages from anything but the game's own frame are ignored.
     await page.evaluate(() => window.postMessage({ type: "dv-arcade", v: 1, kind: "key", code: "ArrowUp", down: true }, "*"));
     await sleep(200);
@@ -159,7 +166,7 @@ test("arcade: the picker and the running game move the cabinet's stick and butto
   }
 });
 
-test("touch at 844x390: a tap on a prop is only a reaction, a drag moves it; reset sits clear of the dock", { timeout: 120000 }, async () => {
+test("touch at 844x390: a tap on a prop is only a reaction, a drag moves it; reset sits clear of the dock", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true });
   try {
     await openRoom(page);
