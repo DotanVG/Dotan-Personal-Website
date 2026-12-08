@@ -53,7 +53,7 @@ export const SURFACES: Record<StationId, Surface> = {
 };
 
 /** Room-wide frame for the overview: looks in from the open front side. */
-const OVERVIEW: Surface = { center: [0, 1.2, -1.6], normal: [0, 0.15, 0.989], up: [0, 0.989, -0.15], w: 6.9, h: 2.5 };
+const OVERVIEW: Surface = { center: [0, 1.2, -1.6], normal: [0, 0.15, 0.989], up: [0, 0.989, -0.15], w: 7.5, h: 2.5 };
 
 export function cycleStation(current: StationId | null, dir: 1 | -1): StationId {
   if (current === null) return dir === 1 ? STATIONS[0] : STATIONS[STATIONS.length - 1];
