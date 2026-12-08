@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { FOV, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, poseFor } from "@/components/room/stations";
-import { GAME_ORIGINS, deskProjects, games } from "@/components/room/games";
+import { frameUrl, roomFrameOrigins } from "@/content/room-embed";
+import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
 
 test("arrow keys cycle the stations in order and wrap; the overview enters at either end", () => {
@@ -55,9 +56,34 @@ test("the arcade holds every game; the desk holds the other selected projects", 
   );
 });
 
-test("CSP frame-src allows exactly the arcade's game origins", () => {
+test("CSP frame-src allows exactly the room's project origins", () => {
   const config = readFileSync("next.config.ts", "utf8");
-  const frameSrc = config.match(/"frame-src ([^"]+)"/)?.[1].split(" ");
-  assert.deepEqual(frameSrc?.sort(), [...GAME_ORIGINS].sort());
+  assert.match(config, /"frame-src " \+ roomFrameOrigins/);
+  const frameSrc = roomFrameOrigins();
+  assert.deepEqual(frameSrc?.sort(), [...games, ...deskProjects].map((p) => new URL(p.url).origin).sort());
   assert.match(config, /"frame-ancestors 'none'"/, "the site itself still refuses to be framed");
+});
+
+test("only Preview builds can select an exact game deployment URL", () => {
+  const name = "NEXT_PUBLIC_ROOM_COUNT_DAWN";
+  const env = "NEXT_PUBLIC_VERCEL_ENV";
+  const before = [process.env[name], process.env[env]];
+  const publicUrl = "https://count-dawn.vercel.app/";
+  try {
+    process.env[env] = "preview";
+    const preview = "https://count-dawn-ab12-dotanvgs-projects.vercel.app/";
+    process.env[name] = preview;
+    assert.equal(frameUrl(publicUrl), preview);
+    assert.ok(roomFrameOrigins().includes(new URL(preview).origin));
+    process.env[name] = "https://unrelated.vercel.app/";
+    assert.throws(() => frameUrl(publicUrl), /Invalid room preview origin/);
+    process.env[env] = "production";
+    assert.equal(frameUrl(publicUrl), publicUrl);
+  } finally {
+    for (const [i, key] of [name, env].entries()) {
+      const value = before[i];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });

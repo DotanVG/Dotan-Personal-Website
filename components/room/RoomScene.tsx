@@ -8,7 +8,7 @@ import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { LoadingScreen } from "./LoadingScreen";
-import { ArcadePanel, ComputerPanel, GamePlayer, WhiteboardPanel } from "./Panels";
+import { ArcadePanel, ComputerPanel, EmbedPlayer, WhiteboardPanel } from "./Panels";
 import { createQualityGovernor, type Quality } from "./quality";
 import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
@@ -311,7 +311,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     setCanvasKey((k) => k + 1);
   }, []);
 
-  const paused = !!game?.embed || hidden;
+  const paused = !!game || hidden;
 
   return (
     <div
@@ -364,7 +364,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         >
           {station === "arcade" &&
             (game ? (
-              <GamePlayer game={game} onClose={() => setGame(null)} />
+              <EmbedPlayer item={game} isGame onClose={() => setGame(null)} />
             ) : (
               <ArcadePanel
                 onPick={(g) => {
@@ -373,7 +373,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
                 }}
               />
             ))}
-          {station === "computer" && <ComputerPanel />}
+          {station === "computer" && (game ? (
+            <EmbedPlayer item={game} isGame={false} onClose={() => setGame(null)} />
+          ) : <ComputerPanel onPick={setGame} />)}
           {station === "whiteboard" && <WhiteboardPanel className={hand.className} />}
         </div>
       )}

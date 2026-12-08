@@ -10,7 +10,7 @@ const attr = (page, name) => room(page).getAttribute(`data-${name}`);
 async function openRoom(page, query = "?mode=explore") {
   // Never load a real game in tests: a local stub stands in for every game origin.
   const gameRequests = [];
-  await page.route(/https:\/\/(count-dawn|beat-em-pie|orbital-breach|dotkemon)\.vercel\.app\//, (route) => {
+  await page.route(/https:\/\/((count-dawn|beat-em-pie|orbital-breach|dotkemon)\.vercel\.app|react-node-url-mdata-fetch-dotanv\.netlify\.app)\//, (route) => {
     gameRequests.push(route.request().url());
     route.fulfill({ contentType: "text/html", body: "<!doctype html><title>stub</title><h1>game stub</h1>" });
   });
@@ -52,9 +52,9 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     await panel.getByRole("button", { name: /Count Dawn/ }).waitFor();
     assert.equal(await page.locator("iframe").count(), 0, "Esc closes the game, back to the picker");
 
-    // A game that refuses framing gets a new-tab link instead of a blank iframe.
+    // A second game loads in the same player and keeps the fallback link.
     await panel.getByRole("button", { name: /Count Dawn/ }).click();
-    assert.equal(await page.getByRole("link", { name: /Play Count Dawn/ }).getAttribute("href"), "https://count-dawn.vercel.app/");
+    assert.equal(await page.getByRole("link", { name: /Open in new tab/ }).getAttribute("href"), "https://count-dawn.vercel.app/");
     assert.equal(await page.locator("iframe").count(), 0);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
@@ -71,6 +71,17 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
       assert.ok(await board.getByText(text, { exact: false }).first().isVisible(), text);
     }
     assert.ok((await board.locator("li li").count()) >= 20, "bullets are nested under each entry");
+    await page.keyboard.press("Escape");
+    await settled(page, "overview");
+
+    // Computer projects open lazily with the same external fallback.
+    await page.getByRole("button", { name: /^Computer:/ }).click();
+    const computer = page.locator('[data-room-panel="computer"]');
+    await computer.getByRole("button", { name: "Open project" }).click();
+    const project = computer.locator('iframe[title^="URL Metadata Fetcher"]');
+    assert.equal(await project.getAttribute("src"), "https://react-node-url-mdata-fetch-dotanv.netlify.app/");
+    await page.getByRole("button", { name: /Close project/ }).click();
+    assert.equal(await project.count(), 0);
     await page.keyboard.press("Escape");
     await settled(page, "overview");
 

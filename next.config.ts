@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { roomFrameOrigins } from "./content/room-embed";
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -9,8 +10,8 @@ const contentSecurityPolicy = [
   "font-src 'self' data:",
   "base-uri 'self'",
   "form-action 'self' https://formspree.io",
-  // Arcade cabinet iframes: exactly the game origins in components/room/games.ts.
-  "frame-src https://count-dawn.vercel.app https://beat-em-pie.vercel.app https://orbital-breach.vercel.app https://dotkemon.vercel.app",
+  // Restrict iframes to the room projects and their exact Preview overrides.
+  "frame-src " + roomFrameOrigins().join(" "),
   "frame-ancestors 'none'",
   "object-src 'none'",
 ].join("; ");
@@ -36,6 +37,7 @@ const permissionsPolicy = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   env: {
+    NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV ?? "development",
     // Mini Dotan's ?mini-debug panel: local, staging and previews only.
     MINI_DEBUG: process.env.VERCEL_ENV === "production" ? "0" : "1",
   },
