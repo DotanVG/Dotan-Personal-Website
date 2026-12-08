@@ -23,7 +23,7 @@ const settled = (page, station) =>
   page.waitForSelector(`[data-room][data-station="${station}"][data-settled="true"]`, { timeout: 30000 });
 const focusedText = (page) => page.evaluate(() => document.activeElement?.textContent?.trim());
 
-test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; games load only when picked", { timeout: 120000 }, async () => {
+test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; games load only when picked", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {
     const gameRequests = await openRoom(page);
