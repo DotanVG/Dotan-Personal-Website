@@ -68,6 +68,17 @@ export const LAMPS: LampDef[] = [
 export const FIXTURE_DROP = 0.2;
 export const FIXTURE_R = 0.13;
 
+/**
+ * Cable length for a viewport. Landscape phones frame the room edge to edge and
+ * crop the ceiling, so the shades sit above the screen; extra cable drops them
+ * back in. Tuned so the shade and bulb stay inside 844×390. Taller viewports
+ * keep the authored length.
+ */
+export function lampLength(lamp: LampDef, width: number, height: number): number {
+  if (height < 500 && width > height * 1.5) return lamp.length + 0.4;
+  return lamp.length;
+}
+
 /** Framed key art on the back wall, above the arcade and the whiteboard (reactive only). */
 export const POSTERS = [
   { id: "poster-left", pos: [-2.62, 2.42, -2.985] as V3, rotY: 0, w: 0.82, url: "https://orbital-breach.vercel.app/" },

@@ -111,3 +111,41 @@ export function panelRect(x0: number, y0: number, x1: number, y1: number, width:
   if (bottom - top < minH) top = Math.max(TOP_PX, bottom - minH);
   return { left, top, width: w, height: bottom - top };
 }
+
+/** 16:9 game picture. Short landscape phones need at least 400×200 of it. */
+export const GAME_ASPECT = 16 / 9;
+
+/**
+ * On a short landscape screen the arcade glass projects too small (the camera
+ * backs up to keep the joystick in frame). Grow that panel to a 16:9 game
+ * frame at least 400×200, keeping its bottom edge so the controls stay below.
+ */
+export function fitGameFrame(
+  rect: { left: number; top: number; width: number; height: number },
+  width: number,
+  height: number,
+) {
+  if (!(height < 500 && width > height)) return rect;
+  const bottom = rect.top + rect.height;
+  const maxW = Math.max(1, width - 16);
+  let frameH = Math.max(rect.height, 400 / GAME_ASPECT);
+  let frameW = frameH * GAME_ASPECT;
+  if (frameW > maxW) {
+    frameW = maxW;
+    frameH = frameW / GAME_ASPECT;
+  }
+  let top = bottom - frameH;
+  if (top < TOP_PX) {
+    top = TOP_PX;
+    frameH = Math.max(1, bottom - top);
+    frameW = Math.min(maxW, frameH * GAME_ASPECT);
+    frameH = frameW / GAME_ASPECT;
+    top = bottom - frameH;
+    if (top < TOP_PX) top = TOP_PX;
+  }
+  const cx = rect.left + rect.width / 2;
+  let left = cx - frameW / 2;
+  if (left < 8) left = 8;
+  if (left + frameW > width - 8) left = Math.max(8, width - 8 - frameW);
+  return { left, top, width: frameW, height: frameH };
+}

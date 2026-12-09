@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { body, nudge, overlaps, rope, ROOM, sphereBox, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type V3 } from "@/components/room/physics";
-import { COLLIDERS, FIXTURE_DROP, FIXTURE_R, KEEP_OUT, LAMPS, PROPS } from "@/components/room/layout";
+import { COLLIDERS, FIXTURE_DROP, FIXTURE_R, KEEP_OUT, LAMPS, PROPS, lampLength } from "@/components/room/layout";
 import { FOV, STATIONS, SURFACES, poseFor, type StationId } from "@/components/room/stations";
 
 const DT = 1 / 60;
@@ -173,7 +173,7 @@ for (const [w, h] of [[1280, 800], [844, 390], [390, 844], [820, 1180], [1180, 8
     const overview = poseFor(null, w, h, FOV).position as V3;
     for (const lamp of LAMPS) {
       const top = lamp.anchor;
-      const bottom: V3 = [top[0], top[1] - lamp.length - FIXTURE_DROP, top[2]];
+      const bottom: V3 = [top[0], top[1] - lampLength(lamp, w, h) - FIXTURE_DROP, top[2]];
       const clear = FIXTURE_R + SWING;
       for (const id of STATIONS) {
         const cam = poseFor(id, w, h, FOV).position as V3;

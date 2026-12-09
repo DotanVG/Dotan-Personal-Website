@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FOV, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, poseFor } from "@/components/room/stations";
+import { FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, fitGameFrame, poseFor } from "@/components/room/stations";
 import { frameUrl, roomFrameOrigins } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
@@ -90,7 +90,7 @@ test("only Preview builds can select an exact game deployment URL", () => {
 
 // --- Arcade controls stay in view, below the screen and its panel (brief §3) -------------
 import { ARCADE, arcadeToWorld, panelRect } from "@/components/room/stations";
-import { CONTROL_PANEL } from "@/components/room/layout";
+import { CONTROL_PANEL, FIXTURE_DROP, FIXTURE_R, LAMPS, lampLength } from "@/components/room/layout";
 import { roomProjects } from "@/content/selected-projects";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import { deskLinks } from "@/components/room/games";
@@ -136,16 +136,50 @@ for (const [width, height] of [[1280, 800], [844, 390], [390, 844], [820, 1180],
       for (const c of controls.map(project)) assert.ok(c[1] > screenBottom + 1, `${station ?? "overview"}: control at y=${c[1].toFixed(0)} overlaps the screen (bottom ${screenBottom.toFixed(0)})`);
       if (station !== "arcade") continue;
       const xs = scr.map((p) => p[0]);
-      const panel = panelRect(Math.min(...xs), Math.min(...scr.map((p) => p[1])), Math.max(...xs), screenBottom, width, height, true);
+      const panel = fitGameFrame(panelRect(Math.min(...xs), Math.min(...scr.map((p) => p[1])), Math.max(...xs), screenBottom, width, height, true), width, height);
       for (const c of controls.map(project)) {
         assert.ok(c[1] > panel.top + panel.height, "below the open game panel");
         assert.ok(c[1] < height - dockPx(height), `above the dock (${c[1].toFixed(0)})`);
         assert.ok(c[0] > 0 && c[0] < width, "on screen horizontally");
       }
+      if (width === 844 && height === 390) {
+        assert.ok(panel.width >= 400 && panel.height >= 200, `game frame ${panel.width.toFixed(0)}x${panel.height.toFixed(0)}`);
+        assert.ok(Math.abs(panel.width / panel.height - GAME_ASPECT) < 1e-6, "16:9, uncropped");
+      }
+    }
+    // Overview: the shade and bulb stay on screen in landscape, including the
+    // short 844×390 phone. Portrait frames crop the side walls (and the lamps
+    // nearest them). Station close-ups look at the station, not the ceiling.
+    if (width > height) {
+      const overview = projector(null, width, height);
+      const samples: V[] = [
+        [FIXTURE_R, 0, 0], [-FIXTURE_R, 0, 0], [0, 0, FIXTURE_R], [0, 0, -FIXTURE_R],
+        [0, -FIXTURE_DROP, 0], [FIXTURE_R, -FIXTURE_DROP, 0], [-FIXTURE_R, -FIXTURE_DROP, 0],
+      ];
+      for (const lamp of LAMPS) {
+        const L = lampLength(lamp, width, height);
+        const origin: V = [lamp.anchor[0], lamp.anchor[1] - L, lamp.anchor[2]];
+        for (const [x, y, z] of samples) {
+          const [px, py] = overview([origin[0] + x, origin[1] + y, origin[2] + z]);
+          assert.ok(px >= -0.5 && py >= -0.5 && px <= width + 0.5 && py <= height + 0.5, `${lamp.id} fixture off screen at ${px.toFixed(0)},${py.toFixed(0)}`);
+        }
+      }
     }
     assert.ok(ARCADE.rotY > 0);
   });
 }
+
+test("a game cannot fullscreen over the open-in-new-tab link", () => {
+  const src = readFileSync("components/room/Panels.tsx", "utf8");
+  const allow = src.match(/allow=\{isGame \? "([^"]+)"/);
+  assert.ok(allow, "game iframe allow list");
+  assert.equal(allow[1].split("; ").includes("fullscreen"), false);
+  assert.match(src, /Open in new tab/);
+  // The link lives in the shell our Fullscreen button expands, not inside the iframe.
+  const link = src.indexOf("Open in new tab");
+  const frame = src.indexOf("<iframe");
+  assert.ok(link > frame, "link follows the iframe so it stacks above it");
+});
 
 test("panelRect: a too-small panel grows down normally, up for the arcade", () => {
   const down = panelRect(100, 100, 500, 250, 844, 390);
