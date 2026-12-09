@@ -12,7 +12,7 @@ import dynamic from "next/dynamic";
 import { createQualityGovernor, gpuTier, type Quality } from "./quality";
 import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
-import { FOV, STATIONS, STATION_LABEL, SURFACES, cycleStation, panelRect, poseFor, type StationId } from "./stations";
+import { FOV, STATIONS, STATION_LABEL, SURFACES, cycleStation, fitGameFrame, panelRect, poseFor, type StationId } from "./stations";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { useRoom, useRoomChanged } from "./roomStore";
 import { frameUrl } from "@/content/room-embed";
@@ -209,7 +209,8 @@ function PanelTracker({ station, panel }: { station: StationId | null; panel: Re
       x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
     }
     // Keep it usable on screens where the surface frames very small (tall phones).
-    const r = panelRect(x0, y0, x1, y1, size.width, size.height, station === "arcade");
+    const raw = panelRect(x0, y0, x1, y1, size.width, size.height, station === "arcade");
+    const r = station === "arcade" ? fitGameFrame(raw, size.width, size.height) : raw;
     el.style.transform = `translate(${r.left}px, ${r.top}px)`;
     el.style.width = `${r.width}px`;
     el.style.height = `${r.height}px`;

@@ -78,27 +78,39 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
 }
 
 export function EmbedPlayer({ item, isGame, onClose }: { item: Pick<Game, "title" | "url">; isGame: boolean; onClose: () => void }) {
-  const box = useRef<HTMLDivElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   useEffect(() => {
-    const on = () => setFull(document.fullscreenElement === box.current);
+    const on = () => setFull(document.fullscreenElement === shell.current);
     document.addEventListener("fullscreenchange", on);
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
 
   function toggleFullscreen() {
     if (document.fullscreenElement) return void document.exitFullscreen();
-    const el = box.current;
+    const el = shell.current;
     // iPhone Safari has no element fullscreen: a new tab is the closest thing.
     if (!el?.requestFullscreen || !document.fullscreenEnabled) return void window.open(item.url, "_blank", "noopener");
     el.requestFullscreen().catch(() => window.open(item.url, "_blank", "noopener"));
   }
 
-  const btn = "inline-flex min-h-9 items-center rounded-full border border-white/15 bg-white/5 px-3 text-xs font-medium text-white/85 transition hover:bg-white/15 hover:text-white";
+  const btn = "pointer-events-auto inline-flex min-h-8 shrink-0 items-center rounded-full border border-white/15 bg-black/55 px-2.5 text-[11px] font-medium text-white/90 backdrop-blur-sm transition hover:bg-white/15 hover:text-white";
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden rounded-[1.5%] bg-black font-sans text-white" data-game={isGame ? item.title : undefined}>
-      <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2">
-        <h2 className="mr-auto truncate text-sm font-semibold">{item.title}</h2>
+    <div ref={shell} className="relative h-full w-full overflow-hidden rounded-[1.5%] bg-black font-sans text-white" data-game={isGame ? item.title : undefined}>
+      <iframe
+        src={frameUrl(item.url)}
+        title={item.title + (isGame ? " (playable game)" : " (live project)")}
+        className="absolute inset-0 h-full w-full border-0"
+        // A game's own requestFullscreen would cover this whole page, including Open in new tab.
+        // The button above fullscreens the shell instead, so the link stays on screen.
+        allow={isGame ? "gamepad; autoplay; clipboard-write" : "fullscreen; clipboard-write"}
+        sandbox={isGame
+          ? "allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms allow-orientation-lock"
+          : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"}
+        referrerPolicy="strict-origin-when-cross-origin"
+      />
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-1.5 bg-gradient-to-b from-black/80 via-black/45 to-transparent px-2 py-1.5">
+        <h2 className="mr-auto min-w-0 flex-1 truncate text-sm font-semibold">{item.title}</h2>
         <button type="button" onClick={toggleFullscreen} className={btn} data-autofocus>
           {full ? "Exit fullscreen" : "Fullscreen"}
         </button>
@@ -109,19 +121,6 @@ export function EmbedPlayer({ item, isGame, onClose }: { item: Pick<Game, "title
           Close
         </button>
       </div>
-      <div ref={box} className="relative min-h-0 flex-1 bg-black">
-        <iframe
-          src={frameUrl(item.url)}
-          title={item.title + (isGame ? " (playable game)" : " (live project)")}
-          className="absolute inset-0 h-full w-full border-0"
-          allow={isGame ? "fullscreen; gamepad; autoplay; clipboard-write" : "fullscreen; clipboard-write"}
-          sandbox={isGame
-            ? "allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms allow-orientation-lock"
-            : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"}
-          referrerPolicy="strict-origin-when-cross-origin"
-        />
-      </div>
-      <p className="px-3 py-1 text-xs text-white/70">Not loading? Use Open in new tab above.</p>
     </div>
   );
 }
