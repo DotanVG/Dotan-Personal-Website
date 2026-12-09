@@ -14,7 +14,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { selectedProjects } from "@/content/selected-projects";
+import { roomProjects, selectedProjects } from "@/content/selected-projects";
 import { extractPreviewImage, type ImageSource } from "./extract-preview-image";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -112,9 +112,9 @@ export async function previewBackgroundColor(
   }
 }
 
-export async function optimizeProjectPreview(buffer: Buffer): Promise<Buffer> {
+export async function optimizeProjectPreview(buffer: Buffer, forceCover = false): Promise<Buffer> {
   const { width = 0, height = 0 } = await sharp(buffer).rotate().metadata();
-  const fit = resizeFitForAspect(width, height);
+  const fit = forceCover ? "cover" : resizeFitForAspect(width, height);
   const background = fit === "contain" ? await previewBackgroundColor(buffer) : SITE_PREVIEW_BACKGROUND;
   return sharp(buffer)
     .rotate()
@@ -225,7 +225,8 @@ export async function fetchProjectImages(): Promise<Record<string, SelectedProje
   await mkdir(outDir, { recursive: true });
   const images: Record<string, SelectedProjectImage | null> = {};
 
-  for (const project of selectedProjects) {
+  for (const project of [...selectedProjects, ...roomProjects]) {
+    const cover = "cover" in project && project.cover === true;
     const slug = projectImageSlug(project.title);
     const filename = `${slug}.webp`;
     const dest = path.join(outDir, filename);
@@ -243,8 +244,8 @@ export async function fetchProjectImages(): Promise<Record<string, SelectedProje
 
       if (buffer) {
         const { width = 0, height = 0 } = await sharp(buffer).rotate().metadata();
-        const fit = resizeFitForAspect(width, height);
-        const webp = await optimizeProjectPreview(buffer);
+        const fit = cover ? "cover" : resizeFitForAspect(width, height);
+        const webp = await optimizeProjectPreview(buffer, cover);
         await writeFile(dest, webp);
         images[project.url] = {
           src,

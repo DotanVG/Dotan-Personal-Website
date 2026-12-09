@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useFrame, type ThreeEvent } from "@react-three/fiber";
-import { ContactShadows, Environment, Lightformer, RoundedBox } from "@react-three/drei";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { ContactShadows, RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
+import { selectedProjectImages } from "@/content/selected-project-images";
 import type { Quality } from "./quality";
 import { ARCADE, ARCADE_SCREEN_LOCAL, SURFACES, WHITEBOARD, type StationId, type Vec3 } from "./stations";
-import { arcadeScreen, glowSprite, monitorScreen, neon, rug, whiteboard, woodFloor } from "./textures";
+import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
+import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, CONTROL_PANEL, LOUNGE, POSTERS } from "./layout";
+import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
+import { breathe, neonLevel } from "./flicker";
+import { clickSuppressed, useRoom } from "./roomStore";
 
 export type Fonts = { hand: string; sans: string; mono: string };
 
@@ -14,7 +19,11 @@ type Props = {
   quality: Quality;
   fonts: Fonts;
   reduced: boolean;
+  /** Coarse pointer: lamps need a harder pull to tear (STEVE-SPEC §3). */
+  touch: boolean;
   hovered: StationId | null;
+  /** Station whose outline glows (hovered or keyboard-focused, and not already open). */
+  glow: StationId | null;
   onHover: (s: StationId | null) => void;
   onSelect: (s: StationId) => void;
 };
@@ -63,7 +72,7 @@ function useStationEvents(id: StationId, onHover: Props["onHover"], onSelect: Pr
   return {
     onClick: (e: ThreeEvent<MouseEvent>) => {
       e.stopPropagation();
-      onSelect(id);
+      if (!clickSuppressed()) onSelect(id); // the end of a drag is not a click
     },
     onPointerOver: (e: ThreeEvent<PointerEvent>) => {
       e.stopPropagation();
@@ -73,8 +82,9 @@ function useStationEvents(id: StationId, onHover: Props["onHover"], onSelect: Pr
   };
 }
 
-export function Room({ quality, fonts, reduced, hovered, onHover, onSelect }: Props) {
+export function Room({ quality, fonts, reduced, touch, hovered, glow, onHover, onSelect }: Props) {
   const m = useMaterials(fonts);
+  const propMats = usePropMats();
   const high = quality === "high";
 
   useEffect(() => {
@@ -105,33 +115,108 @@ export function Room({ quality, fonts, reduced, hovered, onHover, onSelect }: Pr
     <>
       <color attach="background" args={["#0b0908"]} />
       <fog attach="fog" args={["#0b0908", 9, 18]} />
-      <Lights high={high} />
-      <Environment resolution={high ? 256 : quality === "low" ? 128 : 64} frames={1} environmentIntensity={0.55}>
-        <Lightformer form="rect" intensity={2.2} color="#ffd9b0" position={[0, 4, 0]} rotation-x={Math.PI / 2} scale={[6, 4, 1]} />
-        <Lightformer form="rect" intensity={1.2} color="#9fb8ff" position={[-5, 1.5, 2]} rotation-y={Math.PI / 2} scale={[3, 2, 1]} />
-        <Lightformer form="rect" intensity={3} color={PINK} position={[0.25, 2.3, -4]} scale={[2, 0.4, 1]} />
-        <Lightformer form="rect" intensity={2} color={CYAN} position={[-4, 1.5, -2]} rotation-y={Math.PI / 2} scale={[1, 2, 1]} />
-      </Environment>
+      <LiveLayer />
+      <Lights high={high} m={m} reduced={reduced} />
+      <RoomEnvironment />
 
       <Shell m={m} />
       <SlatWall m={m} />
       <Desk m={m} events={useStationEvents("computer", onHover, onSelect)} />
       <Arcade m={m} reduced={reduced} events={useStationEvents("arcade", onHover, onSelect)} />
       <Whiteboard m={m} events={useStationEvents("whiteboard", onHover, onSelect)} />
-      <Lounge m={m} />
-      <Plant m={m} position={[-1.2, 0, -2.62]} />
+      <Reactive kind="squash" reduced={reduced} position={LOUNGE.pos} rotation-y={LOUNGE.rotY}>
+        <Lounge m={m} />
+      </Reactive>
+      <Reactive kind="sway" reduced={reduced} position={[-1.2, 0, -2.62]}>
+        <Plant m={m} />
+      </Reactive>
+      <Posters reduced={reduced} />
+      <GrabProps reduced={reduced} mats={propMats} />
+      <PendantLamps reduced={reduced} touch={touch} />
+      <StationGlow glow={glow} quality={quality} reduced={reduced} />
 
       <ContactShadows frames={1} position={[0, 0.002, 0]} scale={[W, D]} blur={2.4} far={1.6} opacity={0.65} resolution={high ? 512 : 256} color="#000" />
     </>
   );
 }
 
-function Lights({ high }: { high: boolean }) {
+/** Soft studio panels: [color, intensity, position, scale]. Each faces the room's centre. */
+const PANELS: [string, number, Vec3, Vec3][] = [
+  ["#ffd9b0", 2.2, [0, 4, 0], [6, 4, 1]],
+  ["#9fb8ff", 1.2, [-5, 1.5, 2], [3, 2, 1]],
+  [PINK, 3, [0.25, 2.3, -4], [2, 0.4, 1]],
+  [CYAN, 2, [-4, 1.5, -2], [1, 2, 1]],
+];
+
+/**
+ * Reflections: four emissive panels baked once into a PMREM environment map. Same look as
+ * drei's <Environment> with <Lightformer>s, without the HDR/EXR loaders it ships (~23 kB gz).
+ */
+function RoomEnvironment() {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  useLayoutEffect(() => {
+    const env = new THREE.Scene();
+    const geo = new THREE.PlaneGeometry();
+    for (const [color, intensity, pos, scale] of PANELS) {
+      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity), side: THREE.DoubleSide, toneMapped: false }));
+      mesh.position.set(...pos);
+      mesh.scale.set(...scale);
+      mesh.lookAt(0, 0, 0);
+      env.add(mesh);
+    }
+    const pmrem = new THREE.PMREMGenerator(gl);
+    // ponytail: fixed 256 px cube (three r170 has no size option), upgrade when three >= r171
+    const target = pmrem.fromScene(env, 0, 0.1, 100);
+    scene.environment = target.texture;
+    scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+    geo.dispose();
+    env.traverse((o) => (o as THREE.Mesh).isMesh && ((o as THREE.Mesh).material as THREE.Material).dispose());
+    return () => {
+      scene.environment = null;
+      target.dispose();
+    };
+  }, [gl, scene]);
+  return null;
+}
+
+function Lights({ high, m, reduced }: { high: boolean; m: Mats; reduced: boolean }) {
   const key = useRef<THREE.SpotLight>(null);
+  const pink = useRef<THREE.PointLight>(null);
+  const cyan = useRef<THREE.PointLight>(null);
+  const warm = useRef<THREE.PointLight>(null);
   useLayoutEffect(() => {
     key.current?.target.position.set(0, 0.6, -1.6);
     key.current?.target.updateMatrixWorld();
+    // Props and lamps live on layer 1 (see Interactive): they still cast shadows.
+    key.current?.shadow.camera.layers.enable(1);
   }, []);
+  const base = useMemo(
+    () => ({ sign: m.sign.color.clone(), marquee: m.marquee.color.clone(), pink: m.neonPink.color.clone(), cyan: m.neonCyan.color.clone() }),
+    [m],
+  );
+  // Neon: a faint buzz and the odd stutter, spilling onto the walls through the neon lights.
+  // The room's warm practical drifts and breathes a little. Nothing moves with reduced motion.
+  useFrame(({ clock }) => {
+    if (reduced) return;
+    const t = clock.elapsedTime;
+    const sign = neonLevel(t, 1);
+    const cab = neonLevel(t, 2.7);
+    m.sign.color.copy(base.sign).multiplyScalar(sign);
+    m.glowPink.opacity = 0.35 * (0.6 + 0.4 * sign);
+    m.marquee.color.copy(base.marquee).multiplyScalar(cab);
+    m.glowCyan.opacity = (0.28 + Math.sin(t * 2.2) * 0.04) * (0.6 + 0.4 * cab);
+    m.neonPink.color.copy(base.pink).multiplyScalar(0.85 + 0.15 * cab);
+    m.neonCyan.color.copy(base.cyan).multiplyScalar(0.85 + 0.15 * cab);
+    if (pink.current) pink.current.intensity = 2.6 * sign;
+    if (cyan.current) cyan.current.intensity = 3.2 * cab;
+    if (key.current) key.current.intensity = 38 * breathe(t, 11, 0.04);
+    if (warm.current) {
+      warm.current.position.set(1.75 + Math.sin(t * 0.23) * 0.12, 2.35, -0.85 + Math.cos(t * 0.17) * 0.1);
+      warm.current.intensity = 3.4 * breathe(t, 7.3, 0.05);
+    }
+  });
   return (
     <>
       <hemisphereLight args={["#ffd9b0", "#1a1410", 0.5]} />
@@ -150,8 +235,8 @@ function Lights({ high }: { high: boolean }) {
       />
       <directionalLight position={[-4, 3, 4]} intensity={0.35} color="#a9c1ff" />
       {/* Neon rims and practicals */}
-      <pointLight position={[-2.1, 1.9, -1.6]} intensity={3.2} distance={4} decay={2} color={CYAN} />
-      <pointLight position={[0.25, 2.2, -2.5]} intensity={2.6} distance={3.5} decay={2} color={PINK} />
+      <pointLight ref={cyan} position={[-2.1, 1.9, -1.6]} intensity={3.2} distance={4} decay={2} color={CYAN} />
+      <pointLight ref={pink} position={[0.25, 2.2, -2.5]} intensity={2.6} distance={3.5} decay={2} color={PINK} />
       <pointLight position={[-0.55, 1.25, -2.3]} intensity={1.8} distance={2.5} decay={2} color="#ffb36b" />
       <pointLight position={[0.25, 1.1, -2.2]} intensity={0.8} distance={1.8} decay={2} color="#8fb4ff" />
       {high && (
@@ -160,7 +245,7 @@ function Lights({ high }: { high: boolean }) {
           <pointLight position={[3.1, 2.7, -2.6]} intensity={2.2} distance={3.2} decay={2} color="#ffc48a" />
         </>
       )}
-      <pointLight position={[1.75, 2.35, -0.85]} intensity={3.4} distance={4} decay={2} color="#ffe2c4" />
+      <pointLight ref={warm} position={[1.75, 2.35, -0.85]} intensity={3.4} distance={4} decay={2} color="#ffe2c4" />
     </>
   );
 }
@@ -252,12 +337,9 @@ function Desk({ m, events }: { m: Mats; events: Events }) {
         <boxGeometry args={[0.06, 0.18, 0.02]} />
       </mesh>
       <RoundedBox args={[0.26, 0.012, 0.18]} radius={0.005} smoothness={2} position={[cx, 0.78, cz - 0.02]} material={m.alu} castShadow />
-      {/* Keyboard, mouse, mug */}
+      {/* Keyboard and mouse (the mug is a grabbable prop) */}
       <RoundedBox args={[0.42, 0.016, 0.13]} radius={0.006} smoothness={2} position={[cx - 0.02, 0.781, -2.28]} material={m.alu} castShadow />
       <RoundedBox args={[0.06, 0.02, 0.1]} radius={0.009} smoothness={2} position={[cx + 0.33, 0.783, -2.27]} material={m.plastic} castShadow />
-      <mesh position={[cx + 0.62, 0.82, -2.4]} material={m.ceramic} castShadow>
-        <cylinderGeometry args={[0.04, 0.036, 0.1, 20]} />
-      </mesh>
       {/* Desk lamp */}
       <group position={[cx - 0.75, 0.773, -2.6]}>
         <mesh material={m.blackMetal} castShadow>
@@ -277,12 +359,89 @@ function Desk({ m, events }: { m: Mats; events: Events }) {
   );
 }
 
-/** Side profile of the cabinet in (z, y), extruded across x. */
-const CABINET_PROFILE: [number, number][] = [
-  [-0.4, 0], [0.3, 0], [0.3, 0.9], [0.44, 0.98], [0.42, 1.06], [0.3, 1.1], [0.2, 1.64], [0.32, 1.68], [0.32, 1.92], [-0.4, 1.92],
-];
-const HALF = 0.36;
-const SIDE = 0.035;
+
+/**
+ * Joystick and buttons mirror the player's input (brief §3): the stick leans the way they
+ * push, a pressed button sinks and lights up. Reads the store every frame, never re-renders.
+ */
+function ArcadeControls({ m, reduced }: { m: Mats; reduced: boolean }) {
+  const stick = useRef<THREE.Group>(null);
+  const buttons = useRef<(THREE.Mesh | null)[]>([]);
+  const glows = useRef<(THREE.Mesh | null)[]>([]);
+  const mats = useMemo(
+    () =>
+      CONTROL_PANEL.buttons.map((_, i) => {
+        const c = new THREE.Color(i % 2 ? CYAN : PINK);
+        return { mat: new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(1.1), toneMapped: false }), base: c, glow: new THREE.MeshBasicMaterial({ map: m.glowPink.map, color: c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }) };
+      }),
+    [m],
+  );
+  useEffect(() => () => mats.forEach((x) => (x.mat.dispose(), x.glow.dispose())), [mats]);
+  const tilt = useRef({ x: 0, y: 0, b: [0, 0, 0, 0] });
+  useFrame((_, delta) => {
+    const a = useRoom.getState().arcade;
+    const t = tilt.current;
+    const k = reduced ? 1 : 1 - Math.exp(-delta * 22);
+    if (!a.x && !a.y && !a.buttons && Math.abs(t.x) + Math.abs(t.y) + t.b.reduce((s, v) => s + v, 0) < 1e-3) return;
+    t.x += (a.x - t.x) * k;
+    t.y += (a.y - t.y) * k;
+    if (stick.current) stick.current.rotation.set(-t.y * 0.38, 0, -t.x * 0.38);
+    for (let i = 0; i < 4; i++) {
+      const on = (a.buttons >> i) & 1;
+      t.b[i] += (on - t.b[i]) * (on ? 1 : k * 0.6);
+      const b = buttons.current[i];
+      if (b) b.position.y = 0.02 - 0.007 * t.b[i];
+      mats[i].mat.color.copy(mats[i].base).multiplyScalar(1.1 + 2.4 * t.b[i]);
+      mats[i].glow.opacity = 0.7 * t.b[i];
+      const g = glows.current[i];
+      if (g) g.visible = t.b[i] > 0.01;
+    }
+  });
+  const [sx, , sz] = CONTROL_PANEL.stick;
+  return (
+    <group position={CONTROL_PANEL.pos} rotation-x={CONTROL_PANEL.tiltX}>
+      <mesh material={m.plastic} castShadow>
+        <boxGeometry args={[HALF * 2, 0.03, 0.17]} />
+      </mesh>
+      <mesh position={[sx, 0.016, sz]} material={m.blackMetal}>
+        <cylinderGeometry args={[0.03, 0.034, 0.006, 20]} />
+      </mesh>
+      <group ref={stick} position={[sx, 0.015, sz]}>
+        <mesh position-y={0.028} material={m.blackMetal}>
+          <cylinderGeometry args={[0.007, 0.007, 0.056, 8]} />
+        </mesh>
+        <mesh position-y={CONTROL_PANEL.stickTop - 0.015 - 0.021} material={m.neonPink}>
+          <sphereGeometry args={[0.021, 16, 12]} />
+        </mesh>
+      </group>
+      {CONTROL_PANEL.buttons.map((x, i) => (
+        <group key={x} position={[x, 0, i % 2 ? 0.02 : -0.02]}>
+          <mesh
+            ref={(b) => {
+              buttons.current[i] = b;
+            }}
+            position-y={0.02}
+            material={mats[i].mat}
+          >
+            <cylinderGeometry args={[0.018, 0.018, 0.015, 16]} />
+          </mesh>
+          <mesh
+            ref={(g) => {
+              glows.current[i] = g;
+            }}
+            position-y={0.03}
+            rotation-x={-Math.PI / 2}
+            scale={0.13}
+            material={mats[i].glow}
+            visible={false}
+          >
+            <planeGeometry />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
 
 function Arcade({ m, reduced, events }: { m: Mats; reduced: boolean; events: Events }) {
   const side = useMemo(() => {
@@ -298,11 +457,6 @@ function Arcade({ m, reduced, events }: { m: Mats; reduced: boolean; events: Eve
   }, []);
   useEffect(() => () => [side, tube].forEach((g) => g.dispose()), [side, tube]);
 
-  const glow = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
-    if (reduced || !glow.current) return;
-    (glow.current.material as THREE.MeshBasicMaterial).opacity = 0.28 + Math.sin(clock.elapsedTime * 2.2) * 0.05;
-  });
 
   const scr = ARCADE_SCREEN_LOCAL;
   const tilt = ARCADE.screenTilt;
@@ -323,23 +477,7 @@ function Arcade({ m, reduced, events }: { m: Mats; reduced: boolean; events: Eve
       <mesh position={[0, 0.5, 0.305]} material={m.neonPink}>
         <boxGeometry args={[0.12, 0.012, 0.004]} />
       </mesh>
-      {/* Control panel */}
-      <group position={[0, 1.03, 0.36]} rotation-x={0.28}>
-        <mesh material={m.plastic} castShadow>
-          <boxGeometry args={[HALF * 2, 0.03, 0.17]} />
-        </mesh>
-        <mesh position={[-0.17, 0.05, 0]} material={m.blackMetal}>
-          <cylinderGeometry args={[0.008, 0.008, 0.09, 8]} />
-        </mesh>
-        <mesh position={[-0.17, 0.1, 0]} material={m.neonPink}>
-          <sphereGeometry args={[0.025, 16, 12]} />
-        </mesh>
-        {[0, 0.07, 0.14, 0.21].map((x, i) => (
-          <mesh key={x} position={[x, 0.02, i % 2 ? 0.02 : -0.02]} material={i % 2 ? m.neonCyan : m.neonPink}>
-            <cylinderGeometry args={[0.018, 0.018, 0.015, 16]} />
-          </mesh>
-        ))}
-      </group>
+      <ArcadeControls m={m} reduced={reduced} />
       {/* Screen in a tilted housing */}
       <group position={scr.center} rotation-x={-tilt}>
         <mesh position={[0, 0, -0.2]} material={m.cabinet}>
@@ -359,7 +497,7 @@ function Arcade({ m, reduced, events }: { m: Mats; reduced: boolean; events: Eve
       <mesh position={[0, 1.8, 0.322]} material={m.marquee}>
         <planeGeometry args={[HALF * 2, 0.2]} />
       </mesh>
-      <mesh ref={glow} position={[0, 1.4, 0.5]} scale={[1.6, 1.6, 1]} material={m.glowCyan}>
+      <mesh position={[0, 1.4, 0.5]} scale={[1.6, 1.6, 1]} material={m.glowCyan}>
         <planeGeometry />
       </mesh>
     </group>
@@ -407,7 +545,7 @@ function Whiteboard({ m, events }: { m: Mats; events: Events }) {
 /** Leather lounge chair and floor lamp in the front-right corner. */
 function Lounge({ m }: { m: Mats }) {
   return (
-    <group position={[2.35, 0, 1.25]} rotation-y={-2.3}>
+    <group>
       <RoundedBox args={[0.9, 0.22, 0.82]} radius={0.08} smoothness={4} position={[0, 0.32, 0]} material={m.leather} castShadow receiveShadow />
       <RoundedBox args={[0.9, 0.55, 0.18]} radius={0.08} smoothness={4} position={[0, 0.62, -0.34]} rotation-x={-0.18} material={m.leather} castShadow />
       {[-0.43, 0.43].map((x) => (
@@ -422,7 +560,7 @@ function Lounge({ m }: { m: Mats }) {
   );
 }
 
-function Plant({ m, position }: { m: Mats; position: Vec3 }) {
+function Plant({ m }: { m: Mats }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const n = 16;
   useLayoutEffect(() => {
@@ -440,7 +578,7 @@ function Plant({ m, position }: { m: Mats; position: Vec3 }) {
     ref.current!.instanceMatrix.needsUpdate = true;
   }, []);
   return (
-    <group position={position}>
+    <group>
       <mesh position={[0, 0.22, 0]} material={m.ceramic} castShadow receiveShadow>
         <cylinderGeometry args={[0.17, 0.13, 0.44, 32]} />
       </mesh>
@@ -448,5 +586,46 @@ function Plant({ m, position }: { m: Mats; position: Vec3 }) {
         <sphereGeometry args={[1, 10, 8]} />
       </instancedMesh>
     </group>
+  );
+}
+
+/** Framed key art of two games on the side walls: tilt a little when touched. */
+function Posters({ reduced }: { reduced: boolean }) {
+  const items = useMemo(() => {
+    const loader = new THREE.TextureLoader();
+    return POSTERS.map((p) => {
+      const src = selectedProjectImages[p.url]?.src;
+      const map = src ? loader.load(sizedSrc(src, 640)) : null;
+      if (map) {
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.anisotropy = 4;
+      }
+      return { p, mat: new THREE.MeshStandardMaterial({ map, color: map ? "#fff" : "#222", roughness: 0.55, envMapIntensity: 0.5 }) };
+    });
+  }, []);
+  useEffect(() => () => items.forEach(({ mat }) => (mat.map?.dispose(), mat.dispose())), [items]);
+  const frame = useMemo(() => new THREE.MeshStandardMaterial({ color: "#121214", roughness: 0.4, metalness: 0.3 }), []);
+  useEffect(() => () => frame.dispose(), [frame]);
+  return (
+    <>
+      {items.map(({ p, mat }) => {
+        const h = (p.w * 9) / 16;
+        return (
+          <group key={p.id} position={p.pos} rotation-y={p.rotY}>
+            {/* Hangs from a nail: the pivot is the top edge. */}
+            <Reactive kind="tilt" reduced={reduced} position-y={h / 2 + 0.04}>
+              <group position-y={-h / 2 - 0.04}>
+                <mesh position-z={0.012} material={frame} castShadow>
+                  <boxGeometry args={[p.w + 0.07, h + 0.07, 0.024]} />
+                </mesh>
+                <mesh position-z={0.0245} material={mat}>
+                  <planeGeometry args={[p.w, h]} />
+                </mesh>
+              </group>
+            </Reactive>
+          </group>
+        );
+      })}
+    </>
   );
 }

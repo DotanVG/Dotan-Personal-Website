@@ -55,7 +55,21 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}
       - run: npx playwright-core install --with-deps chromium webkit
-      - run: npm run build:e2e
+      # next/font fetches Google CSS at build time and occasionally gets an empty body.
+      - name: Build for e2e
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if npm run build:e2e; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "build:e2e failed (attempt ${attempt}/3); retrying in 20s"
+            rm -rf .next
+            sleep 20
+          done
       - name: Run existing headless smoke tests
         shell: bash
         run: |

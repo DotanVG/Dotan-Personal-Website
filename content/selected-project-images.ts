@@ -36,5 +36,40 @@ export const selectedProjectImages: Record<string, SelectedProjectImage | null> 
     "height": 675,
     "alt": "URL Metadata Fetcher - preview any link's title, description and image.",
     "source": "og"
+  },
+  "https://dotkemon.vercel.app/": {
+    "src": "/projects/dotkemon.webp",
+    "width": 1200,
+    "height": 675,
+    "alt": "Dotkémon: Choochā, P̂ashosh and Sūshi",
+    "source": "og"
+  },
+  "https://dotanv.itch.io/kalmagmixer": {
+    "src": "/projects/kalmag-mixer.webp",
+    "width": 1200,
+    "height": 675,
+    "alt": "KalMag Mixer preview",
+    "source": "og"
+  },
+  "https://dotanv.itch.io/whack-a-meteor": {
+    "src": "/projects/whack-a-meteor.webp",
+    "width": 1200,
+    "height": 675,
+    "alt": "Whack-A-Meteor preview",
+    "source": "og"
+  },
+  "https://dotanv.itch.io/poseidons-bubble-jam": {
+    "src": "/projects/poseidons-bubble-jam.webp",
+    "width": 1200,
+    "height": 675,
+    "alt": "Poseidon's Bubble Jam preview",
+    "source": "og"
+  },
+  "https://github.com/DotanVG/video-director-skill": {
+    "src": "/projects/video-director-skill.webp",
+    "width": 1200,
+    "height": 675,
+    "alt": "Claude Code skill: a professional video director + editor on HyperFrames. Trailers, promos, social cuts, game trailers, beat-synced editing, A/B music, 16:9 + 9:16 delivery. - DotanVG/video-directo...",
+    "source": "og"
   }
 };

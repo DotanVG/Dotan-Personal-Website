@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Caveat } from "next/font/google";
 import * as THREE from "three";
@@ -8,13 +8,24 @@ import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { LoadingScreen } from "./LoadingScreen";
-import { ArcadePanel, ComputerPanel, EmbedPlayer, WhiteboardPanel } from "./Panels";
-import { createQualityGovernor, type Quality } from "./quality";
+import dynamic from "next/dynamic";
+import { createQualityGovernor, gpuTier, type Quality } from "./quality";
 import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
-import { dockPx, FOV, STATIONS, STATION_LABEL, SURFACES, TOP_PX, cycleStation, poseFor, type StationId } from "./stations";
+import { FOV, STATIONS, STATION_LABEL, SURFACES, cycleStation, fitGameFrame, panelRect, poseFor, type StationId } from "./stations";
+import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
+import { useRoom, useRoomChanged } from "./roomStore";
+import { frameUrl } from "@/content/room-embed";
 
 const hand = Caveat({ subsets: ["latin"], weight: ["500", "700"], display: "swap" });
+
+// Station panels load on their own (and are warmed once the room is up): the first frame
+// of the room does not wait for the GitHub snapshot, the career copy or the players.
+const loadPanels = () => import("./Panels");
+const ArcadePanel = dynamic(() => loadPanels().then((m) => m.ArcadePanel), { ssr: false });
+const ComputerPanel = dynamic(() => loadPanels().then((m) => m.ComputerPanel), { ssr: false });
+const EmbedPlayer = dynamic(() => loadPanels().then((m) => m.EmbedPlayer), { ssr: false });
+const WhiteboardPanel = dynamic(() => loadPanels().then((m) => m.WhiteboardPanel), { ssr: false });
 
 function webglAvailable(): boolean {
   try {
@@ -32,7 +43,10 @@ function initialQuality(): Quality {
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   const small = Math.min(window.screen.width, window.screen.height) < 820;
   const fewCores = (navigator.hardwareConcurrency ?? 8) <= 4;
-  return (coarse && small) || fewCores ? "low" : "high";
+  const lowMemory = ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 2;
+  // A software rasteriser (no GPU) starts at the bottom tier instead of stepping down to it.
+  if (gpuTier() === "software") return "minimal";
+  return (coarse && small) || fewCores || lowMemory ? "low" : "high";
 }
 
 /** Clean-view URL: same page and query, without the mode switch. */
@@ -145,8 +159,11 @@ function CameraRig({ station, reduced, onSettled }: RigProps) {
   useEffect(() => {
     if (state.current) state.current.settled = false; // report arrival again for every new goal
   }, [goal]);
+  const parallax = useRef(new THREE.Vector2());
   useFrame(({ clock, pointer }, delta) => {
     const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), settled: false });
+    // Holds still while a prop or lamp is dragged, so the drag plane does not slide.
+    if (!useRoom.getState().dragging) parallax.current.lerp(pointer, 1 - Math.exp(-Math.min(delta, 1) * 6));
     // Wall-clock damping: a slow GPU (few frames per second) still arrives in about a second and a half.
     const k = reduced ? 1 : 1 - Math.exp(-Math.min(delta, 1) * 3.4);
     s.base.lerp(goal.position, k);
@@ -160,8 +177,8 @@ function CameraRig({ station, reduced, onSettled }: RigProps) {
     // Overview only: a slow breathing drift and a little pointer parallax. Never with reduced motion.
     if (!station && !reduced) {
       const t = clock.elapsedTime;
-      camera.position.x += Math.sin(t * 0.21) * 0.06 + pointer.x * 0.18;
-      camera.position.y += Math.sin(t * 0.17) * 0.03 + pointer.y * 0.08;
+      camera.position.x += Math.sin(t * 0.21) * 0.06 + parallax.current.x * 0.18;
+      camera.position.y += Math.sin(t * 0.17) * 0.03 + parallax.current.y * 0.08;
     }
     camera.lookAt(s.look);
     if (near !== s.settled) {
@@ -192,15 +209,34 @@ function PanelTracker({ station, panel }: { station: StationId | null; panel: Re
       x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
     }
     // Keep it usable on screens where the surface frames very small (tall phones).
-    const left = Math.max(8, x0);
-    const top = Math.max(TOP_PX, y0);
-    const width = Math.min(size.width - 8, x1) - left;
-    const dock = dockPx(size.height);
-    const height = Math.max(Math.min(size.height - dock, y1) - top, Math.min(320, size.height - dock - TOP_PX));
-    el.style.transform = `translate(${left}px, ${top}px)`;
-    el.style.width = `${width}px`;
-    el.style.height = `${height}px`;
+    const raw = panelRect(x0, y0, x1, y1, size.width, size.height, station === "arcade");
+    const r = station === "arcade" ? fitGameFrame(raw, size.width, size.height) : raw;
+    el.style.transform = `translate(${r.left}px, ${r.top}px)`;
+    el.style.width = `${r.width}px`;
+    el.style.height = `${r.height}px`;
   });
+  return null;
+}
+
+/**
+ * Compiles every shader before the first frame, on the driver's background threads where the
+ * browser supports it (KHR_parallel_shader_compile), instead of stalling that frame on them.
+ */
+function Precompile({ onDone }: { onDone: () => void }) {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
+  useLayoutEffect(() => {
+    let live = true;
+    // Without the extension there is nothing to gain (and three warns): compile on first use.
+    const parallel = gl.extensions.has("KHR_parallel_shader_compile");
+    (parallel ? gl.compileAsync(scene, camera) : Promise.resolve())
+      .catch(() => undefined) // a failed precompile just compiles on first use, as before
+      .then(() => live && onDone());
+    return () => {
+      live = false;
+    };
+  }, [gl, scene, camera, onDone]);
   return null;
 }
 
@@ -226,11 +262,21 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const [settled, setSettled] = useState(false);
   const [hovered, setHovered] = useState<StationId | null>(null);
   const [ready, setReady] = useState(false);
+  const [compiled, setCompiled] = useState(false);
+  // Ready once the precompiled scene has drawn its first frame.
+  const onCompiled = useCallback(() => {
+    setCompiled(true);
+    requestAnimationFrame(() => setReady(true)); // after the frame that draws the room
+  }, []);
   const [lost, setLost] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [canvasKey, setCanvasKey] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
   const dock = useRef<Partial<Record<StationId | "overview", HTMLButtonElement | null>>>({});
+  const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
+  const changed = useRoomChanged();
+  const resetRoom = useRoom((s) => s.reset);
+  const setArcade = useRoom((s) => s.setArcade);
 
   useEffect(() => {
     const onVis = () => setHidden(document.hidden);
@@ -300,18 +346,70 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   // Opening a station (or a game) moves focus into its panel once the camera arrives.
   const showPanel = open && station !== null && settled;
   useEffect(() => {
-    if (!showPanel) return;
-    const el = panel.current?.querySelector<HTMLElement>("[data-autofocus]") ?? panel.current;
-    el?.focus({ preventScroll: true });
+    const root = panel.current;
+    if (!showPanel || !root) return;
+    const focusTarget = () => {
+      const el = root.querySelector<HTMLElement>("[data-autofocus]");
+      el?.focus({ preventScroll: true });
+      return !!el;
+    };
+    if (focusTarget()) return;
+    // The panel's content loads on its own: hold focus on the panel, then hand it over.
+    root.focus({ preventScroll: true });
+    const mo = new MutationObserver(() => {
+      if (document.activeElement !== root || focusTarget()) mo.disconnect();
+    });
+    mo.observe(root, { childList: true, subtree: true });
+    return () => mo.disconnect();
   }, [showPanel, station, game]); // also after a game opens or closes
 
   const retry = useCallback(() => {
     setLost(false);
     setReady(false);
+    setCompiled(false);
     setCanvasKey((k) => k + 1);
   }, []);
 
+  // The cabinet mirrors the running game's input, reported by the game's arcade bridge.
+  // Only the open game's own frame (by origin and window) is listened to.
+  useEffect(() => {
+    if (station !== "arcade" || !game) return;
+    const mapper = createMapper(game.controls ?? "keys");
+    const origins = new Set([new URL(game.url).origin, new URL(frameUrl(game.url)).origin]);
+    const onMessage = (e: MessageEvent) => {
+      if (!origins.has(e.origin)) return;
+      const frame = panel.current?.querySelector("iframe");
+      if (!frame || e.source !== frame.contentWindow) return;
+      const m = parseBridgeMessage(e.data);
+      if (m) setArcade(mapper.feed(m));
+    };
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const next = mapper.decay((now - last) / 1000);
+      last = now;
+      if (next) setArcade(next);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      cancelAnimationFrame(raf);
+      setArcade(IDLE);
+    };
+  }, [station, game, setArcade]);
+
+  useEffect(() => {
+    if (!ready) return;
+    // A short delay rather than requestIdleCallback (Safari has none).
+    const id = setTimeout(() => void loadPanels(), 600);
+    return () => clearTimeout(id);
+  }, [ready]);
+
   const paused = !!game || hidden;
+  // Outline glow on hover or keyboard focus, but not around a station that is already open.
+  const glow = hovered && !(open && station === hovered) ? hovered : null;
 
   return (
     <div
@@ -322,6 +420,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       data-settled={settled ? "true" : "false"}
       data-quality={quality}
       data-ready={ready ? "true" : "false"}
+      data-glow={glow ?? "none"}
     >
       <SceneBoundary key={`b${canvasKey}`} onRetry={retry}>
         <Canvas
@@ -330,14 +429,15 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           dpr={quality === "high" ? [1, 2] : quality === "low" ? [1, 1.5] : 1}
           gl={{ antialias: quality !== "minimal", powerPreference: "high-performance", stencil: false }}
           camera={{ fov: FOV, near: 0.05, far: 40, position: [0, 2, 4] }}
-          frameloop={paused ? "demand" : "always"}
+          // Drags on props and lamps must not turn into browser pans or zooms.
+          style={{ touchAction: "none" }}
+          frameloop={!compiled ? "never" : paused ? "demand" : "always"}
           onCreated={({ gl }) => {
             gl.toneMappingExposure = 1.1;
             gl.domElement.addEventListener("webglcontextlost", (e) => {
               e.preventDefault();
               setLost(true);
             });
-            requestAnimationFrame(() => setReady(true));
           }}
           onPointerMissed={() => setHovered(null)}
           aria-label="A 3D room with an arcade cabinet, a computer desk and a whiteboard. Use the station buttons below to visit each one."
@@ -345,7 +445,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           <CameraRig station={station} reduced={reduced} onSettled={setSettled} />
           <PanelTracker station={showPanel ? station : null} panel={panel} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
-          <Room quality={quality} fonts={fonts} reduced={reduced} hovered={hovered} onHover={setHovered} onSelect={openStation} />
+          <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} glow={glow} onHover={setHovered} onSelect={openStation} />
+          <DebugProbe />
+          <Precompile onDone={onCompiled} />
         </Canvas>
       </SceneBoundary>
 
@@ -414,8 +516,13 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
               aria-label={`${STATION_LABEL[s]}: ${s === "arcade" ? "play Dotan's games" : s === "computer" ? "other projects" : "career timeline"}`}
               data-hover={hovered === s || undefined}
               onFocus={(e) => {
-                if (e.currentTarget.matches(":focus-visible")) preview(s);
+                if (!e.currentTarget.matches(":focus-visible")) return;
+                preview(s);
+                setHovered(s); // keyboard focus lights the station like a hover
               }}
+              onBlur={() => setHovered((h) => (h === s ? null : h))}
+              onMouseEnter={() => setHovered(s)}
+              onMouseLeave={() => setHovered((h) => (h === s ? null : h))}
               onClick={() => openStation(s)}
               className="room-dock-btn"
             >
@@ -424,6 +531,26 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           ))}
         </div>
       </nav>
+
+      {/* Reset (STEVE-SPEC §2): only once something in the room changed, never over a station panel. */}
+      <button
+        type="button"
+        onClick={resetRoom}
+        aria-label="Reset room"
+        title="Reset room"
+        tabIndex={changed && !showPanel ? 0 : -1}
+        aria-hidden={!(changed && !showPanel)}
+        data-room-reset={changed && !showPanel ? "shown" : "hidden"}
+        className={cn(
+          "absolute right-[max(12px,env(safe-area-inset-right))] top-[max(12px,env(safe-area-inset-top))] z-30 grid size-11 place-items-center rounded-full border border-white/15 bg-black/45 text-white/85 shadow-2xl backdrop-blur-xl transition-[opacity,transform] duration-200 hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
+          changed && !showPanel ? "opacity-100" : "pointer-events-none scale-90 opacity-0",
+        )}
+      >
+        <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 12a9 9 0 1 0 3-6.7" />
+          <path d="M3 4v5h5" />
+        </svg>
+      </button>
 
       {station === null && ready && (
         <p className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/55 [@media(max-height:420px)]:hidden">
@@ -441,4 +568,24 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       )}
     </div>
   );
+}
+
+/** Lets e2e tests find a live object (prop id or lamp id) on screen. Local, staging and previews only. */
+function DebugProbe() {
+  const camera = useThree((s) => s.camera);
+  const scene = useThree((s) => s.scene);
+  const size = useThree((s) => s.size);
+  useEffect(() => {
+    if (process.env.MINI_DEBUG !== "1") return;
+    const v = new THREE.Vector3();
+    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown };
+    w.__roomScreenOf = (name) => {
+      const o = scene.getObjectByName(name);
+      if (!o) return null;
+      o.getWorldPosition(v).project(camera);
+      return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height];
+    };
+    w.__roomArcade = () => useRoom.getState().arcade;
+  }, [camera, scene, size]);
+  return null;
 }

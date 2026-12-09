@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FOV, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, poseFor } from "@/components/room/stations";
+import { FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, fitGameFrame, poseFor } from "@/components/room/stations";
 import { frameUrl, roomFrameOrigins } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
@@ -86,4 +86,116 @@ test("only Preview builds can select an exact game deployment URL", () => {
       else process.env[key] = value;
     }
   }
+});
+
+// --- Arcade controls stay in view, below the screen and its panel (brief §3) -------------
+import { ARCADE, arcadeToWorld, panelRect } from "@/components/room/stations";
+import { CONTROL_PANEL, FIXTURE_DROP, FIXTURE_R, LAMPS, lampLength } from "@/components/room/layout";
+import { roomProjects } from "@/content/selected-projects";
+import { selectedProjectImages } from "@/content/selected-project-images";
+import { deskLinks } from "@/components/room/games";
+
+type V = [number, number, number];
+const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = (a: V): V => {
+  const l = Math.hypot(...a);
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+function projector(station: Parameters<typeof poseFor>[0], width: number, height: number) {
+  const { position, target } = poseFor(station, width, height);
+  const f = norm(sub(target as V, position as V));
+  const r = norm(cross(f, [0, 1, 0]));
+  const u = cross(r, f);
+  const t = Math.tan((FOV * Math.PI) / 360);
+  return (p: V): [number, number] => {
+    const d = sub(p, position as V);
+    const z = dot(d, f);
+    return [((dot(d, r) / (z * t * (width / height)) + 1) / 2) * width, ((1 - dot(d, u) / (z * t)) / 2) * height];
+  };
+}
+/** Control panel local point -> world. */
+function panelPoint([x, y, z]: V): V {
+  const c = Math.cos(CONTROL_PANEL.tiltX);
+  const s = Math.sin(CONTROL_PANEL.tiltX);
+  const [px, py, pz] = CONTROL_PANEL.pos;
+  return arcadeToWorld([x + px, y * c - z * s + py, y * s + z * c + pz]);
+}
+
+for (const [width, height] of [[1280, 800], [844, 390], [390, 844], [820, 1180], [1180, 820]]) {
+  test(`arcade joystick and buttons never cover the screen and stay visible at ${width}x${height}`, () => {
+    const s = SURFACES.arcade;
+    const right = cross(s.up as V, s.normal as V);
+    const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [0, 1, 2].map((k) => s.center[k] + (right[k] * a * s.w) / 2 + (s.up[k] * b * s.h) / 2) as V);
+    const [sx, , sz] = CONTROL_PANEL.stick;
+    const controls = [panelPoint([sx, CONTROL_PANEL.stickTop, sz]), ...CONTROL_PANEL.buttons.map((x, i) => panelPoint([x, 0.03, i % 2 ? 0.02 : -0.02]))];
+    for (const station of [null, "arcade"] as const) {
+      const project = projector(station, width, height);
+      const scr = corners.map(project);
+      const screenBottom = Math.max(...scr.map((p) => p[1]));
+      for (const c of controls.map(project)) assert.ok(c[1] > screenBottom + 1, `${station ?? "overview"}: control at y=${c[1].toFixed(0)} overlaps the screen (bottom ${screenBottom.toFixed(0)})`);
+      if (station !== "arcade") continue;
+      const xs = scr.map((p) => p[0]);
+      const panel = fitGameFrame(panelRect(Math.min(...xs), Math.min(...scr.map((p) => p[1])), Math.max(...xs), screenBottom, width, height, true), width, height);
+      for (const c of controls.map(project)) {
+        assert.ok(c[1] > panel.top + panel.height, "below the open game panel");
+        assert.ok(c[1] < height - dockPx(height), `above the dock (${c[1].toFixed(0)})`);
+        assert.ok(c[0] > 0 && c[0] < width, "on screen horizontally");
+      }
+      if (width === 844 && height === 390) {
+        assert.ok(panel.width >= 400 && panel.height >= 200, `game frame ${panel.width.toFixed(0)}x${panel.height.toFixed(0)}`);
+        assert.ok(Math.abs(panel.width / panel.height - GAME_ASPECT) < 1e-6, "16:9, uncropped");
+      }
+    }
+    // Overview: the shade and bulb stay on screen in landscape, including the
+    // short 844×390 phone. Portrait frames crop the side walls (and the lamps
+    // nearest them). Station close-ups look at the station, not the ceiling.
+    if (width > height) {
+      const overview = projector(null, width, height);
+      const samples: V[] = [
+        [FIXTURE_R, 0, 0], [-FIXTURE_R, 0, 0], [0, 0, FIXTURE_R], [0, 0, -FIXTURE_R],
+        [0, -FIXTURE_DROP, 0], [FIXTURE_R, -FIXTURE_DROP, 0], [-FIXTURE_R, -FIXTURE_DROP, 0],
+      ];
+      for (const lamp of LAMPS) {
+        const L = lampLength(lamp, width, height);
+        const origin: V = [lamp.anchor[0], lamp.anchor[1] - L, lamp.anchor[2]];
+        for (const [x, y, z] of samples) {
+          const [px, py] = overview([origin[0] + x, origin[1] + y, origin[2] + z]);
+          assert.ok(px >= -0.5 && py >= -0.5 && px <= width + 0.5 && py <= height + 0.5, `${lamp.id} fixture off screen at ${px.toFixed(0)},${py.toFixed(0)}`);
+        }
+      }
+    }
+    assert.ok(ARCADE.rotY > 0);
+  });
+}
+
+test("a game cannot fullscreen over the open-in-new-tab link", () => {
+  const src = readFileSync("components/room/Panels.tsx", "utf8");
+  const allow = src.match(/allow=\{isGame \? "([^"]+)"/);
+  assert.ok(allow, "game iframe allow list");
+  assert.equal(allow[1].split("; ").includes("fullscreen"), false);
+  assert.match(src, /Open in new tab/);
+  // The link lives in the shell our Fullscreen button expands, not inside the iframe.
+  const link = src.indexOf("Open in new tab");
+  const frame = src.indexOf("<iframe");
+  assert.ok(link > frame, "link follows the iframe so it stacks above it");
+});
+
+test("panelRect: a too-small panel grows down normally, up for the arcade", () => {
+  const down = panelRect(100, 100, 500, 250, 844, 390);
+  assert.deepEqual([down.top, down.height], [100, 318]);
+  const up = panelRect(100, 100, 500, 250, 844, 390, true);
+  assert.equal(up.top + up.height, 250, "bottom edge stays at the screen's bottom");
+  assert.equal(up.top, TOP_PX);
+});
+
+test("every arcade tile and desk card has 16:9 art; the desk links out to public work only", () => {
+  for (const g of games) assert.ok(g.image && g.image.width / g.image.height === 16 / 9, `${g.title} has tile art`);
+  assert.ok(deskLinks.length >= 3);
+  for (const p of deskLinks) {
+    assert.match(p.url, /^https:\/\/(dotanv\.itch\.io|github\.com\/DotanVG)\//);
+    if (p.sourceUrl) assert.match(p.sourceUrl, /^https:\/\/github\.com\/DotanVG\//);
+  }
+  for (const p of roomProjects) assert.ok(p.title && p.description && p.tags.length);
+  assert.ok(selectedProjectImages["https://dotkemon.vercel.app/"]);
 });

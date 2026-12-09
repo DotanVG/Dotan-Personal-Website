@@ -1,0 +1,132 @@
+/**
+ * Build-time snapshot of Dotan's public GitHub profile for the room's desk computer:
+ * profile counts, top repositories and the contribution calendar. Public endpoints only,
+ * no token, nothing fetched from the browser. Like fetch-project-images, a failure never
+ * fails the build: the committed snapshot in content/github-profile.ts stays as it is.
+ */
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { site } from "@/content/site";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const outPath = path.join(root, "content", "github-profile.ts");
+const USER_AGENT = "DotanPersonalWebsite/1.0 (+https://dotanv.vercel.app)";
+const TIMEOUT_MS = 15_000;
+
+export type GitHubRepo = { name: string; description: string; language: string | null; stars: number; pushedAt: string; url: string; homepage: string | null };
+export type GitHubProfile = {
+  login: string;
+  name: string;
+  followers: number;
+  following: number;
+  publicRepos: number;
+  repos: GitHubRepo[];
+  /** First calendar day (a Sunday), then one count and one 0-4 level per day. */
+  calendar: { start: string; counts: number[]; levels: number[]; total: number };
+  fetchedAt: string;
+};
+
+/** Reads GitHub's public contribution calendar fragment (github.com/users/<login>/contributions). */
+export function parseContributions(html: string): GitHubProfile["calendar"] | null {
+  const days = new Map<string, { date: string; level: number; count: number }>();
+  for (const m of html.matchAll(/<td\b[^>]*>/g)) {
+    const tag = m[0];
+    const date = /data-date="(\d{4}-\d{2}-\d{2})"/.exec(tag)?.[1];
+    const id = /\bid="([^"]+)"/.exec(tag)?.[1];
+    const level = Number(/data-level="(\d)"/.exec(tag)?.[1] ?? NaN);
+    if (date && id && level >= 0 && level <= 4) days.set(id, { date, level, count: 0 });
+  }
+  for (const m of html.matchAll(/<tool-tip\b[^>]*\bfor="([^"]+)"[^>]*>([^<]*)</g)) {
+    const day = days.get(m[1]);
+    const n = /^(\d[\d,]*) contributions?/.exec(m[2].trim());
+    if (day && n) day.count = Number(n[1].replace(/,/g, ""));
+  }
+  const sorted = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
+  if (sorted.length < 7 * 20) return null; // not the calendar we expect
+  return {
+    start: sorted[0].date,
+    counts: sorted.map((d) => d.count),
+    levels: sorted.map((d) => d.level),
+    total: sorted.reduce((s, d) => s + d.count, 0),
+  };
+}
+
+type ApiRepo = { name: string; description: string | null; language: string | null; stargazers_count: number; pushed_at: string; html_url: string; homepage: string | null; fork: boolean; archived: boolean; private: boolean };
+
+/** Original, public, non-archived repos (not the profile README repo), most starred then most recent. */
+export function topRepos(repos: ApiRepo[], login: string, n = 6): GitHubRepo[] {
+  return repos
+    .filter((r) => !r.fork && !r.archived && !r.private && r.name.toLowerCase() !== login.toLowerCase())
+    .sort((a, b) => b.stargazers_count - a.stargazers_count || b.pushed_at.localeCompare(a.pushed_at))
+    .slice(0, n)
+    .map((r) => ({
+      name: r.name,
+      description: r.description ?? "",
+      language: r.language,
+      stars: r.stargazers_count,
+      pushedAt: r.pushed_at.slice(0, 10),
+      url: r.html_url,
+      homepage: r.homepage && /^https:\/\//.test(r.homepage) ? r.homepage : null,
+    }));
+}
+
+async function get(url: string, accept: string): Promise<Response | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { signal: controller.signal, headers: { "user-agent": USER_AGENT, accept } });
+    return res.ok ? res : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchGitHubProfile(): Promise<GitHubProfile | null> {
+  const login = new URL(site.social.github).pathname.split("/")[1];
+  const [user, repos, calendarHtml] = await Promise.all([
+    get(`https://api.github.com/users/${login}`, "application/vnd.github+json").then((r) => r?.json()),
+    get(`https://api.github.com/users/${login}/repos?per_page=100&sort=pushed`, "application/vnd.github+json").then((r) => r?.json()),
+    get(`https://github.com/users/${login}/contributions`, "text/html").then((r) => r?.text()),
+  ]);
+  const calendar = calendarHtml ? parseContributions(calendarHtml) : null;
+  if (!user?.login || !Array.isArray(repos) || !calendar) return null;
+  return {
+    login: user.login,
+    name: user.name ?? site.fullName,
+    followers: user.followers ?? 0,
+    following: user.following ?? 0,
+    publicRepos: user.public_repos ?? repos.length,
+    repos: topRepos(repos, user.login),
+    calendar,
+    fetchedAt: new Date().toISOString().slice(0, 10),
+  };
+}
+
+function source(p: GitHubProfile) {
+  return `// Generated by scripts/fetch-github.ts at build time. Do not edit by hand.
+import type { GitHubProfile } from "@/scripts/fetch-github";
+
+export const githubProfile: GitHubProfile = ${JSON.stringify(p)};
+`;
+}
+
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectRun) {
+  if (process.env.SKIP_GITHUB_FETCH === "1") console.log("SKIP_GITHUB_FETCH=1, keeping the committed GitHub snapshot");
+  else
+    fetchGitHubProfile()
+      .then(async (p) => {
+        if (!p) return console.warn("fetch-github: GitHub unavailable, keeping the committed snapshot");
+        const next = source(p);
+        const prev = await readFile(outPath, "utf8").catch(() => "");
+        // Ignore the date alone so an unchanged profile leaves the file untouched.
+        const strip = (s: string) => s.replace(/"fetchedAt":"[^"]*"/, "");
+        if (strip(prev) !== strip(next)) await writeFile(outPath, next);
+        console.log(`fetch-github: ${p.repos.length} repos, ${p.calendar.total} contributions in the last year`);
+      })
+      .catch((e) => console.warn("fetch-github: unexpected error, keeping the committed snapshot", e))
+      .finally(() => process.exit(0));
+}

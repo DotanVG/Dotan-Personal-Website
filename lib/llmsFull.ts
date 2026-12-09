@@ -1,6 +1,6 @@
 import { education } from "@/content/education";
 import { experience } from "@/content/experience";
-import { selectedProjects } from "@/content/selected-projects";
+import { roomProjects, selectedProjects } from "@/content/selected-projects";
 import { lastContentChange, site } from "@/content/site";
 
 const years = (start: string, end: string) => (start === end ? start : `${start}–${end}`);
@@ -37,6 +37,12 @@ export function llmsFull(): string {
   lines.push("## Selected projects", "");
   for (const p of selectedProjects) {
     lines.push(`### ${p.title}`, "", p.description, "", `- Role: ${p.role}`, `- Stack: ${p.tags.join(", ")}`, `- Live: ${p.url}`, `- Source: ${p.sourceUrl}`, "");
+  }
+  lines.push("## More projects", "");
+  for (const p of roomProjects) {
+    lines.push(`### ${p.title}`, "", p.description, "", `- Stack: ${p.tags.join(", ")}`, `- Link: ${p.url}`);
+    if (p.sourceUrl && p.sourceUrl !== p.url) lines.push(`- Source: ${p.sourceUrl}`);
+    lines.push("");
   }
   lines.push(
     "## Links",

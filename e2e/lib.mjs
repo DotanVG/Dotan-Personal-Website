@@ -15,7 +15,8 @@ export async function launch({ width = 1440, height = 900, mobile = false, touch
     channel: process.env.E2E_CHANNEL ?? "chrome",
     headless: process.env.E2E_HEADED ? false : true,
     // SwiftShader keeps WebGL available on GPU-less CI runners.
-    args: ["--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=d3d11", "--enable-unsafe-swiftshader"],
+    // E2E_GL=swiftshader reproduces a GPU-less CI runner on a machine with a GPU.
+    args: ["--enable-gpu", "--ignore-gpu-blocklist", `--use-angle=${process.env.E2E_GL ?? "d3d11"}`, "--enable-unsafe-swiftshader"],
   });
   const context = await browser.newContext({
     viewport: { width, height },

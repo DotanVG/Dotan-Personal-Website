@@ -42,3 +42,11 @@ test("a single slow window is not enough", () => {
   }
   assert.equal(g.quality, "high");
 });
+
+test("software WebGL renderers are recognised so the room starts at its lightest tier", async () => {
+  const { classifyRenderer } = await import("@/components/room/quality");
+  for (const r of ["Google SwiftShader", "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)", "llvmpipe (LLVM 15.0.7, 256 bits)", "Microsoft Basic Render Driver"])
+    assert.equal(classifyRenderer(r), "software", r);
+  for (const r of ["ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)", "Apple GPU", "Adreno (TM) 640", "Mali-G78"])
+    assert.equal(classifyRenderer(r), "gpu", r);
+});
