@@ -97,6 +97,35 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
   }
 });
 
+test("arcade picker shows every tile without scrolling at 844x390, and the game stays 16:9", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Arcade/ }).click();
+    const panel = page.locator('[data-room-panel="arcade"]');
+    await panel.waitFor();
+    await settled(page, "arcade");
+    const list = panel.locator("ul");
+    const tiles = panel.locator("ul button");
+    assert.equal(await tiles.count(), 4);
+    const fit = await list.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight, top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom }));
+    assert.ok(fit.scroll <= fit.client, `picker list clips (scrollHeight ${fit.scroll} > clientHeight ${fit.client})`);
+    const boxes = await tiles.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+    for (const [i, b] of boxes.entries()) {
+      assert.ok(b.top >= fit.top - 0.5 && b.bottom <= fit.bottom + 0.5, `tile ${i} is clipped (${b.top.toFixed(0)}–${b.bottom.toFixed(0)} outside ${fit.top.toFixed(0)}–${fit.bottom.toFixed(0)})`);
+    }
+    await tiles.first().click();
+    const frame = page.locator("iframe");
+    await frame.waitFor();
+    const box = await frame.boundingBox();
+    assert.ok(box.width >= 400 && box.height >= 200, `game frame ${box.width.toFixed(0)}x${box.height.toFixed(0)}`);
+    assert.ok(Math.abs(box.width / box.height - 16 / 9) < 0.02, `game frame aspect ${ (box.width / box.height).toFixed(3) }`);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("clicking a station in the 3D scene flies there and opens it", { timeout: 90000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {

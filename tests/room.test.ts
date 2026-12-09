@@ -90,7 +90,7 @@ test("only Preview builds can select an exact game deployment URL", () => {
 
 // --- Arcade controls stay in view, below the screen and its panel (brief §3) -------------
 import { ARCADE, arcadeToWorld, panelRect } from "@/components/room/stations";
-import { CONTROL_PANEL, FIXTURE_DROP, FIXTURE_R, LAMPS, lampLength } from "@/components/room/layout";
+import { CONTROL_PANEL, FIXTURE_DROP, FIXTURE_R, LAMPS, lampAnchor, lampLength } from "@/components/room/layout";
 import { roomProjects } from "@/content/selected-projects";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import { deskLinks } from "@/components/room/games";
@@ -147,25 +147,33 @@ for (const [width, height] of [[1280, 800], [844, 390], [390, 844], [820, 1180],
         assert.ok(Math.abs(panel.width / panel.height - GAME_ASPECT) < 1e-6, "16:9, uncropped");
       }
     }
-    // Overview: the shade and bulb stay on screen in landscape, including the
-    // short 844×390 phone. Portrait frames crop the side walls (and the lamps
-    // nearest them). Station close-ups look at the station, not the ceiling.
-    if (width > height) {
-      const overview = projector(null, width, height);
-      const samples: V[] = [
-        [FIXTURE_R, 0, 0], [-FIXTURE_R, 0, 0], [0, 0, FIXTURE_R], [0, 0, -FIXTURE_R],
-        [0, -FIXTURE_DROP, 0], [FIXTURE_R, -FIXTURE_DROP, 0], [-FIXTURE_R, -FIXTURE_DROP, 0],
-      ];
-      for (const lamp of LAMPS) {
-        const L = lampLength(lamp, width, height);
-        const origin: V = [lamp.anchor[0], lamp.anchor[1] - L, lamp.anchor[2]];
-        for (const [x, y, z] of samples) {
-          const [px, py] = overview([origin[0] + x, origin[1] + y, origin[2] + z]);
-          assert.ok(px >= -0.5 && py >= -0.5 && px <= width + 0.5 && py <= height + 0.5, `${lamp.id} fixture off screen at ${px.toFixed(0)},${py.toFixed(0)}`);
-        }
+    assert.ok(ARCADE.rotY > 0);
+  });
+}
+
+const LAMP_VIEWPORTS: [number, number][] = [
+  [1280, 800],
+  [844, 390],
+  [1180, 820],
+  [390, 844],
+  [375, 667],
+  [430, 932],
+];
+for (const [width, height] of LAMP_VIEWPORTS) {
+  test(`pendant fixtures stay inside the overview at ${width}x${height}`, () => {
+    const overview = projector(null, width, height);
+    const samples: V[] = [
+      [FIXTURE_R, 0, 0], [-FIXTURE_R, 0, 0], [0, 0, FIXTURE_R], [0, 0, -FIXTURE_R],
+      [0, -FIXTURE_DROP, 0], [FIXTURE_R, -FIXTURE_DROP, 0], [-FIXTURE_R, -FIXTURE_DROP, 0],
+    ];
+    for (const lamp of LAMPS) {
+      const anchor = lampAnchor(lamp, width, height);
+      const origin: V = [anchor[0], anchor[1] - lampLength(lamp, width, height), anchor[2]];
+      for (const [x, y, z] of samples) {
+        const [px, py] = overview([origin[0] + x, origin[1] + y, origin[2] + z]);
+        assert.ok(px >= -0.5 && py >= -0.5 && px <= width + 0.5 && py <= height + 0.5, `${lamp.id} fixture off screen at ${px.toFixed(0)},${py.toFixed(0)}`);
       }
     }
-    assert.ok(ARCADE.rotY > 0);
   });
 }
 

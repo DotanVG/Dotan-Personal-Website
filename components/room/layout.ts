@@ -79,6 +79,18 @@ export function lampLength(lamp: LampDef, width: number, height: number): number
   return lamp.length;
 }
 
+/**
+ * Where the pendant hangs. Narrow portrait phones crop the side walls, and the
+ * outer shades go with them. Scale x toward the centre so all three stay on
+ * screen at 375×667, 390×844 and 430×932. Wider viewports, including iPad
+ * portrait, keep the authored anchors.
+ */
+export function lampAnchor(lamp: LampDef, width: number, height: number): V3 {
+  if (!(height > width && width <= 480)) return lamp.anchor;
+  const x = lamp.anchor[0] * 0.55;
+  return [x, lamp.anchor[1], lamp.anchor[2]];
+}
+
 /** Framed key art on the back wall, above the arcade and the whiteboard (reactive only). */
 export const POSTERS = [
   { id: "poster-left", pos: [-2.62, 2.42, -2.985] as V3, rotY: 0, w: 0.82, url: "https://orbital-breach.vercel.app/" },

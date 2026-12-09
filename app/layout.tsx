@@ -46,7 +46,7 @@ export const metadata: Metadata = {
   authors: [{ name: site.fullName, url: site.url }],
   creator: site.fullName,
   other: {
-    date: "2026-12-09T07:33:48+02:00",
+    date: "2026-12-09T08:51:51+02:00",
   },
   openGraph: {
     type: "website",

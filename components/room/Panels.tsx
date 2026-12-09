@@ -46,10 +46,10 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArcade(mapper.clear());
         }}
-        className="mt-[2.5%] grid min-h-0 flex-1 grid-cols-2 content-center gap-[2.5%] overflow-y-auto"
+        className="mt-[2.5%] grid min-h-0 flex-1 grid-cols-2 content-center gap-[2.5%] overflow-y-auto [@media(max-height:500px)_and_(orientation:landscape)]:grid-rows-2 [@media(max-height:500px)_and_(orientation:landscape)]:content-stretch [@media(max-height:500px)_and_(orientation:landscape)]:overflow-hidden"
       >
         {games.map((g, i) => (
-          <li key={g.url}>
+          <li key={g.url} className="[@media(max-height:500px)_and_(orientation:landscape)]:h-full [@media(max-height:500px)_and_(orientation:landscape)]:min-h-0">
             <button
               type="button"
               data-autofocus={i === 0 || undefined}
@@ -57,7 +57,7 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
               onPointerDown={() => press("Space", true)}
               onPointerUp={() => press("Space", false)}
               onPointerLeave={() => press("Space", false)}
-              className="group relative block aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#2b1055] to-[#0b6e78] text-left outline-none transition hover:border-[#3ae8ff] focus-visible:border-[#3ae8ff] focus-visible:ring-2 focus-visible:ring-[#3ae8ff]/70"
+              className="group relative block aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#2b1055] to-[#0b6e78] text-left outline-none transition hover:border-[#3ae8ff] focus-visible:border-[#3ae8ff] focus-visible:ring-2 focus-visible:ring-[#3ae8ff]/70 [@media(max-height:500px)_and_(orientation:landscape)]:aspect-auto [@media(max-height:500px)_and_(orientation:landscape)]:h-full [@media(max-height:500px)_and_(orientation:landscape)]:min-h-0"
             >
               {g.image ? (
                 <Image src={g.image.src} alt="" fill sizes="(min-width: 1024px) 32vw, 45vw" className="object-cover opacity-90 transition group-hover:scale-[1.03] group-hover:opacity-100 group-focus-visible:opacity-100" />

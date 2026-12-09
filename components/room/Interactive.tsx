@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "rea
 import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { body, nudge, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Rope, type V3 } from "./physics";
-import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, lampLength, type PropDef } from "./layout";
+import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, lampAnchor, lampLength, type PropDef } from "./layout";
 import { ARCADE, SURFACES, WHITEBOARD, arcadeToWorld, type StationId } from "./stations";
 import { suppressClick, useRoom } from "./roomStore";
 import { glowSprite } from "./textures";
@@ -447,8 +447,8 @@ type LampSim = {
   hoverAt: number;
 };
 
-const lampSim = (i: number, length: number): LampSim => {
-  const r = rope(LAMPS[i].anchor, length, SEGMENTS);
+const lampSim = (i: number, anchor: V3, length: number): LampSim => {
+  const r = rope(anchor, length, SEGMENTS);
   return {
     rope: r, acc: 0, tear: tearState(), grab: null, offset: [0, 0, 0], lastDist: length, pull: 0, torn: false, fixture: null,
     fq: new THREE.Quaternion(), glass: true, shards: null, shardT: 0, power: 1, flicker: 0, shake: 0, swingT: 0, hang: null, from: null, changed: false, hoverAt: 0,
@@ -459,9 +459,9 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
   const root = useRef<THREE.Group>(null);
   useLiveLayer(root);
   const size = useThree((s) => s.size);
-  const lengthRef = useRef(LAMPS.map((lamp) => lampLength(lamp, size.width, size.height)));
-  lengthRef.current = LAMPS.map((lamp) => lampLength(lamp, size.width, size.height));
-  const sims = useMemo(() => LAMPS.map((_, i) => lampSim(i, lengthRef.current[i])), []);
+  const placeRef = useRef(LAMPS.map((lamp) => ({ anchor: lampAnchor(lamp, size.width, size.height), length: lampLength(lamp, size.width, size.height) })));
+  placeRef.current = LAMPS.map((lamp) => ({ anchor: lampAnchor(lamp, size.width, size.height), length: lampLength(lamp, size.width, size.height) }));
+  const sims = useMemo(() => LAMPS.map((_, i) => lampSim(i, placeRef.current[i].anchor, placeRef.current[i].length)), []);
   const drag = useDrag();
   const setChanged = useRoom((s) => s.setChanged);
   const setDragging = useRoom((s) => s.setDragging);
@@ -469,22 +469,24 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
   const tearAt = touch ? TEAR_AT.touch : TEAR_AT.mouse;
 
   // No real-time light per lamp: bulb, glow and floor pool carry the look at a fraction of the cost.
-  const parts = useRef<{ fixture: THREE.Group | null; glass: THREE.Mesh | null; glow: THREE.Sprite | null; pool: THREE.Mesh | null; shards: THREE.InstancedMesh | null; cable: THREE.InstancedMesh | null }[]>(
-    LAMPS.map(() => ({ fixture: null, glass: null, glow: null, pool: null, shards: null, cable: null })),
+  const parts = useRef<{ fixture: THREE.Group | null; glass: THREE.Mesh | null; glow: THREE.Sprite | null; pool: THREE.Mesh | null; shards: THREE.InstancedMesh | null; cable: THREE.InstancedMesh | null; canopy: THREE.Mesh | null }[]>(
+    LAMPS.map(() => ({ fixture: null, glass: null, glow: null, pool: null, shards: null, cable: null, canopy: null })),
   );
-  // A rotation into or out of a short landscape phone changes the hang. Idle lamps
-  // drop or rise; one being swung, held or torn keeps the cable it has.
+  // Rotation changes the hang: short landscape drops the cable, narrow portrait
+  // slides the anchor inward. Idle lamps follow; one being swung, held or torn keeps its cable.
   useLayoutEffect(() => {
     for (const [i, s] of sims.entries()) {
-      const L = lengthRef.current[i];
+      const { anchor, length: L } = placeRef.current[i];
       if (s.torn || s.grab || s.hang !== null || !s.rope.asleep || swing(s.rope) > 0.02) continue;
-      if (Math.abs(ropeLength(s.rope) - L) < 1e-4) continue;
-      const lamp = LAMPS[i];
-      s.rope = rope(lamp.anchor, L, SEGMENTS);
+      const moved = Math.hypot(s.rope.anchor[0] - anchor[0], s.rope.anchor[1] - anchor[1], s.rope.anchor[2] - anchor[2]) > 1e-4;
+      if (Math.abs(ropeLength(s.rope) - L) < 1e-4 && !moved) continue;
+      s.rope = rope(anchor, L, SEGMENTS);
       s.lastDist = L;
       const f = s.rope.p[s.rope.p.length - 1];
       const part = parts.current[i];
       part.fixture?.position.set(f[0], f[1], f[2]);
+      part.canopy?.position.set(anchor[0], anchor[1] - 0.012, anchor[2]);
+      part.pool?.position.set(anchor[0], 0.004, anchor[2]);
       const cable = part.cable;
       if (!cable) continue;
       const seg = L / SEGMENTS;
@@ -492,7 +494,7 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
         cable.setMatrixAt(
           k,
           new THREE.Matrix4().compose(
-            new THREE.Vector3(lamp.anchor[0], lamp.anchor[1] - seg * (k + 0.5), lamp.anchor[2]),
+            new THREE.Vector3(anchor[0], anchor[1] - seg * (k + 0.5), anchor[2]),
             new THREE.Quaternion(),
             new THREE.Vector3(1, seg, 1),
           ),
@@ -576,7 +578,7 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
   useOnReset(() => {
     for (const [i, s] of sims.entries()) {
       if (!s.changed && !s.shards && s.rope.asleep) continue;
-      const fresh = lampSim(i, lengthRef.current[i]);
+      const fresh = lampSim(i, placeRef.current[i].anchor, placeRef.current[i].length);
       fresh.hang = 0;
       if (s.torn) fresh.power = 0; // re-hung: the cable lowers from the canopy, the light fades in
       else {
@@ -608,7 +610,7 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
         // Placed, not simulated: a cable unrolling from a point would fold into a zigzag.
         s.hang = Math.min(1, s.hang + dt / (reduced ? 0.01 : 0.7));
         const k = ease(s.hang);
-        const a = LAMPS[i].anchor;
+        const a = r.anchor;
         for (let n = 0; n < r.p.length; n++) {
           const y = a[1] - n * (L / SEGMENTS) * (s.from ? 1 : Math.max(0.02, k));
           const from = s.from?.[n];
@@ -647,7 +649,7 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
       }
       // Tear rule, fed with how fast the pointer moves away from the anchor.
       if (s.grab && !s.torn) {
-        const a = LAMPS[i].anchor;
+        const a = r.anchor;
         const dist = Math.hypot(s.grab[0] - a[0], s.grab[1] - a[1], s.grab[2] - a[2]);
         s.pull = s.pull * 0.5 + ((dist - s.lastDist) / Math.max(dt, 1e-3)) * 0.5;
         s.lastDist = dist;
@@ -748,7 +750,13 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
         return (
           <group key={lamp.id}>
             {/* Ceiling canopy */}
-            <mesh position={[lamp.anchor[0], lamp.anchor[1] - 0.012, lamp.anchor[2]]} material={m.brass}>
+            <mesh
+              ref={(mesh) => {
+                parts.current[i].canopy = mesh;
+              }}
+              position={[lampAnchor(lamp, size.width, size.height)[0], lamp.anchor[1] - 0.012, lamp.anchor[2]]}
+              material={m.brass}
+            >
               <cylinderGeometry args={[0.05, 0.06, 0.024, 24]} />
             </mesh>
             <instancedMesh
@@ -756,9 +764,10 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
                 parts.current[i].cable = c;
                 if (c) {
                   // Hang straight at first; frames update it only while the lamp moves.
+                  const anchor = lampAnchor(lamp, size.width, size.height);
                   const seg = lampLength(lamp, size.width, size.height) / SEGMENTS;
                   for (let k = 0; k < SEGMENTS; k++)
-                    c.setMatrixAt(k, new THREE.Matrix4().compose(new THREE.Vector3(lamp.anchor[0], lamp.anchor[1] - seg * (k + 0.5), lamp.anchor[2]), new THREE.Quaternion(), new THREE.Vector3(1, seg, 1)));
+                    c.setMatrixAt(k, new THREE.Matrix4().compose(new THREE.Vector3(anchor[0], anchor[1] - seg * (k + 0.5), anchor[2]), new THREE.Quaternion(), new THREE.Vector3(1, seg, 1)));
                   c.instanceMatrix.needsUpdate = true;
                 }
               }}
@@ -773,7 +782,7 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
               ref={(g) => {
                 parts.current[i].fixture = g;
               }}
-              position={[lamp.anchor[0], lamp.anchor[1] - lampLength(lamp, size.width, size.height), lamp.anchor[2]]}
+              position={[lampAnchor(lamp, size.width, size.height)[0], lamp.anchor[1] - lampLength(lamp, size.width, size.height), lamp.anchor[2]]}
               onPointerOver={(e) => {
                 e.stopPropagation();
                 setCursor("grab");
@@ -849,7 +858,7 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
                 parts.current[i].pool = g;
               }}
               rotation-x={-Math.PI / 2}
-              position={[lamp.anchor[0], 0.004, lamp.anchor[2]]}
+              position={[lampAnchor(lamp, size.width, size.height)[0], 0.004, lamp.anchor[2]]}
               scale={1.7}
               material={m.poolMat[i]}
               raycast={() => null}
