@@ -147,7 +147,8 @@ test("station spotlight narrows and brightens on hover or focus, then restores",
   }
 });
 
-test("wheel enters hovered stations and exits only from the scene, with inertia and zoom safeguards", { timeout: 240000 }, async () => {
+// This journey crosses all three WebGL stations and a nested iframe. Software-GL CI can take over four minutes; keep the individual action deadlines.
+test("wheel enters hovered stations and exits only from the scene, with inertia and zoom safeguards", { timeout: 420000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await openRoom(page);
