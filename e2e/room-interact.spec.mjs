@@ -662,3 +662,32 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
     await browser.close();
   }
 });
+test("phone computer screen pivots and keeps its desktop tab on rotation", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Computer:/ }).tap();
+    const panel = page.locator('[data-room-panel="computer"]');
+    const selected = page.getByRole("tab", { name: "GitHub", exact: true });
+    await selected.tap();
+    async function check(orientation, width, height, dock) {
+      await page.waitForFunction(({ o, w, h, d }) => {
+        const el = document.querySelector('[data-room-panel="computer"]');
+        if (!el || el.dataset.deskOrientation !== o) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 100 && r.height > 100 && r.left >= 7 && r.right <= w - 7 &&
+          r.top >= 11 && r.bottom <= h - d + 1 && (o === "portrait" ? r.height > r.width : r.width > r.height);
+      }, { o: orientation, w: width, h: height, d: dock });
+      assert.equal(await selected.getAttribute("aria-selected"), "true");
+      assert.equal(await panel.getByRole("tabpanel", { name: "GitHub", exact: true }).count(), 1);
+    }
+    await check("portrait", 390, 844, 84);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await check("landscape", 844, 390, 60);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await check("portrait", 390, 844, 84);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});

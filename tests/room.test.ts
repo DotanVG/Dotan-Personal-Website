@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, fitGameFrame, poseFor } from "@/components/room/stations";
+import { FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, fitGameFrame, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
 import { frameUrl, roomFrameOrigins } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
@@ -29,7 +29,7 @@ const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2
 for (const [width, height] of [[1280, 800], [844, 390], [390, 844]]) {
   test(`every station frames head-on, inside the dock-free area at ${width}x${height}`, () => {
     for (const id of STATIONS) {
-      const s = SURFACES[id];
+      const s = surfaceFor(id, width, height);
       const { position, target } = poseFor(id, width, height);
       const v = [0, 1, 2].map((i) => position[i] - target[i]);
       const d = Math.hypot(v[0], v[1], v[2]);
@@ -235,4 +235,19 @@ test("every arcade tile and desk card has 16:9 art; the desk links out to public
   }
   for (const p of roomProjects) assert.ok(p.title && p.description && p.tags.length);
   assert.ok(selectedProjectImages["https://dotkemon.vercel.app/"]);
+});
+
+test("a portrait phone pivots the computer screen without lowering the bezel", () => {
+  const tall = surfaceFor("computer", 390, 844);
+  const wide = surfaceFor("computer", 844, 390);
+  assert.ok(tall.h > tall.w && wide.w > wide.h);
+  assert.ok(Math.abs((tall.center[1] - tall.h / 2) - (wide.center[1] - wide.h / 2)) < 1e-6);
+  assert.equal(surfaceFor("computer", 768, 1024), SURFACES.computer);
+});
+
+test("computer overlay clamps to the projection and never grows into the dock", () => {
+  assert.deepEqual(computerPanelRect(100, 95, 744, 275, 844, 390),
+    { left: 100, top: 95, width: 644, height: 180 });
+  assert.deepEqual(computerPanelRect(-25, -15, 425, 860, 390, 844),
+    { left: 8, top: 12, width: 374, height: 748 });
 });

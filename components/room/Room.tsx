@@ -6,7 +6,7 @@ import { ContactShadows, RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import type { Quality } from "./quality";
-import { ARCADE, ARCADE_SCREEN_LOCAL, SURFACES, WHITEBOARD, type StationId, type Vec3 } from "./stations";
+import { ARCADE, ARCADE_SCREEN_LOCAL, SURFACES, WHITEBOARD, surfaceFor, type StationId, type Vec3 } from "./stations";
 import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
 import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, CONTROL_PANEL, LOUNGE, POSTERS } from "./layout";
 import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
@@ -328,7 +328,8 @@ function SlatWall({ m }: { m: Mats }) {
 type Events = ReturnType<typeof useStationEvents>;
 
 function Desk({ m, events }: { m: Mats; events: Events }) {
-  const s = SURFACES.computer;
+  const size = useThree((state) => state.size);
+  const s = surfaceFor("computer", size.width, size.height);
   const [cx, cy, cz] = s.center;
   return (
     <group name="wheel-station-computer" {...events}>
