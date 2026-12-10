@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Caveat } from "next/font/google";
 import * as THREE from "three";
@@ -12,8 +12,10 @@ import dynamic from "next/dynamic";
 import { createQualityGovernor, gpuTier, type Quality } from "./quality";
 import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
+import { initialTravel, roomTravel } from "./room-travel";
 import { FOV, STATIONS, STATION_LABEL, SURFACES, cycleStation, fitGameFrame, panelRect, poseFor, type StationId } from "./stations";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
+import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
 import { useRoom, useRoomChanged } from "./roomStore";
 import { frameUrl } from "@/content/room-embed";
 
@@ -143,25 +145,23 @@ class SceneBoundary extends Component<{ onRetry: () => void; children: ReactNode
 
 type RigProps = {
   station: StationId | null;
+  generation: number;
   reduced: boolean;
-  onSettled: (settled: boolean) => void;
+  onArrive: (generation: number) => void;
 };
 
 /** Flies (or, with reduced motion, cuts) the camera to the station's framing. */
-function CameraRig({ station, reduced, onSettled }: RigProps) {
+function CameraRig({ station, generation, reduced, onArrive }: RigProps) {
   const camera = useThree((s) => s.camera as THREE.PerspectiveCamera);
   const size = useThree((s) => s.size);
   const goal = useMemo(() => {
     const p = poseFor(station, size.width, size.height, FOV);
     return { position: new THREE.Vector3(...p.position), target: new THREE.Vector3(...p.target) };
   }, [station, size.width, size.height]);
-  const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; settled: boolean } | null>(null);
-  useEffect(() => {
-    if (state.current) state.current.settled = false; // report arrival again for every new goal
-  }, [goal]);
+  const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; reported: number } | null>(null);
   const parallax = useRef(new THREE.Vector2());
   useFrame(({ clock, pointer }, delta) => {
-    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), settled: false });
+    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), reported: -1 });
     // Holds still while a prop or lamp is dragged, so the drag plane does not slide.
     if (!useRoom.getState().dragging) parallax.current.lerp(pointer, 1 - Math.exp(-Math.min(delta, 1) * 6));
     // Wall-clock damping: a slow GPU (few frames per second) still arrives in about a second and a half.
@@ -181,9 +181,9 @@ function CameraRig({ station, reduced, onSettled }: RigProps) {
       camera.position.y += Math.sin(t * 0.17) * 0.03 + parallax.current.y * 0.08;
     }
     camera.lookAt(s.look);
-    if (near !== s.settled) {
-      s.settled = near;
-      onSettled(near);
+    if (near && s.reported !== generation) {
+      s.reported = generation;
+      onArrive(generation);
     }
   });
   return null;
@@ -256,10 +256,28 @@ function QualityGovernor({ quality, onChange, paused }: { quality: Quality; onCh
 function RoomExperience({ fonts }: { fonts: Fonts }) {
   const reduced = useReducedMotion();
   const [quality, setQuality] = useState<Quality>(() => initialQuality());
-  const [station, setStation] = useState<StationId | null>(null);
-  const [open, setOpen] = useState(false);
-  const [game, setGame] = useState<Game | null>(null);
-  const [settled, setSettled] = useState(false);
+  const [travel, moveRoom] = useReducer(roomTravel, initialTravel);
+  const station = travel.target;
+  const open = travel.open;
+  const settled = travel.phase === "overview" || travel.phase === "station";
+  const [arcadeGame, setArcadeGame] = useState<Game | null>(null);
+  const arcadeLifecycle = useRef<ReturnType<typeof createArcadeLifecycle> | null>(null);
+  const [arcadeSuspended, setArcadeSuspended] = useState(false);
+  const pendingArcadeExit = useRef<object | null>(null);
+  const stopArcade = useCallback(() => {
+    pendingArcadeExit.current = null;
+    arcadeLifecycle.current?.dispose();
+    arcadeLifecycle.current = null;
+    setArcadeSuspended(false);
+    setArcadeGame(null);
+  }, []);
+  const [deskProject, setDeskProject] = useState<Game | null>(null);
+  const [deskActivated, setDeskActivated] = useState(false);
+  const game = open ? (station === "arcade" ? arcadeGame : station === "computer" ? deskProject : null) : null;
+  const closeGame = useCallback(() => {
+    if (station === "arcade") stopArcade();
+    else if (station === "computer") setDeskProject(null);
+  }, [station, stopArcade]);
   const [hovered, setHovered] = useState<StationId | null>(null);
   const [ready, setReady] = useState(false);
   const [compiled, setCompiled] = useState(false);
@@ -273,6 +291,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const [canvasKey, setCanvasKey] = useState(0);
   const roomRoot = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const deskPanel = useRef<HTMLDivElement>(null);
+  const arcadePanel = useRef<HTMLDivElement>(null);
   const wheelScene = useRef<{ canvas: HTMLCanvasElement; pick: (x: number, y: number) => StationId | null } | null>(null);
   const dock = useRef<Partial<Record<StationId | "overview", HTMLButtonElement | null>>>({});
   const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
@@ -286,24 +306,39 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
-  // One place that moves between stations. A change un-settles at once, so nothing reads
-  // a stale "arrived" flag, and drops any open game.
+  // Scope camera arrivals to the navigation that requested them.
   const stationRef = useRef(station);
   stationRef.current = station;
   const go = useCallback((s: StationId | null, opened: boolean) => {
-    if (s !== stationRef.current) {
-      setSettled(false);
-      setGame(null);
+    const commit = () => moveRoom({ type: "go", target: s, open: opened });
+    if (pendingArcadeExit.current) {
+      // A newer navigation wins. Drop the old frame rather than leave a late pause running.
+      stopArcade();
+      commit();
+      return;
     }
-    setStation(s);
-    setOpen(opened);
-  }, []);
+    if (s === "arcade" || stationRef.current !== "arcade") { commit(); return; }
+    const lifecycle = arcadeLifecycle.current;
+    if (!lifecycle?.canSuspend()) { stopArcade(); commit(); return; }
+    const navigation = {};
+    pendingArcadeExit.current = navigation;
+    // Keep the game visible until pause + mute is confirmed; on failure unload it before leaving.
+    void lifecycle.setSuspended(true).then((ok) => {
+      if (pendingArcadeExit.current !== navigation) return;
+      pendingArcadeExit.current = null;
+      if (ok && arcadeLifecycle.current === lifecycle) setArcadeSuspended(true);
+      else stopArcade();
+      commit();
+    });
+  }, [stopArcade]);
+  const arrive = useCallback((generation: number) => moveRoom({ type: "arrive", generation }), []);
 
   /** Focus or arrows: fly there without opening (an already-open station stays open). */
   const preview = useCallback((s: StationId) => s !== stationRef.current && go(s, false), [go]);
 
   const openStation = useCallback(
     (s: StationId) => {
+      if (s === "computer") setDeskActivated(true);
       go(s, true);
       trackEvent("room_station", { station: s });
     },
@@ -361,7 +396,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       if (e.key === "Escape") {
         if (document.fullscreenElement) return; // the browser leaves fullscreen first
         e.preventDefault();
-        if (game) setGame(null);
+        if (game) closeGame();
         else if (station) overview();
         return;
       }
@@ -380,15 +415,44 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [game, station, open, overview, preview, openStation]);
+  }, [game, station, open, overview, preview, openStation, closeGame]);
 
   // Opening a station (or a game) moves focus into its panel once the camera arrives.
   const showPanel = open && station !== null && settled;
+  const deskActive = showPanel && station === "computer";
+  const arcadeActive = showPanel && station === "arcade";
+  const bindArcade = useCallback((frame: HTMLIFrameElement) => {
+    // A paused iframe navigating off-screen no longer has its trusted pause state.
+    if (stationRef.current !== "arcade") { stopArcade(); return; }
+    if (!supportsOffscreenLifecycle(frame.src)) return;
+    const target = frame.contentWindow;
+    if (!target) { stopArcade(); return; }
+    arcadeLifecycle.current?.dispose();
+    const lifecycle = createArcadeLifecycle(target, new URL(frame.src).origin, crypto.randomUUID());
+    arcadeLifecycle.current = lifecycle;
+    lifecycle.probe();
+  }, [stopArcade]);
   useEffect(() => {
-    const root = panel.current;
+    const receive = (event: MessageEvent) => arcadeLifecycle.current?.receive(event);
+    window.addEventListener("message", receive);
+    return () => { window.removeEventListener("message", receive); arcadeLifecycle.current?.dispose(); };
+  }, []);
+  useEffect(() => {
+    if (!arcadeActive || !arcadeSuspended) return;
+    const lifecycle = arcadeLifecycle.current;
+    if (!lifecycle) { stopArcade(); return; }
+    void lifecycle.setSuspended(false).then((ok) => {
+      if (arcadeLifecycle.current !== lifecycle || pendingArcadeExit.current) return;
+      if (ok) setArcadeSuspended(false);
+      else stopArcade();
+    });
+  }, [arcadeActive, arcadeSuspended, stopArcade]);
+  useEffect(() => {
+    const root = station === "computer" ? deskPanel.current : station === "arcade" ? arcadePanel.current : panel.current;
     if (!showPanel || !root) return;
     const focusTarget = () => {
-      const el = root.querySelector<HTMLElement>("[data-autofocus]");
+      const view = root.querySelector("[data-desk-view]:not([hidden])") ?? root;
+      const el = view.querySelector<HTMLElement>("[data-autofocus]");
       el?.focus({ preventScroll: true });
       return !!el;
     };
@@ -417,7 +481,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     const origins = new Set([new URL(game.url).origin, new URL(frameUrl(game.url)).origin]);
     const onMessage = (e: MessageEvent) => {
       if (!origins.has(e.origin)) return;
-      const frame = panel.current?.querySelector("iframe");
+      const frame = arcadePanel.current?.querySelector("iframe");
       if (!frame || e.source !== frame.contentWindow) return;
       const m = parseBridgeMessage(e.data);
       if (m) setArcade(mapper.feed(m));
@@ -504,8 +568,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           onPointerMissed={() => setHovered(null)}
           aria-label="A 3D room with an arcade cabinet, a computer desk and a whiteboard. Use the station buttons below to visit each one."
         >
-          <CameraRig station={station} reduced={reduced} onSettled={setSettled} />
-          <PanelTracker station={showPanel ? station : null} panel={panel} />
+          <CameraRig station={station} generation={travel.generation} reduced={reduced} onArrive={arrive} />
+          <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
+          <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} />
+          <PanelTracker station={deskActive ? "computer" : null} panel={deskPanel} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
           <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={touch ? station ?? glow : glow} onHover={setHovered} onSelect={openStation} />
           <DebugProbe />
@@ -516,7 +582,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       {/* Vignette: cheap, CSS-only stand-in for a post-processing pass. */}
       <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(0,0,0,0.55)_100%)]" />
 
-      {showPanel && (
+      {showPanel && station === "whiteboard" && (
         <div
           ref={panel}
           data-room-panel={station}
@@ -526,21 +592,46 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           className={cn("absolute left-0 top-0 z-20 outline-none", !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
           style={{ width: 0, height: 0 }}
         >
-          {station === "arcade" &&
-            (game ? (
-              <EmbedPlayer item={game} isGame onClose={() => setGame(null)} />
-            ) : (
-              <ArcadePanel
-                onPick={(g) => {
-                  setGame(g);
-                  trackEvent("room_game", { game: g.title });
-                }}
-              />
-            ))}
-          {station === "computer" && (game ? (
-            <EmbedPlayer item={game} isGame={false} onClose={() => setGame(null)} />
-          ) : <ComputerPanel onPick={setGame} />)}
-          {station === "whiteboard" && <WhiteboardPanel className={hand.className} />}
+          <WhiteboardPanel className={hand.className} />
+        </div>
+      )}
+
+      {(arcadeActive || arcadeGame) && (
+        <div ref={arcadePanel} data-room-panel={arcadeActive ? "arcade" : undefined}
+          role="region" aria-label={STATION_LABEL.arcade} tabIndex={-1}
+          hidden={!arcadeActive} inert={!arcadeActive}
+          className={cn("absolute left-0 top-0 z-20 outline-none", arcadeActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
+          style={{ width: 0, height: 0 }}>
+          {arcadeGame ? (
+            <EmbedPlayer item={arcadeGame} isGame onClose={stopArcade} onFrameLoad={bindArcade} />
+          ) : (
+            <ArcadePanel onPick={(g) => { setArcadeGame(g); trackEvent("room_game", { game: g.title }); }} />
+          )}
+        </div>
+      )}
+
+      {/* Keep the browser and native desktop mounted across station changes without moving their DOM. */}
+      {deskActivated && (
+        <div
+          ref={deskPanel}
+          data-room-panel={deskActive ? "computer" : undefined}
+          role="region"
+          aria-label={STATION_LABEL.computer}
+          tabIndex={-1}
+          hidden={!deskActive}
+          inert={!deskActive}
+          className={cn("absolute left-0 top-0 z-20 outline-none", deskActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
+          style={{ width: 0, height: 0 }}
+        >
+          <div data-desk-view hidden={!!deskProject} inert={!!deskProject} className="h-full w-full">
+            <ComputerPanel onPick={setDeskProject} />
+          </div>
+          {/* Native desktop state stays mounted; live external pages must not run off-screen. */}
+          {deskProject && deskActive && (
+            <div data-desk-view className="h-full w-full">
+              <EmbedPlayer item={deskProject} isGame={false} onClose={closeGame} />
+            </div>
+          )}
         </div>
       )}
 
@@ -597,7 +688,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       {/* Reset (STEVE-SPEC §2): only once something in the room changed, never over a station panel. */}
       <button
         type="button"
-        onClick={resetRoom}
+        onClick={() => { resetRoom(); setDeskProject(null); setDeskActivated(false); stopArcade(); overview(); }}
         aria-label="Reset room"
         title="Reset room"
         tabIndex={changed && !showPanel ? 0 : -1}
