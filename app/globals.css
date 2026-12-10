@@ -196,6 +196,10 @@
     align-items: center;
     justify-content: center;
   }
+  .room-dock-btn.room-glass[aria-pressed="true"] {
+    color: #fff;
+    background-color: rgb(40 56 80 / 0.9);
+  }
   .room-rail {
     position: relative;
     isolation: isolate;

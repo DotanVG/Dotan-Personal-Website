@@ -876,7 +876,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       </button>
 
       {station === null && ready && (
-        <p className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/55 max-sm:px-[68px] max-sm:pt-1 [@media(max-height:420px)]:hidden">
+        <p data-room-hint className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/70 max-sm:top-[calc(max(12px,env(safe-area-inset-top))+52px)] max-sm:px-3 [@media(max-height:420px)]:hidden">
           {touch ? (
             <>
               Tap a station

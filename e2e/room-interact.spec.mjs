@@ -211,15 +211,22 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
         tall.dataset.wheelFixture = "true"; element.append(tall);
         element.style.display = "block";
       });
+      await content.evaluate((element) => {
+        element.addEventListener("scrollend", () => { element.dataset.wheelFinished = "true"; }, { once: true });
+      });
       await content.hover();
       await page.mouse.wheel(0, 140);
-      await page.waitForFunction((s) => document.querySelector(s)?.scrollTop > 0, selector);
+      // On a software renderer, wait for the first real gesture to finish before reversing it.
+      await page.waitForFunction((s) => {
+        const el = document.querySelector(s);
+        return el?.dataset.wheelFinished === "true" && el.scrollTop > 0;
+      }, selector);
       await page.mouse.wheel(0, -1800);
       await page.waitForFunction((s) => document.querySelector(s)?.scrollTop === 0, selector);
       await page.mouse.wheel(0, -140);
       assert.equal(await attr(page, "station"), station, "the scroll boundary never exits");
       // Return the fixture to React before switching panels.
-      await content.evaluate((element) => { element.querySelector("[data-wheel-fixture]")?.remove(); element.style.removeProperty("display"); });
+      await content.evaluate((element) => { element.querySelector("[data-wheel-fixture]")?.remove(); element.style.removeProperty("display"); delete element.dataset.wheelFinished; });
       if (station === "arcade") {
         await page.getByRole("button", { name: "Count Dawn" }).click();
         const frame = page.frameLocator('[data-room-panel] iframe');
@@ -596,6 +603,9 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
     await openRoom(page);
+    const hint = await page.locator("[data-room-hint]").boundingBox();
+    const clean = await page.getByRole("button", { name: "Clean view", exact: true }).boundingBox();
+    assert.ok(hint && clean && hint.y >= clean.y + clean.height, "portrait help clears the top buttons");
     const rail = page.locator("[data-room-rail]");
     const segments = rail.getByRole("button");
     const box = await rail.boundingBox();
