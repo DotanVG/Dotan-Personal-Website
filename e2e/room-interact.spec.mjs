@@ -662,3 +662,28 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
     await browser.close();
   }
 });
+test("computer opens a public GitHub repo and external project inside its screen first", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Computer:/ }).tap();
+    await page.getByRole("tab", { name: "GitHub", exact: true }).tap();
+    const repo = page.getByRole("region", { name: "Top repositories" }).getByRole("button").first();
+    const name = (await repo.innerText()).trim();
+    const pages = page.context().pages().length;
+    await repo.tap();
+    const detail = page.locator("[data-desk-detail]");
+    await detail.getByRole("heading", { name, exact: true }).waitFor();
+    assert.match(await detail.getByRole("link", {name: /Open original/}).getAttribute("href"), /^https:\/\/github\.com\/DotanVG\//);
+    assert.equal(page.context().pages().length, pages, "browsing the repository does not open another tab");
+    await page.getByRole("button", { name: "Back to list", exact: true }).tap();
+    await repo.waitFor();
+    await page.getByRole("tab", { name: "Projects", exact: true }).tap();
+    await page.getByRole("button", { name: "View project", exact: true }).first().tap();
+    await detail.getByRole("link", {name: /Open original/}).waitFor();
+    assert.equal(page.context().pages().length, pages, "browsing an external project stays in the desk");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});

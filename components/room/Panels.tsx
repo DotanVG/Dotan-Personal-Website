@@ -141,6 +141,12 @@ const TABS: [Tab, string][] = [["projects", "Projects"], ["github", "GitHub"], [
 
 export function ComputerPanel({ onPick }: { onPick: (project: (typeof deskProjects)[number]) => void }) {
   const [tab, setTab] = useState<Tab>("projects");
+  const [projectDetail, setProjectDetail] = useState<(typeof deskLinks)[number] | null>(null);
+  const [repoDetail, setRepoDetail] = useState<(typeof githubProfile.repos)[number] | null>(null);
+  const address = tab === "github"
+    ? repoDetail?.url ?? site.social.github
+    : tab === "linkedin" ? site.social.linkedin : projectDetail?.url ?? "desk://projects";
+  const currentDetail = tab === "github" ? repoDetail : tab === "projects" ? projectDetail : null;
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   // Tabs pattern: arrows move between tabs, Tab goes into the content.
   const onTabArrow = (e: React.KeyboardEvent, i: number) => {
@@ -184,9 +190,26 @@ export function ComputerPanel({ onPick }: { onPick: (project: (typeof deskProjec
           ))}
         </div>
       </div>
+      <div className="flex shrink-0 items-center gap-2 border-b border-white/10 bg-black/20 px-2 py-1">
+        {currentDetail && (
+          <button type="button" onClick={() => tab === "github" ? setRepoDetail(null) : setProjectDetail(null)}
+            className="min-h-11 shrink-0 rounded-md border border-white/20 px-2 text-xs hover:bg-white/15 focus-visible:outline focus-visible:outline-2">
+            Back to list
+          </button>
+        )}
+        <span className="min-w-0 flex-1 truncate rounded-md border border-white/15 bg-black/25 px-2 py-2 font-mono text-[11px] text-white/80"
+          aria-label={`Current address: ${address}`} title={address}>{address}</span>
+      </div>
       <div role="tabpanel" id={`desk-panel-${tab}`} aria-labelledby={`desk-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto p-[3%]">
-        {tab === "projects" && <ProjectsApp onPick={onPick} />}
-        {tab === "github" && <GitHubApp />}
+        {tab === "projects" && (projectDetail
+          ? <DeskDetail title={projectDetail.title} description={projectDetail.description} url={projectDetail.url}
+              metadata={projectDetail.tags.join(" · ")} sourceUrl={projectDetail.sourceUrl} />
+          : <ProjectsApp onPick={onPick} onBrowse={setProjectDetail} />)}
+        {tab === "github" && (repoDetail
+          ? <DeskDetail title={repoDetail.name} description={repoDetail.description} url={repoDetail.url}
+              metadata={[repoDetail.language, `${repoDetail.stars} stars`, `Updated ${repoDetail.pushedAt}`].filter(Boolean).join(" · ")}
+              note={`Public GitHub data, refreshed at site build (${githubProfile.fetchedAt}).`} />
+          : <GitHubApp onBrowse={setRepoDetail} />)}
         {tab === "linkedin" && <LinkedInApp />}
       </div>
     </div>
@@ -195,7 +218,34 @@ export function ComputerPanel({ onPick }: { onPick: (project: (typeof deskProjec
 
 const pill = "inline-flex min-h-9 items-center rounded-full px-4 text-xs font-semibold";
 
-function ProjectsApp({ onPick }: { onPick: (project: (typeof deskProjects)[number]) => void }) {
+function DeskDetail({ title, description, url, metadata, note, sourceUrl }: {
+  title: string;
+  description: string | null;
+  url: string;
+  metadata: string;
+  note?: string;
+  sourceUrl?: string;
+}) {
+  return (
+    <article className="break-words rounded-xl border border-white/15 bg-black/45 p-4" data-desk-detail>
+      <h3 className="text-lg font-semibold text-white">{title}</h3>
+      <p className="mt-2 text-sm leading-relaxed text-white/80">{description || "No public description."}</p>
+      <p className="mt-3 text-xs text-white/70">{metadata}</p>
+      {note && <p className="mt-2 text-xs text-white/65">{note}</p>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <a href={url} target="_blank" rel="noopener" className={cn(pill, "min-h-11 border border-white/25")}>Open original ↗</a>
+        {sourceUrl && sourceUrl !== url && (
+          <a href={sourceUrl} target="_blank" rel="noopener" className={cn(pill, "min-h-11 border border-white/25")}>Source on GitHub ↗</a>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function ProjectsApp({ onPick, onBrowse }: {
+  onPick: (project: (typeof deskProjects)[number]) => void;
+  onBrowse: (project: (typeof deskLinks)[number]) => void;
+}) {
   return (
     <ul className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))]">
       {deskProjects.map((p) => (
@@ -210,9 +260,7 @@ function ProjectsApp({ onPick }: { onPick: (project: (typeof deskProjects)[numbe
       ))}
       {deskLinks.map((p) => (
         <ProjectCard key={p.url} title={p.title} description={p.description} tags={p.tags} url={p.url}>
-          <a href={p.url} target="_blank" rel="noopener" className={cn(pill, "bg-white text-black")}>
-            {p.url.includes("itch.io") ? "Play on itch.io ↗" : "Open ↗"}
-          </a>
+          <button type="button" onClick={() => onBrowse(p)} className={cn(pill, "bg-white text-black")}>View project</button>
           {p.sourceUrl && p.sourceUrl !== p.url && (
             <a href={p.sourceUrl} target="_blank" rel="noopener" className={cn(pill, "border border-white/25")}>
               Source ↗
@@ -253,7 +301,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const LANG: Record<string, string> = { TypeScript: "#3178c6", JavaScript: "#f1e05a", "C#": "#178600", Python: "#3572A5", GDScript: "#355570" };
 
 /** GitHub, rendered natively from the build-time snapshot (github.com refuses iframes). */
-function GitHubApp() {
+function GitHubApp({ onBrowse }: { onBrowse: (repo: (typeof githubProfile.repos)[number]) => void }) {
   const g = githubProfile;
   const { start, levels, total } = g.calendar;
   const day0 = Date.parse(start + "T00:00:00Z");
@@ -296,9 +344,7 @@ function GitHubApp() {
         <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))]">
           {g.repos.map((r) => (
             <li key={r.name} className="flex flex-col rounded-xl border border-white/10 bg-black/55 p-3 backdrop-blur">
-              <a href={r.url} target="_blank" rel="noopener" className="break-words font-semibold text-[#7fb2ff] underline-offset-4 hover:underline">
-                {r.name}
-              </a>
+              <button type="button" onClick={() => onBrowse(r)} className="min-h-11 break-words text-left font-semibold text-[#7fb2ff] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2">{r.name}</button>
               <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-white/75">{r.description || "No description."}</p>
               <p className="mt-auto flex flex-wrap items-center gap-x-3 pt-2 text-[11px] text-white/60">
                 {r.language && (
