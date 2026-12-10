@@ -490,6 +490,18 @@ test("a live desktop project unloads on Back but the selected project reopens", 
   }
 });
 
+async function readyBoardBox(page) {
+  // React mounts the panel before Three has projected it on the next frame.
+  await page.waitForSelector('[data-room][data-station="whiteboard"][data-settled="true"]');
+  await page.waitForFunction(() => {
+    const r = document.querySelector('[data-room-panel="whiteboard"] [aria-label="Career timeline"]')?.getBoundingClientRect();
+    return r && r.width > 100 && r.height > 80;
+  }, null, { timeout: 15000 });
+  const box = await page.getByLabel("Career timeline", { exact: true }).boundingBox();
+  assert.ok(box && box.width > 100 && box.height > 80);
+  return box;
+}
+
 test("whiteboard marker draws with mouse and pen, persists on return, and clears on Reset", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
@@ -501,8 +513,7 @@ test("whiteboard marker draws with mouse and pen, persists on return, and clears
     const strokes = page.locator("[data-board-stroke]");
     await whiteboard.click();
     await marker.waitFor({ state: "visible" });
-    const r = await page.getByLabel("Career timeline", { exact: true }).boundingBox();
-    assert.ok(r && r.width > 100 && r.height > 80);
+    const r = await readyBoardBox(page);
     const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
     await page.mouse.click(x, y);
     assert.equal(await strokes.count(), 0, "regular board click does not draw");
@@ -552,8 +563,7 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
     await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
     await page.getByRole("button", { name: "Whiteboard marker" }).tap();
     const board = page.getByLabel("Career timeline", { exact: true });
-    const r = await board.boundingBox();
-    assert.ok(r && r.width > 100 && r.height > 80);
+    const r = await readyBoardBox(page);
     const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
     const before = await board.evaluate((node) => node.scrollTop);
     const t = await touchSession(page);
