@@ -445,7 +445,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           <CameraRig station={station} reduced={reduced} onSettled={setSettled} />
           <PanelTracker station={showPanel ? station : null} panel={panel} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
-          <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} glow={glow} onHover={setHovered} onSelect={openStation} />
+          <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={touch ? station ?? glow : glow} onHover={setHovered} onSelect={openStation} />
           <DebugProbe />
           <Precompile onDone={onCompiled} />
         </Canvas>
@@ -572,13 +572,14 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
 
 /** Lets e2e tests find a live object (prop id or lamp id) on screen. Local, staging and previews only. */
 function DebugProbe() {
+  const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera);
   const scene = useThree((s) => s.scene);
   const size = useThree((s) => s.size);
   useEffect(() => {
     if (process.env.MINI_DEBUG !== "1") return;
     const v = new THREE.Vector3();
-    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown };
+    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomLighting?: (id: StationId) => unknown };
     w.__roomScreenOf = (name) => {
       const o = scene.getObjectByName(name);
       if (!o) return null;
@@ -586,6 +587,12 @@ function DebugProbe() {
       return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height];
     };
     w.__roomArcade = () => useRoom.getState().arcade;
-  }, [camera, scene, size]);
+    w.__roomLighting = (id) => {
+      const pool = scene.getObjectByName("lamp-pool-" + id) as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | undefined;
+      const rim = scene.getObjectByName("station-rim-" + id);
+      return pool && { scale: pool.scale.x, opacity: pool.material.opacity, exposure: gl.toneMappingExposure, rim: rim?.visible };
+    };
+    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomLighting; };
+  }, [camera, gl, scene, size]);
   return null;
 }
