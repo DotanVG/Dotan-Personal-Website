@@ -164,17 +164,27 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     );
     assert.equal(uncancelled, true);
     assert.equal(await attr(page, "station"), "overview");
-    // The final reversal is later than the original 400 ms, but the gesture never stopped.
-    await page.locator("[data-room] canvas").evaluate(async (canvas) => {
-      const wheel = (deltaY, deltaX = 0) => canvas.dispatchEvent(new WheelEvent("wheel", {
-        bubbles: true, cancelable: true, deltaY, deltaX, clientX: 660, clientY: 330,
-      }));
-      wheel(110);
-      await new Promise((r) => setTimeout(r, 220));
-      wheel(-10, 110); // momentum briefly shifts to a horizontal axis
-      await new Promise((r) => setTimeout(r, 220));
-      wheel(-110);
-    });
+    const canvas = page.locator("[data-room] canvas");
+    const t0 = await page.evaluate(() => performance.now() - 440);
+    const timedWheel = (offset, deltaY, deltaX = 0) => canvas.evaluate((element, input) => {
+      // Override only the synchronous event's clock, not animation frames or page timers.
+      const previous = Object.getOwnPropertyDescriptor(performance, "now");
+      Object.defineProperty(performance, "now", { configurable: true, value: () => input.now });
+      try {
+        return element.dispatchEvent(new WheelEvent("wheel", {
+          bubbles: true, cancelable: true, deltaY: input.deltaY, deltaX: input.deltaX, clientX: 660, clientY: 330,
+        }));
+      } finally {
+        if (previous) Object.defineProperty(performance, "now", previous);
+        else delete performance.now;
+      }
+    }, { now: t0 + offset, deltaY, deltaX });
+    assert.equal(await timedWheel(0, 110), false, "the initial forward event enters");
+    await waitStation("computer");
+    // The final reversal is later than 400 ms from entry, but the horizontal
+    // event extends the same gesture. CI rendering load must not alter that timing.
+    assert.equal(await timedWheel(220, -10, 110), true);
+    assert.equal(await timedWheel(440, -110), true, "trailing momentum never exits");
     await waitStation("computer");
     assert.equal(await attr(page, "open"), "true");
     const back = page.getByRole("button", { name: "Back", exact: true });
