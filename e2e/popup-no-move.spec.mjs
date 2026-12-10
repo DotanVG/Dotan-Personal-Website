@@ -279,15 +279,28 @@ for (const reducedMotion of ["no-preference", "reduce"]) {
     const { browser, page } = await launch({ width: 390, height: 844, mobile: true, reducedMotion });
     try {
       await page.clock.install();
+      // Stamp the (fake) clock the moment the speech renders, so the 8.5s
+      // window is measured from its real start rather than from test round trips.
+      await page.addInitScript(() => {
+        const seen = () => {
+          if (window.__speechShownAt === undefined && document.querySelector("button[aria-label='Dismiss message']")) window.__speechShownAt = Date.now();
+        };
+        new MutationObserver(seen).observe(document, { childList: true, subtree: true });
+      });
       await page.goto(BASE, { waitUntil: "domcontentloaded" });
       const dismiss = page.getByRole("button", { name: "Dismiss message" });
       await dismiss.waitFor({ timeout: 15000 });
       const before = await rect(page);
       // Pause ahead of the clock so the round trip cannot target the past.
       await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-      await page.clock.fastForward(7000);
+      const advanceTo = async (offset) => {
+        const wait = await page.evaluate((o) => window.__speechShownAt + o - Date.now(), offset);
+        assert.ok(wait >= 0, `target ${offset}ms after speech appeared is still ahead of the clock`);
+        await page.clock.runFor(wait);
+      };
+      await advanceTo(8000);
       assert.equal(await dismiss.isVisible(), true, "speech remains for about 8.5 seconds");
-      await page.clock.fastForward(600);
+      await advanceTo(8800);
       assert.equal(await dismiss.isVisible(), false, "speech expires without animation or interaction");
       unmoved(before, await rect(page), "speech auto-dismiss");
       assert.equal(await page.locator("[data-mini-dotan-backdrop]").count(), 0);
