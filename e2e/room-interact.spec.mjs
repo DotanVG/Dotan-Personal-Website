@@ -564,7 +564,10 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
-    await page.getByRole("button", { name: "Whiteboard marker" }).tap();
+    const marker = page.getByRole("button", { name: "Whiteboard marker" });
+    assert.equal(await marker.getAttribute("data-marker-tray"), "holding");
+    await marker.tap();
+    assert.equal(await marker.getAttribute("data-marker-tray"), "empty");
     const board = page.getByLabel("Career timeline", { exact: true });
     const r = await readyBoardBox(page);
     const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
@@ -579,6 +582,9 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
     assert.match(await stroke.getAttribute("d"), /^M.+L/);
     assert.equal(await board.evaluate((node) => node.scrollTop), before);
     assert.equal(await attr(page, "station"), "whiteboard");
+    await marker.tap();
+    assert.equal(await marker.getAttribute("data-marker-tray"), "holding");
+    assert.equal(await marker.getAttribute("aria-pressed"), "false");
     await page.getByRole("button", { name: "Back", exact: true }).tap();
     await page.waitForSelector('[data-room-reset="shown"]');
     assert.deepEqual(realErrors(logs), []);
