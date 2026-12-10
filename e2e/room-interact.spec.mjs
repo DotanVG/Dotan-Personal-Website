@@ -564,7 +564,10 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
-    await page.getByRole("button", { name: "Whiteboard marker" }).tap();
+    const marker = page.getByRole("button", { name: "Whiteboard marker" });
+    assert.equal(await marker.getAttribute("data-marker-tray"), "holding");
+    await marker.tap();
+    assert.equal(await marker.getAttribute("data-marker-tray"), "empty");
     const board = page.getByLabel("Career timeline", { exact: true });
     const r = await readyBoardBox(page);
     const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
@@ -579,6 +582,9 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
     assert.match(await stroke.getAttribute("d"), /^M.+L/);
     assert.equal(await board.evaluate((node) => node.scrollTop), before);
     assert.equal(await attr(page, "station"), "whiteboard");
+    await marker.tap();
+    assert.equal(await marker.getAttribute("data-marker-tray"), "holding");
+    assert.equal(await marker.getAttribute("aria-pressed"), "false");
     await page.getByRole("button", { name: "Back", exact: true }).tap();
     await page.waitForSelector('[data-room-reset="shown"]');
     assert.deepEqual(realErrors(logs), []);
@@ -718,6 +724,29 @@ test("phone computer screen pivots and keeps its desktop tab on rotation", { tim
     await check("landscape", 844, 390, 60);
     await page.setViewportSize({ width: 390, height: 844 });
     await check("portrait", 390, 844, 84);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+test("cabinet mirrors resolved controls from the active game frame and clears a lost release", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, touch: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const parentOrigin = JSON.stringify(new URL(BASE).origin);
+    await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><button id="hold">Move up and press B</button><script>
+        function controls(y,buttons){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons},${parentOrigin})}
+        document.getElementById("hold").addEventListener("click",()=>{controls(1,2);setTimeout(()=>controls(1,2),180);setTimeout(()=>controls(1,2),360);setTimeout(()=>controls(1,2),540);});
+      </script>`,
+    }));
+    await page.getByRole("button", { name: /^Arcade:/ }).tap();
+    await page.getByRole("button", { name: "Count Dawn", exact: true }).tap();
+    const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
+    await frame.getByRole("button", {name:"Move up and press B"}).tap();
+    await page.waitForFunction(() => window.__roomArcade().y === 1 && window.__roomArcade().buttons === 2);
+    await page.waitForFunction(() => window.__roomArcade().y === 0 && window.__roomArcade().buttons === 0);
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();

@@ -100,10 +100,11 @@ export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, 
 
   // Hover lifts the station's screen a touch.
   useEffect(() => {
-    m.arcadeScreen.emissiveIntensity = hovered === "arcade" ? 1.35 : 1;
-    m.monitor.emissiveIntensity = hovered === "computer" ? 1.2 : 0.9;
-    m.whiteboard.emissive.set(hovered === "whiteboard" ? "#1a1a1a" : "#000");
-  }, [hovered, m]);
+    const lit = touch ? focus : hovered;
+    m.arcadeScreen.emissiveIntensity = lit === "arcade" ? (touch ? 1.55 : 1.35) : 1;
+    m.monitor.emissiveIntensity = lit === "computer" ? (touch ? 1.45 : 1.2) : 0.9;
+    m.whiteboard.emissive.set(lit === "whiteboard" ? (touch ? "#2f2a24" : "#1a1a1a") : "#000");
+  }, [hovered, focus, touch, m]);
 
   useEffect(
     () => () => {
