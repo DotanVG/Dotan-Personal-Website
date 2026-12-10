@@ -1,7 +1,7 @@
 // Interactive layout: grabbable props, pendant lamps, colliders and the station keep-out
 // zones (STEVE-SPEC §1). Pure data so Node tests can check sightlines and placements.
 import type { Box, V3 } from "./physics";
-import { ARCADE, WHITEBOARD, arcadeToWorld } from "./stations";
+import { ARCADE, FOV, WHITEBOARD, arcadeToWorld, poseFor } from "./stations";
 
 export type PropKind = "mug" | "can" | "cube" | "ball" | "controller" | "duck";
 /** `r` is the collision sphere; the mesh sits on it (its base is r below the centre). */
@@ -71,12 +71,60 @@ export const FIXTURE_R = 0.13;
 /**
  * Cable length for a viewport. Landscape phones frame the room edge to edge and
  * crop the ceiling, so the shades sit above the screen; extra cable drops them
- * back in. Tuned so the shade and bulb stay inside 844×390. Taller viewports
- * keep the authored length.
+ * back in. Tuned so the shade and bulb stay inside 844×390. Narrow viewports
+ * (anchors pulled in, see lampAnchor) take up LAMP_LIFT of cable: on its way in
+ * the right shade passes over the overview's sightline to the whiteboard's top
+ * edge, and the lift keeps it clear of that line wherever it hangs along the
+ * slide. Other viewports keep the authored length.
  */
 export function lampLength(lamp: LampDef, width: number, height: number): number {
+  return cableFor(lamp, width, height, lampSpread(width, height) < 1);
+}
+
+/** Cable taken up while the anchors are pulled in. */
+const LAMP_LIFT = 0.1;
+
+function cableFor(lamp: LampDef, width: number, height: number, narrow: boolean): number {
   if (height < 500 && width > height * 1.5) return lamp.length + 0.4;
-  return lamp.length;
+  return narrow ? lamp.length - LAMP_LIFT : lamp.length;
+}
+
+/** CSS px between a shade and either side of the screen: clear of edge-swipe gestures, easy to grab. */
+export const LAMP_EDGE_PX = 24;
+
+/**
+ * Where the pendant hangs. Narrow viewports (portrait phones, iPad portrait) crop
+ * the side walls, and the outer shades would go with them. All anchors slide toward
+ * the centre by one shared factor (same spacing, only narrower), just enough that
+ * every shade stays LAMP_EDGE_PX inside the overview. Landscape and desktop already
+ * have the room and keep the authored anchors. The factor follows the viewport
+ * smoothly, so a rotation has no threshold to flip across.
+ */
+export function lampAnchor(lamp: LampDef, width: number, height: number): V3 {
+  const k = lampSpread(width, height);
+  return k < 1 ? [lamp.anchor[0] * k, lamp.anchor[1], lamp.anchor[2]] : lamp.anchor;
+}
+
+function lampSpread(width: number, height: number): number {
+  const { position, target } = poseFor(null, width, height);
+  // The overview camera sits on x = 0 and only pitches: depth ignores x, and the
+  // visible half-width at a depth is depth · tan(fov/2) · aspect.
+  const dy = target[1] - position[1];
+  const dz = target[2] - position[2];
+  const len = Math.hypot(dy, dz);
+  // Half-width per metre of depth, less the edge inset on both sides.
+  const halfPerM = Math.tan((FOV * Math.PI) / 360) * (width / height) * (1 - (2 * LAMP_EDGE_PX) / width);
+  let k = 1;
+  for (const lamp of LAMPS) {
+    const [x, y, z] = lamp.anchor;
+    if (!x) continue;
+    // Depth of the shade's top, the widest-projecting part of the fixture, on the lifted
+    // cable the lamp gets whenever k < 1. The authored cable hangs lower, so deeper and
+    // narrower on screen: k >= 1 here means it fits too.
+    const depth = ((y - cableFor(lamp, width, height, true) - position[1]) * dy + (z - position[2]) * dz) / len;
+    k = Math.min(k, Math.max(0, depth * halfPerM - FIXTURE_R) / Math.abs(x));
+  }
+  return k;
 }
 
 /** Framed key art on the back wall, above the arcade and the whiteboard (reactive only). */

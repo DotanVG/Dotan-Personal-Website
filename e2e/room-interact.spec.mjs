@@ -193,3 +193,66 @@ test("touch at 844x390: a tap on a prop is only a reaction, a drag moves it; res
     await browser.close();
   }
 });
+
+const LAMP_IDS = ["lamp-left", "lamp-mid", "lamp-right"];
+/** Check a stable rendered viewport after rotation, not a mix of resize frames. */
+async function lampsFramed(page, width, height, edge) {
+  const args = [width, height, edge, LAMP_IDS];
+  await page.waitForFunction(async ([w, h, e, ids]) => {
+    const sample = () => {
+      const canvas = document.querySelector("[data-room] canvas")?.getBoundingClientRect();
+      if (innerWidth !== w || innerHeight !== h || !canvas ||
+          Math.abs(canvas.width - w) > 1 || Math.abs(canvas.height - h) > 1) return null;
+      const points = ids.map((id) => window.__roomScreenOf(id));
+      return points.every((p) => p && p[0] >= e && p[0] <= w - e &&
+        p[1] >= 0 && p[1] <= h - (h < 500 ? 60 : 84)) ? points : null;
+    };
+    const first = sample();
+    if (!first) return false;
+    // The DOM, camera, and lamp layout can update on different frames.
+    for (let frame = 0; frame < 3; frame++) {
+      await new Promise(requestAnimationFrame);
+      const next = sample();
+      if (!next || next.some(([x, y], i) => Math.hypot(x - first[i][0], y - first[i][1]) > 1)) return false;
+    }
+    return true;
+  }, args, { timeout: 15000 }).catch(async (error) => {
+    const snapshot = await page.evaluate((ids) => ({
+      viewport: [innerWidth, innerHeight],
+      lamps: Object.fromEntries(ids.map((id) => [id, window.__roomScreenOf(id)])),
+    }), LAMP_IDS);
+    throw new Error(`Lamps did not settle within ${edge}px edge bounds at ${width}x${height}: ${JSON.stringify(snapshot)}`, { cause: error });
+  });
+}
+
+
+test("portrait 390x844: every lamp hangs clear of the edges, the left one drags, and rotating keeps them framed", { timeout: 240000 }, async () => {
+  // Reduced motion: no camera drift, so screen positions are exact.
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    // 44 px: a whole touch target between the shade's centre and the screen edge.
+    await lampsFramed(page, 390, 844, 44);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await lampsFramed(page, 844, 390, 44);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await lampsFramed(page, 390, 844, 44);
+    assert.equal(await reset(page).getAttribute("data-room-reset"), "hidden", "rotating is not a change to the room");
+
+    // The left lamp answers a touch drag: it follows the finger while held.
+    const t = await touchSession(page);
+    const home = await at(page, "lamp-left");
+    await t.down(1, home[0], home[1] + 8);
+    for (let i = 1; i <= 8; i++) {
+      await t.move(1, home[0] + i * 8, home[1] + 8);
+      await sleep(30);
+    }
+    await page.waitForFunction((x) => window.__roomScreenOf("lamp-left")[0] > x + 20, home[0], { timeout: 10000 });
+    await t.up(1);
+    await shot(page, "room-v2-portrait-lamp");
+    assert.equal(await attr(page, "station"), "overview", "dragging a lamp never opens a station");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});

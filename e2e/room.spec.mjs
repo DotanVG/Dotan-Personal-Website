@@ -97,6 +97,42 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
   }
 });
 
+test("arcade picker shows every tile without scrolling at 844x390, and the game stays 16:9", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Arcade/ }).click();
+    const panel = page.locator('[data-room-panel="arcade"]');
+    await panel.waitFor();
+    await settled(page, "arcade");
+    // The panel shell mounts before the lazy-loaded picker.
+    await panel.getByRole("heading", { name: "Select a game" }).waitFor();
+    const list = panel.locator("ul");
+    const tiles = panel.locator("ul button");
+    assert.equal(await tiles.count(), 4);
+    const fit = await list.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight, scrollW: el.scrollWidth, clientW: el.clientWidth, ...el.getBoundingClientRect().toJSON() }));
+    assert.ok(fit.scroll <= fit.client, `picker list clips (scrollHeight ${fit.scroll} > clientHeight ${fit.client})`);
+    assert.ok(fit.scrollW <= fit.clientW, `picker list scrolls sideways (scrollWidth ${fit.scrollW} > clientWidth ${fit.clientW})`);
+    const boxes = await tiles.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+    for (const [i, b] of boxes.entries()) {
+      assert.ok(b.top >= fit.top - 0.5 && b.bottom <= fit.bottom + 0.5, `tile ${i} is clipped (${b.top.toFixed(0)}–${b.bottom.toFixed(0)} outside ${fit.top.toFixed(0)}–${fit.bottom.toFixed(0)})`);
+      assert.ok(b.left >= fit.left - 0.5 && b.right <= fit.right + 0.5, `tile ${i} is clipped sideways (${b.left.toFixed(0)}–${b.right.toFixed(0)} outside ${fit.left.toFixed(0)}–${fit.right.toFixed(0)})`);
+      // The art is 16:9 and drawn object-cover: a tile of any other shape crops it.
+      assert.ok(Math.abs(b.width / b.height - 16 / 9) < 0.03, `tile ${i} is ${b.width.toFixed(0)}x${b.height.toFixed(0)}, not 16:9: its art is cropped`);
+      assert.ok(b.width >= 120, `tile ${i} is only ${b.width.toFixed(0)} px wide`);
+    }
+    await tiles.first().click();
+    const frame = page.locator("iframe");
+    await frame.waitFor();
+    const box = await frame.boundingBox();
+    assert.ok(box.width >= 400 && box.height >= 200, `game frame ${box.width.toFixed(0)}x${box.height.toFixed(0)}`);
+    assert.ok(Math.abs(box.width / box.height - 16 / 9) < 0.02, `game frame aspect ${ (box.width / box.height).toFixed(3) }`);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("clicking a station in the 3D scene flies there and opens it", { timeout: 90000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {

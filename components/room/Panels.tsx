@@ -39,6 +39,10 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
       <h2 className="text-center text-[clamp(12px,2.4cqw,20px)] font-bold uppercase tracking-[0.3em] text-[#3ae8ff] [text-shadow:0_0_12px_#3ae8ff]">
         Select a game
       </h2>
+      {/* The list is a size container: tiles stay 16:9 and shrink to its height when it is
+          short (landscape phones), so all four fit without a scroll or a crop. Sized from the
+          panel's own box, not a viewport media query, so it holds through any rotation.
+          The font size sits on the list so titles still follow the panel's width. */}
       <ul
         ref={list}
         onKeyDown={(e) => onKeyChange(e, true)}
@@ -46,10 +50,11 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArcade(mapper.clear());
         }}
-        className="mt-[2.5%] grid min-h-0 flex-1 grid-cols-2 content-center gap-[2.5%] overflow-y-auto"
+        className="mt-[2.5%] grid min-h-0 flex-1 grid-cols-2 content-center gap-[2.5%] overflow-y-auto text-[clamp(11px,1.9cqw,17px)] [container-type:size]"
       >
         {games.map((g, i) => (
-          <li key={g.url}>
+          // At most 85cqh wide: two 16:9 rows plus the 2.5% gap fill 2 × 85 × 9/16 + 2.5 ≈ 98% of the height.
+          <li key={g.url} className="w-full max-w-[85cqh] odd:justify-self-end even:justify-self-start">
             <button
               type="button"
               data-autofocus={i === 0 || undefined}
@@ -66,7 +71,7 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
                   {g.title}
                 </span>
               )}
-              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pb-2 pt-6 text-[clamp(11px,1.9cqw,17px)] font-bold">
+              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pb-2 pt-6 font-bold">
                 {g.title}
               </span>
             </button>
@@ -80,6 +85,10 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
 export function EmbedPlayer({ item, isGame, onClose }: { item: Pick<Game, "title" | "url">; isGame: boolean; onClose: () => void }) {
   const shell = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
+  // WebKit rejects this sandbox token; only grant it where the browser recognizes it.
+  const orientationLock = isGame && typeof document !== 'undefined' && document.createElement('iframe').sandbox.supports('allow-orientation-lock')
+    ? ' allow-orientation-lock'
+    : '';
   useEffect(() => {
     const on = () => setFull(document.fullscreenElement === shell.current);
     document.addEventListener("fullscreenchange", on);
@@ -105,7 +114,7 @@ export function EmbedPlayer({ item, isGame, onClose }: { item: Pick<Game, "title
         // The button above fullscreens the shell instead, so the link stays on screen.
         allow={isGame ? "gamepad; autoplay; clipboard-write" : "fullscreen; clipboard-write"}
         sandbox={isGame
-          ? "allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms allow-orientation-lock"
+          ? `allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms${orientationLock}`
           : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"}
         referrerPolicy="strict-origin-when-cross-origin"
       />
