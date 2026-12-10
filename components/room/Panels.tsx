@@ -39,6 +39,10 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
       <h2 className="text-center text-[clamp(12px,2.4cqw,20px)] font-bold uppercase tracking-[0.3em] text-[#3ae8ff] [text-shadow:0_0_12px_#3ae8ff]">
         Select a game
       </h2>
+      {/* The list is a size container: tiles stay 16:9 and shrink to its height when it is
+          short (landscape phones), so all four fit without a scroll or a crop. Sized from the
+          panel's own box, not a viewport media query, so it holds through any rotation.
+          The font size sits on the list so titles still follow the panel's width. */}
       <ul
         ref={list}
         onKeyDown={(e) => onKeyChange(e, true)}
@@ -46,10 +50,11 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArcade(mapper.clear());
         }}
-        className="mt-[2.5%] grid min-h-0 flex-1 grid-cols-2 content-center gap-[2.5%] overflow-y-auto [@media(max-height:500px)_and_(orientation:landscape)]:grid-rows-2 [@media(max-height:500px)_and_(orientation:landscape)]:content-stretch [@media(max-height:500px)_and_(orientation:landscape)]:overflow-hidden"
+        className="mt-[2.5%] grid min-h-0 flex-1 grid-cols-2 content-center gap-[2.5%] overflow-y-auto text-[clamp(11px,1.9cqw,17px)] [container-type:size]"
       >
         {games.map((g, i) => (
-          <li key={g.url} className="[@media(max-height:500px)_and_(orientation:landscape)]:h-full [@media(max-height:500px)_and_(orientation:landscape)]:min-h-0">
+          // At most 85cqh wide: two 16:9 rows plus the 2.5% gap fill 2 × 85 × 9/16 + 2.5 ≈ 98% of the height.
+          <li key={g.url} className="w-full max-w-[85cqh] odd:justify-self-end even:justify-self-start">
             <button
               type="button"
               data-autofocus={i === 0 || undefined}
@@ -57,7 +62,7 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
               onPointerDown={() => press("Space", true)}
               onPointerUp={() => press("Space", false)}
               onPointerLeave={() => press("Space", false)}
-              className="group relative block aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#2b1055] to-[#0b6e78] text-left outline-none transition hover:border-[#3ae8ff] focus-visible:border-[#3ae8ff] focus-visible:ring-2 focus-visible:ring-[#3ae8ff]/70 [@media(max-height:500px)_and_(orientation:landscape)]:aspect-auto [@media(max-height:500px)_and_(orientation:landscape)]:h-full [@media(max-height:500px)_and_(orientation:landscape)]:min-h-0"
+              className="group relative block aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#2b1055] to-[#0b6e78] text-left outline-none transition hover:border-[#3ae8ff] focus-visible:border-[#3ae8ff] focus-visible:ring-2 focus-visible:ring-[#3ae8ff]/70"
             >
               {g.image ? (
                 <Image src={g.image.src} alt="" fill sizes="(min-width: 1024px) 32vw, 45vw" className="object-cover opacity-90 transition group-hover:scale-[1.03] group-hover:opacity-100 group-focus-visible:opacity-100" />
@@ -66,7 +71,7 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
                   {g.title}
                 </span>
               )}
-              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pb-2 pt-6 text-[clamp(11px,1.9cqw,17px)] font-bold">
+              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pb-2 pt-6 font-bold">
                 {g.title}
               </span>
             </button>

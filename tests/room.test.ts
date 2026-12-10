@@ -90,7 +90,7 @@ test("only Preview builds can select an exact game deployment URL", () => {
 
 // --- Arcade controls stay in view, below the screen and its panel (brief §3) -------------
 import { ARCADE, arcadeToWorld, panelRect } from "@/components/room/stations";
-import { CONTROL_PANEL, FIXTURE_DROP, FIXTURE_R, LAMPS, lampAnchor, lampLength } from "@/components/room/layout";
+import { CONTROL_PANEL, FIXTURE_DROP, FIXTURE_R, LAMPS, LAMP_EDGE_PX, lampAnchor, lampLength } from "@/components/room/layout";
 import { roomProjects } from "@/content/selected-projects";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import { deskLinks } from "@/components/room/games";
@@ -155,27 +155,49 @@ const LAMP_VIEWPORTS: [number, number][] = [
   [1280, 800],
   [844, 390],
   [1180, 820],
+  [820, 1180],
   [390, 844],
   [375, 667],
   [430, 932],
+  [360, 780],
 ];
 for (const [width, height] of LAMP_VIEWPORTS) {
-  test(`pendant fixtures stay inside the overview at ${width}x${height}`, () => {
+  test(`all pendant fixtures hang inside the overview, clear of the side edges, at ${width}x${height}`, () => {
     const overview = projector(null, width, height);
     const samples: V[] = [
       [FIXTURE_R, 0, 0], [-FIXTURE_R, 0, 0], [0, 0, FIXTURE_R], [0, 0, -FIXTURE_R],
       [0, -FIXTURE_DROP, 0], [FIXTURE_R, -FIXTURE_DROP, 0], [-FIXTURE_R, -FIXTURE_DROP, 0],
     ];
+    const centres: number[] = [];
     for (const lamp of LAMPS) {
       const anchor = lampAnchor(lamp, width, height);
       const origin: V = [anchor[0], anchor[1] - lampLength(lamp, width, height), anchor[2]];
+      centres.push(overview(origin)[0]);
       for (const [x, y, z] of samples) {
         const [px, py] = overview([origin[0] + x, origin[1] + y, origin[2] + z]);
-        assert.ok(px >= -0.5 && py >= -0.5 && px <= width + 0.5 && py <= height + 0.5, `${lamp.id} fixture off screen at ${px.toFixed(0)},${py.toFixed(0)}`);
+        assert.ok(px >= LAMP_EDGE_PX - 0.5 && px <= width - LAMP_EDGE_PX + 0.5, `${lamp.id} fixture within ${LAMP_EDGE_PX}px of a side at x=${px.toFixed(1)}`);
+        assert.ok(py >= -0.5 && py <= height + 0.5, `${lamp.id} fixture off screen at ${px.toFixed(0)},${py.toFixed(0)}`);
       }
     }
+    // None hidden or stacked: left, mid and right keep their order on screen.
+    assert.equal(centres.length, 3);
+    assert.ok(centres[0] < centres[1] && centres[1] < centres[2], `lamp order ${centres.map((c) => c.toFixed(0)).join(", ")}`);
   });
 }
+
+test("lamp anchors follow the viewport smoothly: no jump across a width or orientation threshold", () => {
+  for (const lamp of LAMPS) {
+    for (const height of [667, 844, 1180]) {
+      let prev = lampAnchor(lamp, 300, height)[0];
+      for (let width = 301; width <= 1400; width++) {
+        const x = lampAnchor(lamp, width, height)[0];
+        assert.ok(Math.abs(x - prev) < 0.01, `${lamp.id} jumps ${prev.toFixed(3)} -> ${x.toFixed(3)} at ${width}x${height}`);
+        prev = x;
+      }
+    }
+    assert.deepEqual(lampAnchor(lamp, 1280, 800), lamp.anchor, "desktop keeps the authored anchor");
+  }
+});
 
 test("a game cannot fullscreen over the open-in-new-tab link", () => {
   const src = readFileSync("components/room/Panels.tsx", "utf8");
