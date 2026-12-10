@@ -12,6 +12,7 @@ import { cn } from "@/lib/cn";
 import { deskLinks, deskProjects, games, type Game } from "./games";
 import { createMapper, isArcadeKey } from "./arcadeInput";
 import { useRoom } from "./roomStore";
+import { WhiteboardMarker } from "./WhiteboardMarker";
 
 const years = (start: string, end: string) => (start === end ? start : `${start} – ${end}`);
 
@@ -366,12 +367,7 @@ export function WhiteboardPanel({ className }: { className: string }) {
     { title: "Education", items: education.map((e) => ({ key: e.slug, head: e.school, sub: e.degree, when: years(e.start, e.end), bullets: e.bullets })) },
   ];
   return (
-    <div
-      className={cn("room-board h-full w-full overflow-y-auto rounded-[0.6%] bg-gradient-to-br from-[#fbfbf8] to-[#eceee9] px-[3%] py-[2.5%] text-[#1b1d22]", className)}
-      tabIndex={0}
-      data-autofocus
-      aria-label="Career timeline"
-    >
+    <WhiteboardMarker className={className}>
       <div className="room-board-cols">
         {sections.map((s) => (
           <section key={s.title} className="mb-4">
@@ -394,6 +390,6 @@ export function WhiteboardPanel({ className }: { className: string }) {
           </section>
         ))}
       </div>
-    </div>
+    </WhiteboardMarker>
   );
 }

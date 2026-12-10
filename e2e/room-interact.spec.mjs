@@ -482,3 +482,87 @@ test("a live desktop project unloads on Back but the selected project reopens", 
     await browser.close();
   }
 });
+
+test("whiteboard marker draws with mouse and pen, persists on return, and clears on Reset", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const whiteboard = page.getByRole("button", { name: /^Whiteboard:/ });
+    const back = page.getByRole("button", { name: "Back", exact: true });
+    const marker = page.getByRole("button", { name: "Whiteboard marker" });
+    const ink = page.locator("[data-board-ink]");
+    const strokes = page.locator("[data-board-stroke]");
+    await whiteboard.click();
+    await marker.waitFor({ state: "visible" });
+    const r = await page.getByLabel("Career timeline", { exact: true }).boundingBox();
+    assert.ok(r && r.width > 100 && r.height > 80);
+    const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
+    await page.mouse.click(x, y);
+    assert.equal(await strokes.count(), 0, "regular board click does not draw");
+    await marker.click();
+    assert.equal(await marker.getAttribute("aria-pressed"), "true");
+    await drag(page, [x, y], [65, 20], { steps: 4 });
+    await strokes.first().waitFor({ state: "attached" });
+    assert.match(await strokes.first().getAttribute("d"), /^M.+L/);
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      const pen = (type, dx, button, buttons) => cdp.send("Input.dispatchMouseEvent", {
+        type, x: x + dx, y: y + 36, button, buttons, pointerType: "pen",
+        ...(type !== "mouseMoved" ? { clickCount: 1 } : {}),
+      });
+      await pen("mousePressed", 0, "left", 1);
+      await pen("mouseMoved", 45, "none", 1);
+      await pen("mouseReleased", 45, "left", 0);
+      await page.waitForFunction(() => document.querySelectorAll("[data-board-stroke]").length === 2);
+      assert.match(await strokes.last().getAttribute("d"), /^M.+L/);
+    } finally {
+      await cdp.detach();
+    }
+    assert.equal(await attr(page, "station"), "whiteboard");
+    const before = await strokes.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("d")));
+    await back.click();
+    await page.waitForSelector('[data-room-reset="shown"]');
+    await whiteboard.click();
+    await ink.waitFor();
+    assert.deepEqual(await strokes.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("d"))), before);
+    assert.equal(await marker.getAttribute("aria-pressed"), "false");
+    await back.click();
+    await reset(page).click();
+    await page.waitForSelector('[data-room-reset="hidden"]', { state: "attached" });
+    await whiteboard.click();
+    await ink.waitFor();
+    assert.equal(await strokes.count(), 0);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("whiteboard marker accepts touch without scrolling or leaving the station", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
+    await page.getByRole("button", { name: "Whiteboard marker" }).tap();
+    const board = page.getByLabel("Career timeline", { exact: true });
+    const r = await board.boundingBox();
+    assert.ok(r && r.width > 100 && r.height > 80);
+    const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
+    const before = await board.evaluate((node) => node.scrollTop);
+    const t = await touchSession(page);
+    await t.down(1, x, y);
+    await t.move(1, x + 38, y + 20);
+    await t.move(1, x + 50, y + 24);
+    await t.up(1);
+    const stroke = page.locator("[data-board-stroke]");
+    await stroke.waitFor({ state: "attached" });
+    assert.match(await stroke.getAttribute("d"), /^M.+L/);
+    assert.equal(await board.evaluate((node) => node.scrollTop), before);
+    assert.equal(await attr(page, "station"), "whiteboard");
+    await page.getByRole("button", { name: "Back", exact: true }).tap();
+    await page.waitForSelector('[data-room-reset="shown"]');
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
