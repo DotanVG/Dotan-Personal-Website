@@ -377,13 +377,34 @@ test("portrait 390x844: every lamp hangs clear of the edges, the left one drags,
     // The left lamp answers a touch drag: it follows the finger while held.
     const t = await touchSession(page);
     const home = await at(page, "lamp-left");
+    const pointerEvents = [];
+    await page.exposeBinding("recordLampPointer", (_, event) => pointerEvents.push(event));
+    await page.evaluate(() => {
+      for (const type of ["pointerdown", "pointermove", "pointercancel"]) {
+        window.addEventListener(type, (event) => {
+          void window.recordLampPointer([type, event.clientX, event.clientY, event.target instanceof HTMLCanvasElement]);
+        }, { capture: true });
+      }
+    });
+    // CDP acknowledges input before the renderer has processed a frame. Keep the
+    // same gesture but let the post-rotation event and physics queues advance.
+    const rendered = () => page.evaluate(() => new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await t.down(1, home[0], home[1] + 8);
-    for (let i = 1; i <= 8; i++) {
-      await t.move(1, home[0] + i * 8, home[1] + 8);
-      await sleep(30);
+    try {
+      await rendered();
+      for (let i = 1; i <= 8; i++) {
+        await t.move(1, home[0] + i * 8, home[1] + 8);
+        await rendered();
+      }
+      await page.waitForFunction((x) => window.__roomScreenOf("lamp-left")[0] > x + 20, home[0], { timeout: 10000 });
+    } catch (error) {
+      throw new Error("Left lamp did not follow the touch: " + JSON.stringify({
+        home, current: await at(page, "lamp-left"), pointerEvents,
+      }), { cause: error });
+    } finally {
+      await t.up(1);
     }
-    await page.waitForFunction((x) => window.__roomScreenOf("lamp-left")[0] > x + 20, home[0], { timeout: 10000 });
-    await t.up(1);
     await shot(page, "room-v2-portrait-lamp");
     assert.equal(await attr(page, "station"), "overview", "dragging a lamp never opens a station");
     assert.deepEqual(realErrors(logs), []);
