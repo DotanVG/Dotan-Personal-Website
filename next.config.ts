@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 import { roomFrameOrigins } from "./content/room-embed";
 
+// One authoritative build value for both CSP and the browser bundle.
+const buildEnvironment = process.env.VERCEL_ENV ?? "development";
+
 const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://cdn.provesrc.com",
@@ -11,7 +14,7 @@ const contentSecurityPolicy = [
   "base-uri 'self'",
   "form-action 'self' https://formspree.io",
   // Restrict iframes to the room projects and their exact Preview overrides.
-  "frame-src " + roomFrameOrigins().join(" "),
+  "frame-src " + roomFrameOrigins(buildEnvironment).join(" "),
   "frame-ancestors 'none'",
   "object-src 'none'",
 ].join("; ");
@@ -37,7 +40,7 @@ const permissionsPolicy = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   env: {
-    NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV ?? "development",
+    NEXT_PUBLIC_VERCEL_ENV: buildEnvironment,
     // Mini Dotan's ?mini-debug panel: local, staging and previews only.
     MINI_DEBUG: process.env.VERCEL_ENV === "production" ? "0" : "1",
   },

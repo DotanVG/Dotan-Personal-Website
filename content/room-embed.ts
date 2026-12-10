@@ -1,4 +1,5 @@
-// Vercel preview overrides are build-time only. Production always uses the public project URLs.
+// Public game embeds are the default in every environment. Protected deployment previews
+// cannot be framed reliably; an explicitly enabled Preview build can use vetted alternatives.
 const teamSuffix = "-dotanvgs-projects.vercel.app";
 const overrides = () => ({
   "count-dawn": process.env.NEXT_PUBLIC_ROOM_COUNT_DAWN,
@@ -7,9 +8,10 @@ const overrides = () => ({
   "dotkemon": process.env.NEXT_PUBLIC_ROOM_DOTKEMON,
 });
 
-export function frameUrl(publicUrl: string): string {
+export function frameUrl(publicUrl: string, buildEnvironment = process.env.NEXT_PUBLIC_VERCEL_ENV): string {
   const name = new URL(publicUrl).hostname.replace(/\.vercel\.app$/, "") as keyof ReturnType<typeof overrides>;
-  const raw = (process.env.NEXT_PUBLIC_VERCEL_ENV ?? process.env.VERCEL_ENV) === "preview" ? overrides()[name] : undefined;
+  const isPreview = buildEnvironment === "preview";
+  const raw = isPreview && process.env.NEXT_PUBLIC_ROOM_USE_PREVIEW_GAMES === "1" ? overrides()[name] : undefined;
   if (!raw) return publicUrl;
   const u = new URL(raw);
   const label = u.hostname.slice(0, -teamSuffix.length);
@@ -30,4 +32,4 @@ export const roomPublicUrls = [
   "https://react-node-url-mdata-fetch-dotanv.netlify.app/",
 ] as const;
 
-export const roomFrameOrigins = () => [...new Set(roomPublicUrls.flatMap((url) => [new URL(url).origin, new URL(frameUrl(url)).origin]))];
+export const roomFrameOrigins = (buildEnvironment?: string) => [...new Set(roomPublicUrls.flatMap((url) => [new URL(url).origin, new URL(frameUrl(url, buildEnvironment)).origin]))];
