@@ -64,23 +64,30 @@ test("CSP frame-src allows exactly the room's project origins", () => {
   assert.match(config, /"frame-ancestors 'none'"/, "the site itself still refuses to be framed");
 });
 
-test("only Preview builds can select an exact game deployment URL", () => {
+test("game deployment URLs require explicit Preview opt-in and exact validated origins", () => {
   const name = "NEXT_PUBLIC_ROOM_COUNT_DAWN";
   const env = "NEXT_PUBLIC_VERCEL_ENV";
-  const before = [process.env[name], process.env[env]];
+  const optIn = "NEXT_PUBLIC_ROOM_USE_PREVIEW_GAMES";
+  const before = [process.env[name], process.env[env], process.env[optIn]];
   const publicUrl = "https://count-dawn.vercel.app/";
   try {
     process.env[env] = "preview";
     const preview = "https://count-dawn-ab12-dotanvgs-projects.vercel.app/";
     process.env[name] = preview;
+    delete process.env[optIn];
+    assert.equal(frameUrl(publicUrl), publicUrl, "a configured but protected alias does not replace the public game by default");
+    assert.ok(!roomFrameOrigins().includes(new URL(preview).origin), "no additional frame origin without explicit opt-in");
+    process.env[optIn] = "1";
     assert.equal(frameUrl(publicUrl), preview);
     assert.ok(roomFrameOrigins().includes(new URL(preview).origin));
+    assert.equal(frameUrl(publicUrl, "production"), publicUrl, "the config's authoritative production value takes precedence");
+    assert.ok(!roomFrameOrigins("production").includes(new URL(preview).origin));
     process.env[name] = "https://unrelated.vercel.app/";
     assert.throws(() => frameUrl(publicUrl), /Invalid room preview origin/);
     process.env[env] = "production";
     assert.equal(frameUrl(publicUrl), publicUrl);
   } finally {
-    for (const [i, key] of [name, env].entries()) {
+    for (const [i, key] of [name, env, optIn].entries()) {
       const value = before[i];
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
