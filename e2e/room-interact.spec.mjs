@@ -729,3 +729,26 @@ test("phone computer screen pivots and keeps its desktop tab on rotation", { tim
     await browser.close();
   }
 });
+test("cabinet mirrors resolved controls from the active game frame and clears a lost release", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, touch: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const parentOrigin = JSON.stringify(new URL(BASE).origin);
+    await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><button id="hold">Move up and press B</button><script>
+        function controls(y,buttons){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons},${parentOrigin})}
+        document.getElementById("hold").addEventListener("click",()=>{controls(1,2);setTimeout(()=>controls(1,2),180);setTimeout(()=>controls(1,2),360);setTimeout(()=>controls(1,2),540);});
+      </script>`,
+    }));
+    await page.getByRole("button", { name: /^Arcade:/ }).tap();
+    await page.getByRole("button", { name: "Count Dawn", exact: true }).tap();
+    const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
+    await frame.getByRole("button", {name:"Move up and press B"}).tap();
+    await page.waitForFunction(() => window.__roomArcade().y === 1 && window.__roomArcade().buttons === 2);
+    await page.waitForFunction(() => window.__roomArcade().y === 0 && window.__roomArcade().buttons === 0);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
