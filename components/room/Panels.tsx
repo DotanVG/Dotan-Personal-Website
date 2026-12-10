@@ -82,7 +82,7 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
   );
 }
 
-export function EmbedPlayer({ item, isGame, onClose }: { item: Pick<Game, "title" | "url">; isGame: boolean; onClose: () => void }) {
+export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick<Game, "title" | "url">; isGame: boolean; onClose: () => void; onFrameLoad?: (frame: HTMLIFrameElement) => void }) {
   const shell = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   // WebKit rejects this sandbox token; only grant it where the browser recognizes it.
@@ -107,6 +107,7 @@ export function EmbedPlayer({ item, isGame, onClose }: { item: Pick<Game, "title
   return (
     <div ref={shell} className="relative h-full w-full overflow-hidden rounded-[1.5%] bg-black font-sans text-white" data-game={isGame ? item.title : undefined}>
       <iframe
+        onLoad={onFrameLoad ? (event) => onFrameLoad(event.currentTarget) : undefined}
         src={frameUrl(item.url)}
         title={item.title + (isGame ? " (playable game)" : " (live project)")}
         className="absolute inset-0 h-full w-full border-0"
@@ -169,7 +170,7 @@ export function ComputerPanel({ onPick }: { onPick: (project: (typeof deskProjec
               aria-selected={tab === id}
               aria-controls={`desk-panel-${id}`}
               tabIndex={tab === id ? 0 : -1}
-              data-autofocus={id === "projects" || undefined}
+              data-autofocus={id === tab || undefined}
               onClick={() => setTab(id)}
               onKeyDown={(e) => onTabArrow(e, i)}
               className={cn(

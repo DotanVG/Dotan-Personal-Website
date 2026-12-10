@@ -412,3 +412,73 @@ test("portrait 390x844: every lamp hangs clear of the edges, the left one drags,
     await browser.close();
   }
 });
+
+// Use the real panel, not persisted local storage: a trip must not recreate the desk DOM.
+test("desk tab and scroll survive a trip; an unbridged arcade game unloads on Back", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    // Deliberately plain HTML: the generic game fixture can gain bridge support later.
+    await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
+      contentType: "text/html",
+      body: "<!doctype html><title>Plain Count Dawn fixture</title>",
+    }));
+    const desk = page.getByRole("button", { name: /^Computer:/ });
+    const arcade = page.getByRole("button", { name: /^Arcade:/ });
+    const back = page.getByRole("button", { name: "Back", exact: true });
+    await desk.click();
+    const github = page.getByRole("tab", { name: "GitHub", exact: true });
+    await github.click();
+    const contents = page.getByRole("tabpanel", { name: "GitHub", exact: true });
+    await contents.hover();
+    await page.mouse.wheel(0, 100);
+    await page.waitForFunction(() => document.getElementById("desk-panel-github")?.scrollTop > 0);
+    const scrollTop = await contents.evaluate((node) => node.scrollTop);
+    await back.click();
+    await page.getByRole("button", { name: "Overview", exact: true }).waitFor();
+    assert.equal(await page.getByRole("tab", { name: "GitHub", exact: true }).count(), 0, "closed desk isn't exposed");
+    await desk.click();
+    await contents.waitFor();
+    assert.equal(await github.getAttribute("aria-selected"), "true");
+    assert.equal(await contents.evaluate((node) => node.scrollTop), scrollTop);
+    await back.click();
+    await arcade.click();
+    await page.getByRole("button", { name: "Count Dawn", exact: true }).click();
+    const game = page.locator('[data-room-panel="arcade"] iframe');
+    await game.waitFor();
+    await back.click();
+    await game.waitFor({ state: "detached" });
+    assert.equal(await page.locator('iframe[title*="Count Dawn"]').count(), 0, "unbridged game cannot stay alive off-screen");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a live desktop project unloads on Back but the selected project reopens", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    let visits = 0;
+    await page.route("https://react-node-url-mdata-fetch-dotanv.netlify.app/**", (route) => {
+      visits += 1;
+      return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Project fixture</title><h1>Fetcher fixture</h1>" });
+    });
+    const desk = page.getByRole("button", { name: /^Computer:/ });
+    await desk.click();
+    await page.getByRole("button", { name: "Open project", exact: true }).click();
+    const iframe = page.locator('[data-room-panel="computer"] iframe');
+    const document = page.frameLocator('[data-room-panel="computer"] iframe').getByRole("heading", { name: "Fetcher fixture" });
+    await document.waitFor();
+    const firstVisits = visits;
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await iframe.waitFor({ state: "detached" });
+    assert.equal(await page.locator('iframe[title*="URL Metadata Fetcher"]').count(), 0);
+    await desk.click();
+    await document.waitFor();
+    assert.ok(visits > firstVisits, "the selected external project reopens in a fresh frame");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
