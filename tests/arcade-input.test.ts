@@ -77,3 +77,23 @@ test("neon buzzes within a few percent and stutters now and then", () => {
 test("the bridge can be inlined in a page: no closing script tag inside", () => {
   assert.doesNotMatch(readFileSync(new URL("../public/arcade-bridge.js", import.meta.url), "utf8"), /<\/script/i);
 });
+
+test("effective game controls validate bounds and reject malformed masks", () => {
+  const msg = { type: "dv-arcade", v: 1, kind: "controls", x: 0.5, y: -0.5, buttons: 0b0110 };
+  assert.deepEqual(parseBridgeMessage(msg), { kind: "controls", x: 0.5, y: -0.5, buttons: 0b0110 });
+  for (const bad of [{buttons: 16}, {buttons: -1}, {buttons: 1.5}, {x: 2}, {y: NaN}, {x: "1"}, {v: 2}]) {
+    assert.equal(parseBridgeMessage({ ...msg, ...bad }), null);
+  }
+});
+
+test("effective touch controls override raw DOM input and forget a lost release", () => {
+  const mapper = createMapper("aim");
+  const actual = mapper.feed({ kind: "controls", x: 1, y: 1, buttons: 0b0110 });
+  assert.deepEqual(actual, { x: 1 / Math.SQRT2, y: 1 / Math.SQRT2, buttons: 0b0110 });
+  assert.deepEqual(mapper.feed({ kind: "key", code: "KeyA", down: true }), actual);
+  assert.equal(mapper.decay(0.6), null);
+  assert.deepEqual(mapper.decay(0.2), { x: 0, y: 0, buttons: 0 });
+  assert.deepEqual(mapper.feed({ kind: "pointer", phase: "down", x: 0.8, y: 0.8, button: 0 }), { x: 0, y: 0, buttons: 0 });
+  assert.deepEqual(mapper.clear(), { x: 0, y: 0, buttons: 0 });
+  assert.equal(mapper.feed({ kind: "key", code: "KeyA", down: true }).x, -1);
+});
