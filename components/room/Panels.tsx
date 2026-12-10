@@ -85,6 +85,10 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
 export function EmbedPlayer({ item, isGame, onClose }: { item: Pick<Game, "title" | "url">; isGame: boolean; onClose: () => void }) {
   const shell = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
+  // WebKit rejects this sandbox token; only grant it where the browser recognizes it.
+  const orientationLock = isGame && typeof document !== 'undefined' && document.createElement('iframe').sandbox.supports('allow-orientation-lock')
+    ? ' allow-orientation-lock'
+    : '';
   useEffect(() => {
     const on = () => setFull(document.fullscreenElement === shell.current);
     document.addEventListener("fullscreenchange", on);
@@ -110,7 +114,7 @@ export function EmbedPlayer({ item, isGame, onClose }: { item: Pick<Game, "title
         // The button above fullscreens the shell instead, so the link stays on screen.
         allow={isGame ? "gamepad; autoplay; clipboard-write" : "fullscreen; clipboard-write"}
         sandbox={isGame
-          ? "allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms allow-orientation-lock"
+          ? `allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms${orientationLock}`
           : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"}
         referrerPolicy="strict-origin-when-cross-origin"
       />
