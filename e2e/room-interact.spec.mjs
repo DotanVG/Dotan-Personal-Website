@@ -147,6 +147,95 @@ test("station spotlight narrows and brightens on hover or focus, then restores",
   }
 });
 
+test("wheel enters hovered stations and exits only from the scene, with inertia and zoom safeguards", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const atScene = (x, y) => page.mouse.move(x, y);
+    const waitStation = (name) => page.waitForSelector('[data-room][data-station="' + name + '"][data-settled="true"]');
+    await atScene(22, 325);
+    await page.mouse.wheel(0, 110);
+    assert.equal(await attr(page, "station"), "overview", "no station under the wheel");
+    await atScene(660, 330);
+    await page.waitForSelector('[data-room][data-glow="computer"]');
+    // Directly inspect cancellation of a ctrl-wheel without zooming the test browser.
+    const uncancelled = await page.locator("[data-room] canvas").evaluate((canvas) =>
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, ctrlKey: true, deltaY: 120, clientX: 660, clientY: 330 })),
+    );
+    assert.equal(uncancelled, true);
+    assert.equal(await attr(page, "station"), "overview");
+    // The final reversal is later than the original 400 ms, but the gesture never stopped.
+    await page.locator("[data-room] canvas").evaluate(async (canvas) => {
+      const wheel = (deltaY, deltaX = 0) => canvas.dispatchEvent(new WheelEvent("wheel", {
+        bubbles: true, cancelable: true, deltaY, deltaX, clientX: 660, clientY: 330,
+      }));
+      wheel(110);
+      await new Promise((r) => setTimeout(r, 220));
+      wheel(-10, 110); // momentum briefly shifts to a horizontal axis
+      await new Promise((r) => setTimeout(r, 220));
+      wheel(-110);
+    });
+    await waitStation("computer");
+    assert.equal(await attr(page, "open"), "true");
+    const back = page.getByRole("button", { name: "Back", exact: true });
+    const box = await back.boundingBox();
+    assert.ok(box && box.height >= 44 && box.width >= 44);
+    await sleep(440);
+
+    const areas = [
+      ["computer", '[data-room-panel] [role="tabpanel"]'],
+      ["arcade", '[data-room-panel] .overflow-y-auto'],
+      ["whiteboard", '[data-room-panel] .room-board'],
+    ];
+    for (const [station, selector] of areas) {
+      if (station !== "computer") {
+        await page.getByRole("button", { name: new RegExp("^" + station + ":", "i") }).click();
+        await waitStation(station);
+      }
+      const content = page.locator(selector).first();
+      // Guarantee overflow even on desktop without changing the picker/board design.
+      await content.evaluate((element) => {
+        const tall = document.createElement("div");
+        tall.setAttribute("aria-hidden", "true");
+        tall.style.minHeight = "3600px";
+        tall.dataset.wheelFixture = "true"; element.append(tall);
+        element.style.display = "block";
+      });
+      await content.hover();
+      await page.mouse.wheel(0, 140);
+      await page.waitForFunction((s) => document.querySelector(s)?.scrollTop > 0, selector);
+      await page.mouse.wheel(0, -1800);
+      await page.waitForFunction((s) => document.querySelector(s)?.scrollTop === 0, selector);
+      await page.mouse.wheel(0, -140);
+      assert.equal(await attr(page, "station"), station, "the scroll boundary never exits");
+      // Return the fixture to React before switching panels.
+      await content.evaluate((element) => { element.querySelector("[data-wheel-fixture]")?.remove(); element.style.removeProperty("display"); });
+      if (station === "arcade") {
+        await page.getByRole("button", { name: "Count Dawn" }).click();
+        const frame = page.frameLocator('[data-room-panel] iframe');
+        const stub = frame.getByRole("heading", { name: "game stub" });
+        await stub.hover();
+        await page.mouse.wheel(0, -150);
+        assert.equal(await attr(page, "station"), "arcade", "nested content must not exit");
+      }
+    }
+    await atScene(22, 325);
+    await page.mouse.wheel(0, -150);
+    await waitStation("overview");
+    await sleep(440);
+    // Deliver the next wheel location without any pointer-move/hover event.
+    await page.locator("[data-room] canvas").evaluate((canvas) => {
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 150, clientX: 660, clientY: 330 }));
+    });
+    await waitStation("computer");
+    await page.keyboard.press("Escape");
+    await waitStation("overview");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("touch focus spotlights the station under reduced motion", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 844, height: 390, touch: true, reducedMotion: "reduce" });
   try {

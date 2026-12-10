@@ -271,7 +271,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const [lost, setLost] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [canvasKey, setCanvasKey] = useState(0);
+  const roomRoot = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const wheelScene = useRef<{ canvas: HTMLCanvasElement; pick: (x: number, y: number) => StationId | null } | null>(null);
   const dock = useRef<Partial<Record<StationId | "overview", HTMLButtonElement | null>>>({});
   const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
   const changed = useRoomChanged();
@@ -310,8 +312,45 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
 
   const overview = useCallback(() => {
     go(null, false);
+    setHovered(null);
     dock.current.overview?.focus();
   }, [go]);
+
+  const lastWheelActivity = useRef(-Infinity);
+  useEffect(() => {
+    const root = roomRoot.current;
+    if (!root || touch || !ready || lost) return;
+    const onWheel = (event: WheelEvent) => {
+      // Real station content, dock buttons and nested frames retain native scrolling.
+      // In particular, do not exit a panel just because its scroll offset is zero.
+      if (event.ctrlKey || event.metaKey || (event.deltaX === 0 && event.deltaY === 0)) return;
+      const now = performance.now();
+      // Track momentum crossing onto a panel or switching axis, without cancelling those events.
+      if (now - lastWheelActivity.current < 400) {
+        lastWheelActivity.current = now;
+        return;
+      }
+      const renderer = wheelScene.current;
+      if (!renderer || event.target !== renderer.canvas || event.defaultPrevented ||
+        Math.abs(event.deltaY) <= Math.abs(event.deltaX) || document.fullscreenElement ||
+        useRoom.getState().dragging) return;
+      if (stationRef.current === null) {
+        if (event.deltaY <= 0) return;
+        // Wheel input can arrive without a preceding pointermove after the camera moves.
+        const target = renderer.pick(event.clientX, event.clientY);
+        if (!target) return;
+        lastWheelActivity.current = now;
+        event.preventDefault();
+        openStation(target);
+      } else if (event.deltaY < 0) {
+        lastWheelActivity.current = now;
+        event.preventDefault();
+        overview();
+      }
+    };
+    root.addEventListener("wheel", onWheel, { passive: false });
+    return () => root.removeEventListener("wheel", onWheel);
+  }, [touch, ready, lost, openStation, overview]);
 
   // Keyboard: arrows cycle, Enter opens, Esc steps back (game -> station -> overview).
   useEffect(() => {
@@ -414,6 +453,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   return (
     <div
       className="fixed inset-0 z-10 h-dvh w-full select-none overflow-hidden bg-[#0b0908] text-white"
+      ref={roomRoot}
       data-room
       data-station={station ?? "overview"}
       data-open={open ? "true" : "false"}
@@ -432,8 +472,30 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           // Drags on props and lamps must not turn into browser pans or zooms.
           style={{ touchAction: "none" }}
           frameloop={!compiled ? "never" : paused ? "demand" : "always"}
-          onCreated={({ gl }) => {
+          onCreated={({ gl, scene, camera }) => {
             gl.toneMappingExposure = 1.1;
+            const canvas = gl.domElement;
+            const ray = new THREE.Raycaster();
+            const ndc = new THREE.Vector2();
+            wheelScene.current = {
+              canvas,
+              pick: (x, y) => {
+                const bounds = canvas.getBoundingClientRect();
+                if (bounds.width <= 0 || bounds.height <= 0 || x < bounds.left || x >= bounds.right ||
+                  y < bounds.top || y >= bounds.bottom) return null;
+                ndc.set((x - bounds.left) * 2 / bounds.width - 1, 1 - (y - bounds.top) * 2 / bounds.height);
+                ray.setFromCamera(ndc, camera);
+                const targets = STATIONS.flatMap((id) => scene.getObjectByName("wheel-station-" + id) ?? []);
+                // Like station clicks, only the three station groups are valid targets.
+                let hit: THREE.Object3D | null = ray.intersectObjects(targets, true)[0]?.object ?? null;
+                while (hit) {
+                  const id = STATIONS.find((s) => hit?.name === "wheel-station-" + s);
+                  if (id) return id;
+                  hit = hit.parent;
+                }
+                return null;
+              },
+            };
             gl.domElement.addEventListener("webglcontextlost", (e) => {
               e.preventDefault();
               setLost(true);
@@ -503,7 +565,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
             onClick={overview}
             className="room-dock-btn"
           >
-            Overview
+            {station === null ? "Overview" : "Back"}
           </button>
           {STATIONS.map((s) => (
             <button
