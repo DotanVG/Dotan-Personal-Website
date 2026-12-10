@@ -195,21 +195,36 @@ test("touch at 844x390: a tap on a prop is only a reaction, a drag moves it; res
 });
 
 const LAMP_IDS = ["lamp-left", "lamp-mid", "lamp-right"];
-/** Every lamp on screen, at least `edge` px from either side and above the dock. */
+/** Check a stable rendered viewport after rotation, not a mix of resize frames. */
 async function lampsFramed(page, width, height, edge) {
-  const inside = ([w, h, e, ids]) =>
-    innerWidth === w && ids.every((id) => {
-      const p = window.__roomScreenOf(id);
-      return p && p[0] >= e && p[0] <= w - e && p[1] >= 0 && p[1] <= h - (h < 500 ? 60 : 84);
-    });
-  // A resize lands over the next frames (resize observer, camera cut, lamp refit); the
-  // assertions below report where each lamp is if it never gets there.
-  await page.waitForFunction(inside, [width, height, edge, LAMP_IDS], { timeout: 15000 }).catch(() => {});
-  for (const id of LAMP_IDS) {
-    const [x, y] = await at(page, id);
-    assert.ok(x >= edge && x <= width - edge && y >= 0 && y <= height - (height < 500 ? 60 : 84), `${id} at ${x.toFixed(0)},${y.toFixed(0)} in ${width}x${height} (needs ${edge}px from the sides)`);
-  }
+  const args = [width, height, edge, LAMP_IDS];
+  await page.waitForFunction(async ([w, h, e, ids]) => {
+    const sample = () => {
+      const canvas = document.querySelector("[data-room] canvas")?.getBoundingClientRect();
+      if (innerWidth !== w || innerHeight !== h || !canvas ||
+          Math.abs(canvas.width - w) > 1 || Math.abs(canvas.height - h) > 1) return null;
+      const points = ids.map((id) => window.__roomScreenOf(id));
+      return points.every((p) => p && p[0] >= e && p[0] <= w - e &&
+        p[1] >= 0 && p[1] <= h - (h < 500 ? 60 : 84)) ? points : null;
+    };
+    const first = sample();
+    if (!first) return false;
+    // The DOM, camera, and lamp layout can update on different frames.
+    for (let frame = 0; frame < 3; frame++) {
+      await new Promise(requestAnimationFrame);
+      const next = sample();
+      if (!next || next.some(([x, y], i) => Math.hypot(x - first[i][0], y - first[i][1]) > 1)) return false;
+    }
+    return true;
+  }, args, { timeout: 15000 }).catch(async (error) => {
+    const snapshot = await page.evaluate((ids) => ({
+      viewport: [innerWidth, innerHeight],
+      lamps: Object.fromEntries(ids.map((id) => [id, window.__roomScreenOf(id)])),
+    }), LAMP_IDS);
+    throw new Error(`Lamps did not settle within ${edge}px edge bounds at ${width}x${height}: ${JSON.stringify(snapshot)}`, { cause: error });
+  });
 }
+
 
 test("portrait 390x844: every lamp hangs clear of the edges, the left one drags, and rotating keeps them framed", { timeout: 240000 }, async () => {
   // Reduced motion: no camera drift, so screen positions are exact.
