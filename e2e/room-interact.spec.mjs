@@ -210,6 +210,8 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
         tall.style.minHeight = "3600px";
         tall.dataset.wheelFixture = "true"; element.append(tall);
         element.style.display = "block";
+        // The artificial overflow and late fonts must not shift the scroll anchor during this test.
+        element.style.overflowAnchor = "none";
       });
       await content.evaluate((element) => {
         element.addEventListener("scrollend", () => { element.dataset.wheelFinished = "true"; }, { once: true });
@@ -226,7 +228,7 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
       await page.mouse.wheel(0, -140);
       assert.equal(await attr(page, "station"), station, "the scroll boundary never exits");
       // Return the fixture to React before switching panels.
-      await content.evaluate((element) => { element.querySelector("[data-wheel-fixture]")?.remove(); element.style.removeProperty("display"); delete element.dataset.wheelFinished; });
+      await content.evaluate((element) => { element.querySelector("[data-wheel-fixture]")?.remove(); element.style.removeProperty("display"); element.style.removeProperty("overflow-anchor"); delete element.dataset.wheelFinished; });
       if (station === "arcade") {
         await page.getByRole("button", { name: "Count Dawn" }).click();
         const frame = page.frameLocator('[data-room-panel] iframe');
