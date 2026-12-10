@@ -9,10 +9,11 @@ import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-
 import * as THREE from "three";
 import { body, nudge, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Rope, type V3 } from "./physics";
 import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, lampAnchor, lampLength, type PropDef } from "./layout";
-import { ARCADE, SURFACES, WHITEBOARD, arcadeToWorld, type StationId } from "./stations";
+import { ARCADE, STATIONS, SURFACES, WHITEBOARD, arcadeToWorld, type StationId } from "./stations";
 import { suppressClick, useRoom } from "./roomStore";
 import { glowSprite } from "./textures";
 import type { Quality } from "./quality";
+import { SPOTLIGHT_SECONDS, spotlightStep } from "./spotlight";
 
 /** Live objects render on layer 1: lit, pickable and shadowed, but left out of the contact shadows baked once at load. */
 export const LIVE_LAYER = 1;
@@ -471,7 +472,10 @@ const lampSim = (i: number, anchor: V3, length: number): LampSim => {
   };
 };
 
-export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: boolean }) {
+export function PendantLamps({ reduced, touch, spot, onTorn }: {
+  reduced: boolean; touch: boolean; spot: StationId | null;
+  onTorn: (station: StationId, torn: boolean) => void;
+}) {
   const root = useRef<THREE.Group>(null);
   useLiveLayer(root);
   const size = useThree((s) => s.size);
@@ -484,6 +488,8 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
   const setDragging = useRoom((s) => s.setDragging);
   const camera = useThree((s) => s.camera);
   const tearAt = touch ? TEAR_AT.touch : TEAR_AT.mouse;
+  const strength = useRef(LAMPS.map(() => 0));
+  const dim = useRef(0);
 
   // No real-time light per lamp: bulb, glow and floor pool carry the look at a fraction of the cost.
   const parts = useRef<{ fixture: THREE.Group | null; glass: THREE.Mesh | null; glow: THREE.Sprite | null; pool: THREE.Mesh | null; shards: THREE.InstancedMesh | null; cable: THREE.InstancedMesh | null; canopy: THREE.Mesh | null }[]>(
@@ -546,6 +552,7 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
   const tear = (s: LampSim) => {
     if (s.torn) return;
     s.torn = true;
+    onTorn(STATIONS[sims.indexOf(s)], true);
     s.grab = null;
     s.rope.attached = false;
     s.rope.asleep = false;
@@ -586,6 +593,7 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
     for (const [i, s] of sims.entries()) {
       if (!s.changed && !s.shards && s.rope.asleep) continue;
       const fresh = lampSim(i, placeRef.current[i].anchor, placeRef.current[i].length);
+      if (s.torn) onTorn(STATIONS[i], false);
       fresh.hang = 0;
       if (s.torn) fresh.power = 0; // re-hung: the cable lowers from the canopy, the light fades in
       else {
@@ -607,14 +615,33 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
   });
 
   const mat = useMemo(() => new THREE.Matrix4(), []);
+  const lightPool = (i: number, delta: number) => {
+    const fixture = parts.current[i].fixture;
+    const pool = parts.current[i].pool;
+    if (!fixture || !pool) return;
+    const s = sims[i];
+    const station = STATIONS[i];
+    const active = !s.torn && spot === station;
+    const k = strength.current[i] = s.torn ? 0 : spotlightStep(strength.current[i], active, delta, reduced);
+    const [x, , z] = SURFACES[station].center;
+    const [nx, , nz] = SURFACES[station].normal;
+    pool.position.set(THREE.MathUtils.lerp(fixture.position.x, x + nx * 0.55, k), 0.004, THREE.MathUtils.lerp(fixture.position.z, z + nz * 0.55, k));
+    pool.scale.set(1.7 - 0.86 * k, 1.7 - 0.69 * k, 1);
+    m.poolMat[i].opacity = THREE.MathUtils.lerp(0.16 * (1 - 0.6 * dim.current), 0.55, k) * s.power;
+    m.glass[i].emissiveIntensity = 0.05 + (1.6 + 1.2 * k) * s.power;
+    m.glowMat[i].opacity = (0.55 + 0.35 * k) * s.power;
+  };
   useFrame((_, delta) => {
     const dt = Math.min(delta, 1 / 20);
+    const previousDim = dim.current;
+    dim.current = spotlightStep(previousDim, spot !== null, delta, reduced);
     for (const [i, s] of sims.entries()) {
       const r = s.rope;
       const part = parts.current[i];
       const busy = !r.asleep || s.grab || s.fixture?.asleep === false || s.shards || s.flicker > 0 || s.hang !== null || s.swingT > 0 || Math.abs(s.power - (s.torn ? 0 : 1)) > 0.001;
       if (!busy) {
         refit(i);
+        if (spot === STATIONS[i] || strength.current[i] > 0 || dim.current !== previousDim) lightPool(i, delta);
         continue;
       }
       const L = ropeLength(r);
@@ -703,10 +730,7 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
         if (s.flicker === 0) s.power = want;
       } else s.power += (want - s.power) * Math.min(1, dt * (s.hang !== null ? 3 : 10));
       if (Math.abs(s.power - want) < 0.005 && !s.flicker) s.power = want;
-      m.glass[i].emissiveIntensity = 0.05 + 1.6 * s.power;
-      m.glowMat[i].opacity = 0.55 * s.power;
-      m.poolMat[i].opacity = 0.16 * s.power;
-      part.pool!.position.set(part.fixture!.position.x, 0.004, part.fixture!.position.z);
+      lightPool(i, delta);
 
       // Shards: a short burst, then they fade (no lasting physics).
       if (s.shards && part.shards) {
@@ -856,6 +880,7 @@ export function PendantLamps({ reduced, touch }: { reduced: boolean; touch: bool
               ref={(g) => {
                 parts.current[i].pool = g;
               }}
+              name={`lamp-pool-${STATIONS[i]}`}
               rotation-x={-Math.PI / 2}
               position={[end[0], 0.004, end[2]]}
               scale={1.7}
@@ -949,7 +974,7 @@ const GLOWS: GlowDef[] = [
   },
 ];
 
-export function StationGlow({ glow, quality, reduced }: { glow: StationId | null; quality: Quality; reduced: boolean }) {
+export function StationGlow({ glow, spot, quality, reduced }: { glow: StationId | null; spot: StationId | null; quality: Quality; reduced: boolean }) {
   const high = quality === "high";
   const items = useMemo(
     () =>
@@ -982,23 +1007,27 @@ export function StationGlow({ glow, quality, reduced }: { glow: StationId | null
   useFrame(({ clock }, delta) => {
     const l = light.current;
     if (l) {
-      const want = GLOWS.findIndex((g) => g.id === glow);
-      if (want !== lightAt.current && l.intensity > 0.05) l.intensity *= Math.exp(-delta * 14);
-      else {
-        if (want !== lightAt.current && want >= 0) {
+      const want = GLOWS.findIndex((g) => g.id === spot);
+      const changing = want >= 0 && lightAt.current >= 0 && want !== lightAt.current;
+      // The shared light fades before it moves; both halves fit in the pool's transition.
+      const fadeTime = changing && !reduced ? (l.intensity / 7) * SPOTLIGHT_SECONDS / 2 : 0;
+      if (fadeTime > delta) {
+        l.intensity = 7 * spotlightStep(l.intensity / 7, false, 2 * delta, false);
+      } else {
+        if (want >= 0 && want !== lightAt.current) {
+          l.intensity = 0;
           lightAt.current = want;
           l.position.set(...GLOWS[want].light);
-          l.color.set(GLOWS[want].a);
+          l.color.set("#ffd9a8");
         }
-        const target = want >= 0 && want === lightAt.current ? 2.4 : 0;
-        l.intensity += (target - l.intensity) * Math.min(1, delta * 5);
+        l.intensity = 7 * spotlightStep(l.intensity / 7, want >= 0, 2 * (delta - fadeTime), reduced);
+        if (want === -1 && l.intensity === 0) lightAt.current = -1;
       }
     }
     for (const [i, it] of items.entries()) {
       const want = glow === it.g.id ? 1 : 0;
       if (want === 0 && it.fade === 0) continue;
-      it.fade += (want - it.fade) * Math.min(1, delta * (want ? 5 : 4));
-      if (Math.abs(want - it.fade) < 0.003) it.fade = want;
+      it.fade = spotlightStep(it.fade, want === 1, delta, reduced);
       const t = reduced ? 0.7 : clock.elapsedTime;
       for (const mtl of [it.core, it.halo]) {
         mtl.uniforms.uTime.value = t;
@@ -1016,6 +1045,7 @@ export function StationGlow({ glow, quality, reduced }: { glow: StationId | null
             ref={(g) => {
               groups.current[i] = g;
             }}
+            name={`station-rim-${it.g.id}`}
             position={it.g.pos}
             rotation-y={it.g.rotY}
             visible={false}

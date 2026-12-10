@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { ContactShadows, RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
@@ -12,6 +12,7 @@ import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, CONTROL_PA
 import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
 import { breathe, neonLevel } from "./flicker";
 import { clickSuppressed, useRoom } from "./roomStore";
+import { spotlightStep } from "./spotlight";
 
 export type Fonts = { hand: string; sans: string; mono: string };
 
@@ -22,8 +23,8 @@ type Props = {
   /** Coarse pointer: lamps need a harder pull to tear (STEVE-SPEC §3). */
   touch: boolean;
   hovered: StationId | null;
-  /** Station whose outline glows (hovered or keyboard-focused, and not already open). */
-  glow: StationId | null;
+  /** Hover/keyboard or touch focus; a torn lamp falls back to a rim. */
+  focus: StationId | null;
   onHover: (s: StationId | null) => void;
   onSelect: (s: StationId) => void;
 };
@@ -82,7 +83,10 @@ function useStationEvents(id: StationId, onHover: Props["onHover"], onSelect: Pr
   };
 }
 
-export function Room({ quality, fonts, reduced, touch, hovered, glow, onHover, onSelect }: Props) {
+export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, onSelect }: Props) {
+  const [torn, setTorn] = useState<Partial<Record<StationId, boolean>>>({});
+  const spot = focus && !torn[focus] ? focus : null;
+  const rim = focus && torn[focus] ? focus : null;
   const m = useMaterials(fonts);
   const propMats = usePropMats();
   const high = quality === "high";
@@ -116,7 +120,7 @@ export function Room({ quality, fonts, reduced, touch, hovered, glow, onHover, o
       <color attach="background" args={["#0b0908"]} />
       <fog attach="fog" args={["#0b0908", 9, 18]} />
       <LiveLayer />
-      <Lights high={high} m={m} reduced={reduced} />
+      <Lights high={high} m={m} reduced={reduced} spotlight={spot !== null} />
       <RoomEnvironment />
 
       <Shell m={m} />
@@ -132,8 +136,8 @@ export function Room({ quality, fonts, reduced, touch, hovered, glow, onHover, o
       </Reactive>
       <Posters reduced={reduced} />
       <GrabProps reduced={reduced} mats={propMats} />
-      <PendantLamps reduced={reduced} touch={touch} />
-      <StationGlow glow={glow} quality={quality} reduced={reduced} />
+      <PendantLamps reduced={reduced} touch={touch} spot={spot} onTorn={(id, value) => setTorn((last) => ({ ...last, [id]: value }))} />
+      <StationGlow glow={rim} spot={spot} quality={quality} reduced={reduced} />
 
       <ContactShadows frames={1} position={[0, 0.002, 0]} scale={[W, D]} blur={2.4} far={1.6} opacity={0.65} resolution={high ? 512 : 256} color="#000" />
     </>
@@ -181,7 +185,18 @@ function RoomEnvironment() {
   return null;
 }
 
-function Lights({ high, m, reduced }: { high: boolean; m: Mats; reduced: boolean }) {
+function Lights({ high, m, reduced, spotlight }: { high: boolean; m: Mats; reduced: boolean; spotlight: boolean }) {
+  const exposure = useRef(0);
+  const gl = useThree((state) => state.gl);
+  useEffect(() => {
+    const initial = gl.toneMappingExposure;
+    return () => { gl.toneMappingExposure = initial; };
+  }, [gl]);
+  useFrame((_, dt) => {
+    const before = exposure.current;
+    exposure.current = spotlightStep(before, spotlight, dt, reduced);
+    if (before !== exposure.current) gl.toneMappingExposure = 1.1 * (1 - 0.6 * exposure.current);
+  });
   const key = useRef<THREE.SpotLight>(null);
   const pink = useRef<THREE.PointLight>(null);
   const cyan = useRef<THREE.PointLight>(null);

@@ -95,6 +95,11 @@ test("lamps: a swing never tears; a strong held pull does, and reset hangs the l
     assert.ok(fallen[1] > 450, `the lamp fell to the floor (y=${fallen[1].toFixed(0)})`);
     await page.waitForSelector('[data-room-reset="shown"]', { timeout: 5000 });
     await shot(page, "room-v2-lamp-down");
+    await page.mouse.move(660, 330); // computer, whose middle lamp is down
+    await page.waitForFunction(() => {
+      const light = window.__roomLighting("computer");
+      return light?.rim === true && light.scale === 1.7 && light.exposure > 1;
+    });
     await reset(page).click();
     await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 6000 });
     // The cable lowers from the canopy and settles (slower on software GL).
@@ -108,20 +113,51 @@ test("lamps: a swing never tears; a strong held pull does, and reset hangs the l
   }
 });
 
-test("station glow follows the pointer and keyboard focus, and never shows on an open station", { timeout: 240000 }, async () => {
+test("station spotlight narrows and brightens on hover or focus, then restores", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {
     await openRoom(page);
     assert.equal(await attr(page, "glow"), "none");
     await page.mouse.move(660, 330); // the monitor
     await page.waitForSelector('[data-room][data-glow="computer"]');
+    await page.waitForFunction(() => {
+      const light = window.__roomLighting("computer");
+      const rest = window.__roomLighting("arcade");
+      return light?.scale < 0.87 && light.opacity > 0.53 && light.exposure < 0.46 && !light.rim && rest?.opacity < 0.07;
+    });
     await page.mouse.move(640, 30); // empty ceiling
     await page.waitForSelector('[data-room][data-glow="none"]');
+    await page.waitForFunction(() => {
+      const light = window.__roomLighting("computer");
+      return light?.scale === 1.7 && light.opacity === 0.16 && light.exposure > 1;
+    });
     await page.keyboard.press("ArrowRight"); // focus (and the camera) move to the Arcade button
     await page.waitForSelector('[data-room][data-glow="arcade"]');
+    await page.waitForFunction(() => window.__roomLighting("arcade")?.scale < 0.87);
+    await page.keyboard.press("ArrowRight"); // hand off directly from Arcade to Computer
+    await page.waitForFunction(() => window.__roomLighting("computer")?.scale < 0.87 && window.__roomLighting("arcade")?.scale === 1.7);
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForFunction(() => window.__roomLighting("arcade")?.scale < 0.87);
     await page.keyboard.press("Enter");
     await page.locator('[data-room-panel="arcade"]').waitFor();
     assert.equal(await attr(page, "glow"), "none", "the open station does not glow");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("touch focus spotlights the station under reduced motion", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, touch: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Arcade/ }).tap();
+    await page.waitForFunction(() => {
+      const light = window.__roomLighting("arcade");
+      return light?.scale < 0.87 && !light.rim;
+    });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => window.__roomLighting("arcade")?.scale === 1.7);
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
