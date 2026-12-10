@@ -278,24 +278,31 @@ export function usePropMats() {
     }
     const cubeMap = new THREE.CanvasTexture(cube);
     cubeMap.colorSpace = THREE.SRGBColorSpace;
+    // Basketball: seams computed per texel on the unit sphere (SphereGeometry's UV mapping), so they
+    // sit exactly on the ball: equator y=0, meridian x=0, and the two curved seams |x|=0.58.
     const ball = document.createElement("canvas");
-    ball.width = 256;
-    ball.height = 128;
+    ball.width = 512;
+    ball.height = 256;
     const b = ball.getContext("2d")!;
-    b.fillStyle = "#d9692b";
-    b.fillRect(0, 0, 256, 128);
-    b.strokeStyle = "#2a160c";
-    b.lineWidth = 3;
-    for (const x of [64, 192]) {
-      b.beginPath();
-      b.moveTo(x, 0);
-      b.lineTo(x, 128);
-      b.stroke();
+    const img = b.createImageData(512, 256);
+    const meridians = Array.from({ length: 512 }, (_, px) => -Math.cos(((px + 0.5) / 512) * Math.PI * 2));
+    for (let py = 0; py < 256; py++) {
+      const th = ((py + 0.5) / 256) * Math.PI;
+      const sin = Math.sin(th);
+      const y = Math.cos(th);
+      for (let px = 0; px < 512; px++) {
+        const x = meridians[px] * sin;
+        const d = Math.min(Math.abs(y), Math.abs(x), Math.abs(Math.abs(x) - 0.58));
+        const seam = Math.min(1, Math.max(0, (0.026 - d) / 0.01));
+        const grain = 0.93 + 0.07 * ((((px * 7 + py * 13) ^ (px * py)) & 7) / 7); // pebbled leather, deterministic
+        const o = (py * 512 + px) * 4;
+        img.data[o] = (226 * grain) * (1 - seam) + 28 * seam;
+        img.data[o + 1] = (104 * grain) * (1 - seam) + 15 * seam;
+        img.data[o + 2] = (38 * grain) * (1 - seam) + 9 * seam;
+        img.data[o + 3] = 255;
+      }
     }
-    b.beginPath();
-    b.moveTo(0, 64);
-    b.lineTo(256, 64);
-    b.stroke();
+    b.putImageData(img, 0, 0);
     const ballMap = new THREE.CanvasTexture(ball);
     ballMap.colorSpace = THREE.SRGBColorSpace;
     return {
@@ -305,8 +312,13 @@ export function usePropMats() {
       alu: new THREE.MeshStandardMaterial({ color: "#c9ccd1", roughness: 0.3, metalness: 1 }),
       cube: new THREE.MeshStandardMaterial({ map: cubeMap, roughness: 0.35 }),
       ball: new THREE.MeshStandardMaterial({ map: ballMap, roughness: 0.7 }),
-      pad: new THREE.MeshStandardMaterial({ color: "#e6e8ee", roughness: 0.45 }),
-      padAccent: new THREE.MeshStandardMaterial({ color: "#3ae8ff", emissive: "#3ae8ff", emissiveIntensity: 0.6, roughness: 0.4 }),
+      // Charcoal matte shell, darker controls; faint emissive keeps them legible in the dark room.
+      pad: new THREE.MeshStandardMaterial({ color: "#363a42", roughness: 0.85 }),
+      padDark: new THREE.MeshStandardMaterial({ color: "#1b1d22", roughness: 0.6, emissive: "#30343c", emissiveIntensity: 0.25 }),
+      btnY: new THREE.MeshStandardMaterial({ color: "#b8a04e", emissive: "#b8a04e", emissiveIntensity: 0.2, roughness: 0.4 }),
+      btnB: new THREE.MeshStandardMaterial({ color: "#b0584f", emissive: "#b0584f", emissiveIntensity: 0.2, roughness: 0.4 }),
+      btnA: new THREE.MeshStandardMaterial({ color: "#54905f", emissive: "#54905f", emissiveIntensity: 0.2, roughness: 0.4 }),
+      btnX: new THREE.MeshStandardMaterial({ color: "#5272ad", emissive: "#5272ad", emissiveIntensity: 0.2, roughness: 0.4 }),
       duck: new THREE.MeshStandardMaterial({ color: "#ffd21f", roughness: 0.35 }),
       beak: new THREE.MeshStandardMaterial({ color: "#ff8a1f", roughness: 0.4 }),
       eye: new THREE.MeshStandardMaterial({ color: "#111", roughness: 0.2 }),
@@ -323,6 +335,9 @@ export function usePropMats() {
   );
   return mats;
 }
+
+/** Top-surface height of the controller shell ellipsoid (0.062 × 0.017 × 0.038) at (x, z). */
+const padTop = (x: number, z: number) => 0.017 * Math.sqrt(Math.max(0, 1 - (x / 0.062) ** 2 - (z / 0.038) ** 2));
 
 /** Procedural props: centred on their collision sphere, base at -r. */
 function PropMesh({ kind, m }: { kind: PropDef["kind"]; m: PropMats }) {
@@ -371,21 +386,56 @@ function PropMesh({ kind, m }: { kind: PropDef["kind"]; m: PropMats }) {
       );
     case "controller":
       return (
-        <group position-y={-0.025}>
-          <mesh material={m.pad} castShadow>
-            <boxGeometry args={[0.12, 0.028, 0.07]} />
+        <group position-y={-0.010}>
+          {/* Shell: flattened ellipsoid, face up (+y), grips toward the player (+z). */}
+          <mesh scale={[0.062, 0.017, 0.038]} material={m.pad} castShadow>
+            <sphereGeometry args={[1, 32, 16]} />
           </mesh>
           {[-1, 1].map((s) => (
-            <mesh key={s} position={[s * 0.06, -0.002, 0.022]} rotation-x={0.5} material={m.pad} castShadow>
-              <cylinderGeometry args={[0.024, 0.02, 0.06, 12]} />
+            <group key={s} position={[s * 0.04, -0.006, 0.02]} rotation-y={s * 0.35}>
+              {/* Tapered grip: wide at the shell, narrowing down and back to a rounded tip. */}
+              <group rotation-x={1.9}>
+                <mesh position-y={0.022} material={m.pad} castShadow>
+                  <cylinderGeometry args={[0.014, 0.02, 0.044, 16]} />
+                </mesh>
+                <mesh position-y={0.044} material={m.pad} castShadow>
+                  <sphereGeometry args={[0.014, 16, 10]} />
+                </mesh>
+              </group>
+            </group>
+          ))}
+          {/* Thumbsticks: left upper, right lower; ridged cap via a raised rim + inner ring. */}
+          {[[-0.032, -0.006], [0.016, 0.014]].map(([x, z]) => (
+            <group key={x} position={[x, padTop(x, z), z]}>
+              <mesh position-y={0.003} material={m.padDark}>
+                <cylinderGeometry args={[0.006, 0.008, 0.006, 16]} />
+              </mesh>
+              <mesh position-y={0.0065} material={m.padDark}>
+                <cylinderGeometry args={[0.0085, 0.0085, 0.002, 20]} />
+              </mesh>
+              {[0.0075, 0.0045].map((r) => (
+                <mesh key={r} position-y={0.0077} rotation-x={Math.PI / 2} material={m.pad}>
+                  <torusGeometry args={[r, 0.0009, 6, 20]} />
+                </mesh>
+              ))}
+            </group>
+          ))}
+          {/* D-pad, lower left. */}
+          {[0, Math.PI / 2].map((r) => (
+            <mesh key={r} position={[-0.016, padTop(-0.016, 0.014) + 0.0008, 0.014]} rotation-y={r} material={m.padDark}>
+              <boxGeometry args={[0.017, 0.003, 0.0055]} />
             </mesh>
           ))}
-          <mesh position={[-0.03, 0.018, -0.005]} material={m.eye}>
-            <cylinderGeometry args={[0.009, 0.009, 0.012, 12]} />
-          </mesh>
-          {[[0.03, -0.014], [0.042, -0.002], [0.03, 0.01], [0.018, -0.002]].map(([x, z]) => (
-            <mesh key={`${x}${z}`} position={[x, 0.016, z]} material={m.padAccent}>
-              <cylinderGeometry args={[0.005, 0.005, 0.006, 10]} />
+          {/* Face buttons, upper right: top / right / bottom / left. */}
+          {([[0.032, -0.014, m.btnY], [0.04, -0.006, m.btnB], [0.032, 0.002, m.btnA], [0.024, -0.006, m.btnX]] as const).map(([x, z, mat]) => (
+            <mesh key={`${x}${z}`} position={[x, padTop(x, z) + 0.0005, z]} material={mat}>
+              <cylinderGeometry args={[0.0038, 0.0038, 0.004, 14]} />
+            </mesh>
+          ))}
+          {/* Shoulder bumpers on the far edge. */}
+          {[-1, 1].map((s) => (
+            <mesh key={s} position={[s * 0.03, 0.004, -0.032]} rotation-y={-s * 0.25} material={m.padDark}>
+              <boxGeometry args={[0.022, 0.006, 0.008]} />
             </mesh>
           ))}
         </group>
