@@ -147,6 +147,15 @@ export function ComputerPanel({ onPick }: { onPick: (project: (typeof deskProjec
     ? repoDetail?.url ?? site.social.github
     : tab === "linkedin" ? site.social.linkedin : projectDetail?.url ?? "desk://projects";
   const currentDetail = tab === "github" ? repoDetail : tab === "projects" ? projectDetail : null;
+  const browserPanel = useRef<HTMLDivElement>(null);
+  const nextFocus = useRef<string | null>(null);
+  useEffect(() => {
+    const target = nextFocus.current;
+    if (!target) return;
+    nextFocus.current = null;
+    const selector = target === "heading" ? "[data-desk-detail] h3" : `[data-desk-source="${CSS.escape(target)}"]`;
+    browserPanel.current?.querySelector<HTMLElement>(selector)?.focus();
+  }, [currentDetail]);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   // Tabs pattern: arrows move between tabs, Tab goes into the content.
   const onTabArrow = (e: React.KeyboardEvent, i: number) => {
@@ -158,7 +167,7 @@ export function ComputerPanel({ onPick }: { onPick: (project: (typeof deskProjec
     tabs.current[next]?.focus();
   };
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden rounded-[1.2%] bg-gradient-to-br from-[#1b2a4a] via-[#3a2a55] to-[#7a3b4b] font-sans text-white">
+    <div ref={browserPanel} className="flex h-full w-full flex-col overflow-hidden rounded-[1.2%] bg-gradient-to-br from-[#1b2a4a] via-[#3a2a55] to-[#7a3b4b] font-sans text-white">
       <div className="flex items-center gap-2 bg-white/10 px-3 py-1.5 text-xs text-white/80">
         <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-[#ff5f57]" />
         <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-[#febc2e]" />
@@ -192,7 +201,7 @@ export function ComputerPanel({ onPick }: { onPick: (project: (typeof deskProjec
       </div>
       <div className="flex shrink-0 items-center gap-2 border-b border-white/10 bg-black/20 px-2 py-1">
         {currentDetail && (
-          <button type="button" onClick={() => tab === "github" ? setRepoDetail(null) : setProjectDetail(null)}
+          <button type="button" onClick={() => { nextFocus.current = currentDetail.url; if (tab === "github") setRepoDetail(null); else setProjectDetail(null); }}
             className="min-h-11 shrink-0 rounded-md border border-white/20 px-2 text-xs hover:bg-white/15 focus-visible:outline focus-visible:outline-2">
             Back to list
           </button>
@@ -204,12 +213,12 @@ export function ComputerPanel({ onPick }: { onPick: (project: (typeof deskProjec
         {tab === "projects" && (projectDetail
           ? <DeskDetail title={projectDetail.title} description={projectDetail.description} url={projectDetail.url}
               metadata={projectDetail.tags.join(" · ")} sourceUrl={projectDetail.sourceUrl} />
-          : <ProjectsApp onPick={onPick} onBrowse={setProjectDetail} />)}
+          : <ProjectsApp onPick={onPick} onBrowse={(p) => { nextFocus.current = "heading"; setProjectDetail(p); }} />)}
         {tab === "github" && (repoDetail
           ? <DeskDetail title={repoDetail.name} description={repoDetail.description} url={repoDetail.url}
               metadata={[repoDetail.language, `${repoDetail.stars} stars`, `Updated ${repoDetail.pushedAt}`].filter(Boolean).join(" · ")}
               note={`Public GitHub data, refreshed at site build (${githubProfile.fetchedAt}).`} />
-          : <GitHubApp onBrowse={setRepoDetail} />)}
+          : <GitHubApp onBrowse={(r) => { nextFocus.current = "heading"; setRepoDetail(r); }} />)}
         {tab === "linkedin" && <LinkedInApp />}
       </div>
     </div>
@@ -228,7 +237,7 @@ function DeskDetail({ title, description, url, metadata, note, sourceUrl }: {
 }) {
   return (
     <article className="break-words rounded-xl border border-white/15 bg-black/45 p-4" data-desk-detail>
-      <h3 className="text-lg font-semibold text-white">{title}</h3>
+      <h3 tabIndex={-1} className="text-lg font-semibold text-white">{title}</h3>
       <p className="mt-2 text-sm leading-relaxed text-white/80">{description || "No public description."}</p>
       <p className="mt-3 text-xs text-white/70">{metadata}</p>
       {note && <p className="mt-2 text-xs text-white/65">{note}</p>}
@@ -260,7 +269,7 @@ function ProjectsApp({ onPick, onBrowse }: {
       ))}
       {deskLinks.map((p) => (
         <ProjectCard key={p.url} title={p.title} description={p.description} tags={p.tags} url={p.url}>
-          <button type="button" onClick={() => onBrowse(p)} className={cn(pill, "bg-white text-black")}>View project</button>
+          <button type="button" data-desk-source={p.url} onClick={() => onBrowse(p)} className={cn(pill, "bg-white text-black")}>View project</button>
           {p.sourceUrl && p.sourceUrl !== p.url && (
             <a href={p.sourceUrl} target="_blank" rel="noopener" className={cn(pill, "border border-white/25")}>
               Source ↗
@@ -344,7 +353,7 @@ function GitHubApp({ onBrowse }: { onBrowse: (repo: (typeof githubProfile.repos)
         <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))]">
           {g.repos.map((r) => (
             <li key={r.name} className="flex flex-col rounded-xl border border-white/10 bg-black/55 p-3 backdrop-blur">
-              <button type="button" onClick={() => onBrowse(r)} className="min-h-11 break-words text-left font-semibold text-[#7fb2ff] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2">{r.name}</button>
+              <button type="button" data-desk-source={r.url} onClick={() => onBrowse(r)} className="min-h-11 break-words text-left font-semibold text-[#7fb2ff] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2">{r.name}</button>
               <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-white/75">{r.description || "No description."}</p>
               <p className="mt-auto flex flex-wrap items-center gap-x-3 pt-2 text-[11px] text-white/60">
                 {r.language && (

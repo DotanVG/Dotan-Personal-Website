@@ -671,17 +671,24 @@ test("computer opens a public GitHub repo and external project inside its screen
     const repo = page.getByRole("region", { name: "Top repositories" }).getByRole("button").first();
     const name = (await repo.innerText()).trim();
     const pages = page.context().pages().length;
-    await repo.tap();
+    await repo.press("Enter");
     const detail = page.locator("[data-desk-detail]");
     await detail.getByRole("heading", { name, exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches("[data-desk-detail] h3"));
     assert.match(await detail.getByRole("link", {name: /Open original/}).getAttribute("href"), /^https:\/\/github\.com\/DotanVG\//);
     assert.equal(page.context().pages().length, pages, "browsing the repository does not open another tab");
-    await page.getByRole("button", { name: "Back to list", exact: true }).tap();
+    await page.getByRole("button", { name: "Back to list", exact: true }).press("Enter");
     await repo.waitFor();
+    await page.waitForFunction((n) => document.activeElement?.textContent?.trim() === n, name);
     await page.getByRole("tab", { name: "Projects", exact: true }).tap();
-    await page.getByRole("button", { name: "View project", exact: true }).first().tap();
+    const project = page.getByRole("button", { name: "View project", exact: true }).first();
+    const projectAddress = await project.getAttribute("data-desk-source");
+    await project.press("Enter");
     await detail.getByRole("link", {name: /Open original/}).waitFor();
     assert.equal(page.context().pages().length, pages, "browsing an external project stays in the desk");
+    await page.waitForFunction(() => document.activeElement?.matches("[data-desk-detail] h3"));
+    await page.getByRole("button", { name: "Back to list", exact: true }).press("Enter");
+    await page.waitForFunction((url) => document.activeElement?.getAttribute("data-desk-source") === url, projectAddress);
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
