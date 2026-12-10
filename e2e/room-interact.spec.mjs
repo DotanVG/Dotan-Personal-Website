@@ -147,6 +147,105 @@ test("station spotlight narrows and brightens on hover or focus, then restores",
   }
 });
 
+test("wheel enters hovered stations and exits only from the scene, with inertia and zoom safeguards", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const atScene = (x, y) => page.mouse.move(x, y);
+    const waitStation = (name) => page.waitForSelector('[data-room][data-station="' + name + '"][data-settled="true"]');
+    await atScene(22, 325);
+    await page.mouse.wheel(0, 110);
+    assert.equal(await attr(page, "station"), "overview", "no station under the wheel");
+    await atScene(660, 330);
+    await page.waitForSelector('[data-room][data-glow="computer"]');
+    // Directly inspect cancellation of a ctrl-wheel without zooming the test browser.
+    const uncancelled = await page.locator("[data-room] canvas").evaluate((canvas) =>
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, ctrlKey: true, deltaY: 120, clientX: 660, clientY: 330 })),
+    );
+    assert.equal(uncancelled, true);
+    assert.equal(await attr(page, "station"), "overview");
+    const canvas = page.locator("[data-room] canvas");
+    const t0 = await page.evaluate(() => performance.now() - 440);
+    const timedWheel = (offset, deltaY, deltaX = 0) => canvas.evaluate((element, input) => {
+      // Override only the synchronous event's clock, not animation frames or page timers.
+      const previous = Object.getOwnPropertyDescriptor(performance, "now");
+      Object.defineProperty(performance, "now", { configurable: true, value: () => input.now });
+      try {
+        return element.dispatchEvent(new WheelEvent("wheel", {
+          bubbles: true, cancelable: true, deltaY: input.deltaY, deltaX: input.deltaX, clientX: 660, clientY: 330,
+        }));
+      } finally {
+        if (previous) Object.defineProperty(performance, "now", previous);
+        else delete performance.now;
+      }
+    }, { now: t0 + offset, deltaY, deltaX });
+    assert.equal(await timedWheel(0, 110), false, "the initial forward event enters");
+    await waitStation("computer");
+    // The final reversal is later than 400 ms from entry, but the horizontal
+    // event extends the same gesture. CI rendering load must not alter that timing.
+    assert.equal(await timedWheel(220, -10, 110), true);
+    assert.equal(await timedWheel(440, -110), true, "trailing momentum never exits");
+    await waitStation("computer");
+    assert.equal(await attr(page, "open"), "true");
+    const back = page.getByRole("button", { name: "Back", exact: true });
+    const box = await back.boundingBox();
+    assert.ok(box && box.height >= 44 && box.width >= 44);
+    await sleep(440);
+
+    const areas = [
+      ["computer", '[data-room-panel] [role="tabpanel"]'],
+      ["arcade", '[data-room-panel] .overflow-y-auto'],
+      ["whiteboard", '[data-room-panel] .room-board'],
+    ];
+    for (const [station, selector] of areas) {
+      if (station !== "computer") {
+        await page.getByRole("button", { name: new RegExp("^" + station + ":", "i") }).click();
+        await waitStation(station);
+      }
+      const content = page.locator(selector).first();
+      // Guarantee overflow even on desktop without changing the picker/board design.
+      await content.evaluate((element) => {
+        const tall = document.createElement("div");
+        tall.setAttribute("aria-hidden", "true");
+        tall.style.minHeight = "3600px";
+        tall.dataset.wheelFixture = "true"; element.append(tall);
+        element.style.display = "block";
+      });
+      await content.hover();
+      await page.mouse.wheel(0, 140);
+      await page.waitForFunction((s) => document.querySelector(s)?.scrollTop > 0, selector);
+      await page.mouse.wheel(0, -1800);
+      await page.waitForFunction((s) => document.querySelector(s)?.scrollTop === 0, selector);
+      await page.mouse.wheel(0, -140);
+      assert.equal(await attr(page, "station"), station, "the scroll boundary never exits");
+      // Return the fixture to React before switching panels.
+      await content.evaluate((element) => { element.querySelector("[data-wheel-fixture]")?.remove(); element.style.removeProperty("display"); });
+      if (station === "arcade") {
+        await page.getByRole("button", { name: "Count Dawn" }).click();
+        const frame = page.frameLocator('[data-room-panel] iframe');
+        const stub = frame.getByRole("heading", { name: "game stub" });
+        await stub.hover();
+        await page.mouse.wheel(0, -150);
+        assert.equal(await attr(page, "station"), "arcade", "nested content must not exit");
+      }
+    }
+    await atScene(22, 325);
+    await page.mouse.wheel(0, -150);
+    await waitStation("overview");
+    await sleep(440);
+    // Deliver the next wheel location without any pointer-move/hover event.
+    await page.locator("[data-room] canvas").evaluate((canvas) => {
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 150, clientX: 660, clientY: 330 }));
+    });
+    await waitStation("computer");
+    await page.keyboard.press("Escape");
+    await waitStation("overview");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("touch focus spotlights the station under reduced motion", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 844, height: 390, touch: true, reducedMotion: "reduce" });
   try {
@@ -278,13 +377,34 @@ test("portrait 390x844: every lamp hangs clear of the edges, the left one drags,
     // The left lamp answers a touch drag: it follows the finger while held.
     const t = await touchSession(page);
     const home = await at(page, "lamp-left");
+    const pointerEvents = [];
+    await page.exposeBinding("recordLampPointer", (_, event) => pointerEvents.push(event));
+    await page.evaluate(() => {
+      for (const type of ["pointerdown", "pointermove", "pointercancel"]) {
+        window.addEventListener(type, (event) => {
+          void window.recordLampPointer([type, event.clientX, event.clientY, event.target instanceof HTMLCanvasElement]);
+        }, { capture: true });
+      }
+    });
+    // CDP acknowledges input before the renderer has processed a frame. Keep the
+    // same gesture but let the post-rotation event and physics queues advance.
+    const rendered = () => page.evaluate(() => new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await t.down(1, home[0], home[1] + 8);
-    for (let i = 1; i <= 8; i++) {
-      await t.move(1, home[0] + i * 8, home[1] + 8);
-      await sleep(30);
+    try {
+      await rendered();
+      for (let i = 1; i <= 8; i++) {
+        await t.move(1, home[0] + i * 8, home[1] + 8);
+        await rendered();
+      }
+      await page.waitForFunction((x) => window.__roomScreenOf("lamp-left")[0] > x + 20, home[0], { timeout: 10000 });
+    } catch (error) {
+      throw new Error("Left lamp did not follow the touch: " + JSON.stringify({
+        home, current: await at(page, "lamp-left"), pointerEvents,
+      }), { cause: error });
+    } finally {
+      await t.up(1);
     }
-    await page.waitForFunction((x) => window.__roomScreenOf("lamp-left")[0] > x + 20, home[0], { timeout: 10000 });
-    await t.up(1);
     await shot(page, "room-v2-portrait-lamp");
     assert.equal(await attr(page, "station"), "overview", "dragging a lamp never opens a station");
     assert.deepEqual(realErrors(logs), []);

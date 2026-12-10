@@ -331,7 +331,7 @@ function Desk({ m, events }: { m: Mats; events: Events }) {
   const s = SURFACES.computer;
   const [cx, cy, cz] = s.center;
   return (
-    <group {...events}>
+    <group name="wheel-station-computer" {...events}>
       <RoundedBox args={[1.9, 0.045, 0.78]} radius={0.015} smoothness={3} position={[cx, 0.75, -2.55]} material={m.walnut} castShadow receiveShadow />
       {[-0.86, 0.86].map((dx) => (
         <group key={dx} position={[cx + dx, 0, -2.55]}>
@@ -476,7 +476,7 @@ function Arcade({ m, reduced, events }: { m: Mats; reduced: boolean; events: Eve
   const scr = ARCADE_SCREEN_LOCAL;
   const tilt = ARCADE.screenTilt;
   return (
-    <group position={ARCADE.pos} rotation-y={ARCADE.rotY} {...events}>
+    <group name="wheel-station-arcade" position={ARCADE.pos} rotation-y={ARCADE.rotY} {...events}>
       <mesh geometry={side} position-x={HALF + SIDE} material={m.cabinet} castShadow receiveShadow />
       <mesh geometry={side} position-x={-HALF} material={m.cabinet} castShadow receiveShadow />
       {[HALF + SIDE + 0.008, -HALF - 0.008].map((x, i) => (
@@ -523,7 +523,7 @@ function Whiteboard({ m, events }: { m: Mats; events: Events }) {
   const { w, h } = WHITEBOARD;
   const [, y] = WHITEBOARD.pos;
   return (
-    <group position={WHITEBOARD.pos} rotation-y={WHITEBOARD.rotY} {...events}>
+    <group name="wheel-station-whiteboard" position={WHITEBOARD.pos} rotation-y={WHITEBOARD.rotY} {...events}>
       <mesh material={m.whiteboard}>
         <planeGeometry args={[w, h]} />
       </mesh>
