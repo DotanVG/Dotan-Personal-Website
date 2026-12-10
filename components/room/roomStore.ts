@@ -71,3 +71,8 @@ export const useRoomChanged = () => useRoom((s) => Object.keys(s.changed).length
 let suppressUntil = 0;
 export const suppressClick = () => (suppressUntil = performance.now() + 250);
 export const clickSuppressed = () => performance.now() < suppressUntil;
+
+/** The pointer a prop or lamp took on pointerdown: the room must not also turn with it. */
+let claimed: number | null = null;
+export const claimPointer = (id: number | null) => (claimed = id);
+export const pointerClaimed = (id: number) => claimed === id;

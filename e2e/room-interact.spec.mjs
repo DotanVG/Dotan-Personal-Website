@@ -147,7 +147,8 @@ test("station spotlight narrows and brightens on hover or focus, then restores",
   }
 });
 
-test("wheel enters hovered stations and exits only from the scene, with inertia and zoom safeguards", { timeout: 240000 }, async () => {
+// This journey crosses all three WebGL stations and a nested iframe. Software-GL CI can take over four minutes; keep the individual action deadlines.
+test("wheel enters hovered stations and exits only from the scene, with inertia and zoom safeguards", { timeout: 420000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await openRoom(page);
@@ -210,16 +211,25 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
         tall.style.minHeight = "3600px";
         tall.dataset.wheelFixture = "true"; element.append(tall);
         element.style.display = "block";
+        // The artificial overflow and late fonts must not shift the scroll anchor during this test.
+        element.style.overflowAnchor = "none";
+      });
+      await content.evaluate((element) => {
+        element.addEventListener("scrollend", () => { element.dataset.wheelFinished = "true"; }, { once: true });
       });
       await content.hover();
       await page.mouse.wheel(0, 140);
-      await page.waitForFunction((s) => document.querySelector(s)?.scrollTop > 0, selector);
+      // On a software renderer, wait for the first real gesture to finish before reversing it.
+      await page.waitForFunction((s) => {
+        const el = document.querySelector(s);
+        return el?.dataset.wheelFinished === "true" && el.scrollTop > 0;
+      }, selector);
       await page.mouse.wheel(0, -1800);
       await page.waitForFunction((s) => document.querySelector(s)?.scrollTop === 0, selector);
       await page.mouse.wheel(0, -140);
       assert.equal(await attr(page, "station"), station, "the scroll boundary never exits");
       // Return the fixture to React before switching panels.
-      await content.evaluate((element) => { element.querySelector("[data-wheel-fixture]")?.remove(); element.style.removeProperty("display"); });
+      await content.evaluate((element) => { element.querySelector("[data-wheel-fixture]")?.remove(); element.style.removeProperty("display"); element.style.removeProperty("overflow-anchor"); delete element.dataset.wheelFinished; });
       if (station === "arcade") {
         await page.getByRole("button", { name: "Count Dawn" }).click();
         const frame = page.frameLocator('[data-room-panel] iframe');
@@ -483,6 +493,18 @@ test("a live desktop project unloads on Back but the selected project reopens", 
   }
 });
 
+async function readyBoardBox(page) {
+  // React mounts the panel before Three has projected it on the next frame.
+  await page.waitForSelector('[data-room][data-station="whiteboard"][data-settled="true"]');
+  await page.waitForFunction(() => {
+    const r = document.querySelector('[data-room-panel="whiteboard"] [aria-label="Career timeline"]')?.getBoundingClientRect();
+    return r && r.width > 100 && r.height > 80;
+  }, null, { timeout: 15000 });
+  const box = await page.getByLabel("Career timeline", { exact: true }).boundingBox();
+  assert.ok(box && box.width > 100 && box.height > 80);
+  return box;
+}
+
 test("whiteboard marker draws with mouse and pen, persists on return, and clears on Reset", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
@@ -494,8 +516,7 @@ test("whiteboard marker draws with mouse and pen, persists on return, and clears
     const strokes = page.locator("[data-board-stroke]");
     await whiteboard.click();
     await marker.waitFor({ state: "visible" });
-    const r = await page.getByLabel("Career timeline", { exact: true }).boundingBox();
-    assert.ok(r && r.width > 100 && r.height > 80);
+    const r = await readyBoardBox(page);
     const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
     await page.mouse.click(x, y);
     assert.equal(await strokes.count(), 0, "regular board click does not draw");
@@ -545,8 +566,7 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
     await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
     await page.getByRole("button", { name: "Whiteboard marker" }).tap();
     const board = page.getByLabel("Career timeline", { exact: true });
-    const r = await board.boundingBox();
-    assert.ok(r && r.width > 100 && r.height > 80);
+    const r = await readyBoardBox(page);
     const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
     const before = await board.evaluate((node) => node.scrollTop);
     const t = await touchSession(page);
@@ -561,6 +581,82 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
     assert.equal(await attr(page, "station"), "whiteboard");
     await page.getByRole("button", { name: "Back", exact: true }).tap();
     await page.waitForSelector('[data-room-reset="shown"]');
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("portrait touch pans the room without opening a station", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const t = await touchSession(page);
+    const before = (await at(page, "lamp-mid"))[0];
+    for (const [id, start, end] of [[1, 75, 275], [2, 275, 75]]) {
+      const previous = (await at(page, "lamp-mid"))[0];
+      await t.down(id, start, 255);
+      for (let i = 1; i <= 6; i++) {
+        await t.move(id, Math.round(start + (end - start) * i / 6), 255);
+      }
+      await t.up(id);
+      await page.waitForFunction(({ x, direction }) =>
+        (window.__roomScreenOf("lamp-mid")[0] - x) * direction > 10,
+      { x: previous, direction: end > start ? 1 : -1 }, { timeout: 6000 });
+      assert.equal(await attr(page, "station"), "overview");
+    }
+    assert.ok(Math.abs((await at(page, "lamp-mid"))[0] - before) < 65, "opposing pans can return toward center");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("liquid glass dock is gapless and opens only the released station", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const hint = await page.locator("[data-room-hint]").boundingBox();
+    const clean = await page.getByRole("button", { name: "Clean view", exact: true }).boundingBox();
+    assert.ok(hint && clean && hint.y >= clean.y + clean.height, "portrait help clears the top buttons");
+    const rail = page.locator("[data-room-rail]");
+    const segments = rail.getByRole("button");
+    const box = await rail.boundingBox();
+    const bs = await Promise.all((await segments.all()).map((b) => b.boundingBox()));
+    assert.equal(bs.length, 3);
+    assert.ok(bs.every((b) => b && b.height >= 44 && b.width >= 44));
+    assert.ok(Math.abs(bs[0].x - box.x) < 1 && Math.abs(bs[2].x + bs[2].width - box.x - box.width) < 1);
+    assert.ok([0, 1].every((i) => Math.abs(bs[i + 1].x - bs[i].x - bs[i].width) < 1));
+    const x = bs.map((b) => Math.round(b.x + b.width / 2));
+    const y = Math.round(box.y + box.height / 2);
+    const t = await touchSession(page);
+    await t.down(1, x[0], y);
+    await t.move(1, x[1], y);
+    await page.waitForSelector("[data-room-rail][data-sliding]");
+    assert.equal(await attr(page, "station"), "overview");
+    await t.move(1, x[2], y);
+    assert.equal(await attr(page, "station"), "overview");
+    await t.up(1);
+    await page.waitForSelector('[data-room][data-station="whiteboard"][data-open="true"]');
+    const back = page.getByRole("button", { name: "Back", exact: true });
+    await back.tap();
+    await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+    await t.down(2, x[2], y);
+    await t.move(2, x[0], y);
+    await t.cancel();
+    await page.waitForSelector("[data-room-rail]:not([data-sliding])");
+    assert.equal(await attr(page, "station"), "overview");
+    await t.down(3, x[0], y);
+    await t.move(3, x[1], y);
+    await page.waitForSelector("[data-room-rail][data-sliding]");
+    await t.down(4, x[2], y);
+    await page.waitForSelector("[data-room-rail]:not([data-sliding])");
+    await t.up(3);
+    await t.up(4);
+    assert.equal(await attr(page, "station"), "overview");
+    const seamAfter = Math.ceil(bs[1].x) + 1;
+    await page.touchscreen.tap(seamAfter, y);
+    await page.waitForSelector('[data-room][data-station="computer"][data-open="true"]');
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();

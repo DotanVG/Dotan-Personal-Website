@@ -13,10 +13,10 @@ import { createQualityGovernor, gpuTier, type Quality } from "./quality";
 import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
 import { initialTravel, roomTravel } from "./room-travel";
-import { FOV, STATIONS, STATION_LABEL, SURFACES, cycleStation, fitGameFrame, panelRect, poseFor, type StationId } from "./stations";
+import { FOV, STATIONS, STATION_LABEL, SURFACES, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, poseFor, type StationId } from "./stations";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
-import { useRoom, useRoomChanged } from "./roomStore";
+import { pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
 import { frameUrl } from "@/content/room-embed";
 
 const hand = Caveat({ subsets: ["latin"], weight: ["500", "700"], display: "swap" });
@@ -143,44 +143,64 @@ class SceneBoundary extends Component<{ onRetry: () => void; children: ReactNode
   }
 }
 
+/** Overview turn from a touch pan: the goal yaw (radians) and whether a finger is turning it. */
+type Pan = { yaw: number; active: boolean };
+
 type RigProps = {
   station: StationId | null;
   generation: number;
   reduced: boolean;
+  pan: React.RefObject<Pan>;
   onArrive: (generation: number) => void;
 };
 
+const UP = new THREE.Vector3(0, 1, 0);
+const look = new THREE.Vector3();
+
 /** Flies (or, with reduced motion, cuts) the camera to the station's framing. */
-function CameraRig({ station, generation, reduced, onArrive }: RigProps) {
+function CameraRig({ station, generation, reduced, pan, onArrive }: RigProps) {
   const camera = useThree((s) => s.camera as THREE.PerspectiveCamera);
   const size = useThree((s) => s.size);
   const goal = useMemo(() => {
     const p = poseFor(station, size.width, size.height, FOV);
     return { position: new THREE.Vector3(...p.position), target: new THREE.Vector3(...p.target) };
   }, [station, size.width, size.height]);
-  const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; reported: number } | null>(null);
+  const yawLimit = useMemo(() => overviewYawLimit(size.width, size.height), [size.width, size.height]);
+  const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; yaw: number; reported: number } | null>(null);
   const parallax = useRef(new THREE.Vector2());
-  useFrame(({ clock, pointer }, delta) => {
-    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), reported: -1 });
+  const ambientTime = useRef(0);
+  useFrame(({ pointer }, delta) => {
+    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), yaw: 0, reported: -1 });
     // Holds still while a prop or lamp is dragged, so the drag plane does not slide.
-    if (!useRoom.getState().dragging) parallax.current.lerp(pointer, 1 - Math.exp(-Math.min(delta, 1) * 6));
+    if (!useRoom.getState().dragging && !pan.current.active) {
+      parallax.current.lerp(pointer, 1 - Math.exp(-Math.min(delta, 1) * 6));
+      ambientTime.current += Math.min(delta, 1);
+    }
     // Wall-clock damping: a slow GPU (few frames per second) still arrives in about a second and a half.
-    const k = reduced ? 1 : 1 - Math.exp(-Math.min(delta, 1) * 3.4);
+    const dt = Math.min(delta, 1);
+    const k = reduced ? 1 : 1 - Math.exp(-dt * 3.4);
     s.base.lerp(goal.position, k);
     s.look.lerp(goal.target, k);
-    const near = s.base.distanceToSquared(goal.position) < 1e-4 && s.look.distanceToSquared(goal.target) < 1e-4;
+    // A station faces its surface; a rotation or resize keeps the overview's turn inside the room.
+    const p = pan.current;
+    p.yaw = station ? 0 : Math.min(yawLimit, Math.max(-yawLimit, p.yaw));
+    s.yaw += (p.yaw - s.yaw) * (reduced ? 1 : 1 - Math.exp(-dt * (p.active ? 14 : 3.4)));
+    const near = s.base.distanceToSquared(goal.position) < 1e-4 && s.look.distanceToSquared(goal.target) < 1e-4 &&
+      Math.abs(s.yaw - p.yaw) < 1e-3;
     if (near) {
       s.base.copy(goal.position);
       s.look.copy(goal.target);
+      s.yaw = p.yaw;
     }
     camera.position.copy(s.base);
     // Overview only: a slow breathing drift and a little pointer parallax. Never with reduced motion.
     if (!station && !reduced) {
-      const t = clock.elapsedTime;
+      const t = ambientTime.current;
       camera.position.x += Math.sin(t * 0.21) * 0.06 + parallax.current.x * 0.18;
       camera.position.y += Math.sin(t * 0.17) * 0.03 + parallax.current.y * 0.08;
     }
-    camera.lookAt(s.look);
+    // The pan turns the view about the camera, so the room stays framed from where it stands.
+    camera.lookAt(look.copy(s.look).sub(camera.position).applyAxisAngle(UP, s.yaw).add(camera.position));
     if (near && s.reported !== generation) {
       s.reported = generation;
       onArrive(generation);
@@ -351,6 +371,71 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     dock.current.overview?.focus();
   }, [go]);
 
+  // Station rail: a press shows the lens under the finger, a slide moves it, the release opens
+  // that one station (once). Keyboard and assistive clicks go through the buttons' onClick.
+  const lens = useRef<HTMLSpanElement>(null);
+  const slidePointer = useRef<number | null>(null);
+  const railReleased = useRef(-Infinity);
+  const [slide, setSlide] = useState<number | null>(null);
+  // The lens rests on the current station; back at the overview it fades out where it was.
+  const [lensAt, setLensAt] = useState(0);
+  if (station && STATIONS.indexOf(station) !== lensAt) setLensAt(STATIONS.indexOf(station));
+  const railAt = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const w = r.width / STATIONS.length;
+    lens.current?.style.setProperty("--x", `${Math.min(r.width - w, Math.max(0, e.clientX - r.left - w / 2))}px`);
+    const i = dockSegment(e.clientX, r.left, r.width);
+    setSlide(i);
+    setHovered(STATIONS[i]); // the scene lights the station under the finger, without flying there
+    return i;
+  };
+  const endSlide = useCallback(() => {
+    slidePointer.current = null;
+    railReleased.current = performance.now();
+    setSlide(null);
+    setHovered(null);
+  }, []);
+  const railEvents = {
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (slidePointer.current !== null || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+      slidePointer.current = e.pointerId;
+      e.currentTarget.setPointerCapture(e.pointerId); // the slide keeps going across segments and off the rail
+      railAt(e);
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (slidePointer.current === e.pointerId) railAt(e);
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
+      railReleased.current = performance.now(); // also after an Esc: its trailing click is not a tap
+      if (slidePointer.current !== e.pointerId) return;
+      const r = e.currentTarget.getBoundingClientRect();
+      endSlide();
+      // Released well above or below the rail: the slide is called off.
+      if (e.clientY >= r.top - r.height && e.clientY <= r.bottom + r.height) openStation(STATIONS[dockSegment(e.clientX, r.left, r.width)]);
+    },
+    onPointerCancel: (e: React.PointerEvent<HTMLDivElement>) => slidePointer.current === e.pointerId && endSlide(),
+    onLostPointerCapture: (e: React.PointerEvent<HTMLDivElement>) => slidePointer.current === e.pointerId && endSlide(),
+  };
+  useEffect(() => {
+    if (slide === null) return;
+    // Esc calls off a slide in progress (and only that: the room does not also step back).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || slidePointer.current === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      endSlide();
+    };
+    const secondFinger = (e: PointerEvent) => {
+      if (e.pointerType === "touch" && slidePointer.current !== null && slidePointer.current !== e.pointerId) endSlide();
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", secondFinger, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", secondFinger, true);
+    };
+  }, [slide, endSlide]);
+
   const lastWheelActivity = useRef(-Infinity);
   useEffect(() => {
     const root = roomRoot.current;
@@ -386,6 +471,72 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     root.addEventListener("wheel", onWheel, { passive: false });
     return () => root.removeEventListener("wheel", onWheel);
   }, [touch, ready, lost, openStation, overview]);
+
+  // Touch pan: one finger sliding sideways on the scene turns the overview, where it crops the room.
+  const pan = useRef<Pan>({ yaw: 0, active: false });
+  useEffect(() => {
+    const root = roomRoot.current;
+    if (!root || !ready || lost) return;
+    let drag: { id: number; x: number; y: number; yaw: number; on: boolean } | null = null;
+    let interrupted: number | null = null;
+    const stop = () => {
+      if (drag?.on) {
+        interrupted = drag.id;
+        suppressClick();
+      }
+      drag = null;
+      pan.current.active = false;
+    };
+    // Bubble phase: the scene's own handler (inside the root) has already run, so a prop or
+    // lamp under the finger has claimed the pointer before this sees it.
+    const down = (e: PointerEvent) => {
+      if (drag) return stop(); // a second finger: not a one-finger pan
+      const canvas = wheelScene.current?.canvas;
+      if (!canvas || e.target !== canvas || e.pointerType === "mouse" || !e.isPrimary || stationRef.current !== null ||
+        pointerClaimed(e.pointerId) || overviewYawLimit(canvas.clientWidth, canvas.clientHeight) === 0) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: pan.current.yaw, on: false };
+    };
+    // Capture phase, so while the room turns the scene sees no hover and the parallax holds.
+    const move = (e: PointerEvent) => {
+      const canvas = wheelScene.current?.canvas;
+      if (!drag || e.pointerId !== drag.id || !canvas) return;
+      if (stationRef.current !== null) return stop();
+      if (!drag.on) {
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        if (Math.hypot(dx, dy) < 10) return; // a tap still taps
+        if (Math.abs(dx) < Math.abs(dy) * 1.2) return stop(); // vertical: not a pan
+        drag.on = pan.current.active = true;
+        canvas.setPointerCapture(e.pointerId);
+        drag.x = e.clientX; // start from here: no jump by the slop
+        setHovered(null);
+      }
+      e.stopPropagation();
+      pan.current.yaw = dragYaw(drag.yaw, e.clientX - drag.x, canvas.clientWidth, canvas.clientHeight);
+    };
+    const up = (e: PointerEvent) => {
+      if (drag?.id === e.pointerId) stop();
+      if (interrupted === e.pointerId) {
+        suppressClick();
+        if (e.type !== "lostpointercapture") interrupted = null;
+      }
+    };
+    root.addEventListener("pointerdown", down);
+    root.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    root.addEventListener("lostpointercapture", up);
+    window.addEventListener("resize", stop);
+    return () => {
+      root.removeEventListener("pointerdown", down);
+      root.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      root.removeEventListener("lostpointercapture", up);
+      window.removeEventListener("resize", stop);
+      stop();
+    };
+  }, [ready, lost]);
 
   // Keyboard: arrows cycle, Enter opens, Esc steps back (game -> station -> overview).
   useEffect(() => {
@@ -568,7 +719,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           onPointerMissed={() => setHovered(null)}
           aria-label="A 3D room with an arcade cabinet, a computer desk and a whiteboard. Use the station buttons below to visit each one."
         >
-          <CameraRig station={station} generation={travel.generation} reduced={reduced} onArrive={arrive} />
+          <CameraRig station={station} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
           <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} />
           <PanelTracker station={deskActive ? "computer" : null} panel={deskPanel} />
@@ -637,28 +788,43 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
 
       <nav
         aria-label="Room stations"
-        className="absolute inset-x-0 bottom-0 z-30 flex min-h-[84px] items-center justify-center gap-2 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2 [@media(max-height:499px)]:min-h-[60px] [@media(max-height:499px)]:pb-2"
+        className="absolute inset-x-0 bottom-0 z-30 flex min-h-[84px] items-center justify-center gap-2 pb-[max(12px,env(safe-area-inset-bottom))] pl-[max(12px,env(safe-area-inset-left))] pr-[max(12px,env(safe-area-inset-right))] pt-2 [@media(max-height:499px)]:min-h-[60px] [@media(max-height:499px)]:pb-2"
       >
+        {/* Narrow screens: top-left, mirroring Reset, so the stations get the whole dock. */}
         <button
           type="button"
           onClick={() => window.location.assign(cleanUrl())}
-          className="room-chip mr-auto sm:absolute sm:left-4 sm:mr-0"
+          className="room-chip room-glass max-sm:fixed max-sm:left-[max(12px,env(safe-area-inset-left))] max-sm:top-[max(12px,env(safe-area-inset-top))] sm:absolute sm:left-[max(16px,env(safe-area-inset-left))]"
         >
           Clean view
         </button>
-        <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/45 p-1 shadow-2xl backdrop-blur-xl">
-          <button
-            ref={(el) => {
-              dock.current.overview = el;
-            }}
-            type="button"
-            aria-pressed={station === null}
-            onClick={overview}
-            className="room-dock-btn"
-          >
-            {station === null ? "Overview" : "Back"}
-          </button>
-          {STATIONS.map((s) => (
+        <button
+          ref={(el) => {
+            dock.current.overview = el;
+          }}
+          type="button"
+          aria-pressed={station === null}
+          onClick={overview}
+          className="room-dock-btn room-glass"
+        >
+          {station !== null && (
+            <svg aria-hidden viewBox="0 0 16 16" className="-ml-1 mr-0.5 size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M10 3 5 8l5 5" />
+            </svg>
+          )}
+          {station === null ? "Overview" : "Back"}
+        </button>
+        {/* One gapless rail: every pixel of it belongs to a station (see dockSegment). */}
+        <div className="room-rail" data-room-rail data-sliding={slide !== null || undefined} {...railEvents}>
+          <span aria-hidden className="room-glass pointer-events-none absolute inset-0 rounded-full" />
+          <span
+            ref={lens}
+            aria-hidden
+            className="room-lens"
+            data-hidden={(slide === null && station === null) || undefined}
+            style={{ width: `${100 / STATIONS.length}%`, "--i": lensAt } as React.CSSProperties}
+          />
+          {STATIONS.map((s, i) => (
             <button
               key={s}
               ref={(el) => {
@@ -667,17 +833,21 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
               type="button"
               aria-pressed={station === s}
               aria-label={`${STATION_LABEL[s]}: ${s === "arcade" ? "play Dotan's games" : s === "computer" ? "other projects" : "career timeline"}`}
-              data-hover={hovered === s || undefined}
+              data-hover={(slide === null ? hovered === s : slide === i) || undefined}
               onFocus={(e) => {
                 if (!e.currentTarget.matches(":focus-visible")) return;
                 preview(s);
                 setHovered(s); // keyboard focus lights the station like a hover
               }}
               onBlur={() => setHovered((h) => (h === s ? null : h))}
-              onMouseEnter={() => setHovered(s)}
-              onMouseLeave={() => setHovered((h) => (h === s ? null : h))}
-              onClick={() => openStation(s)}
-              className="room-dock-btn"
+              onMouseEnter={() => slidePointer.current === null && setHovered(s)}
+              onMouseLeave={() => slidePointer.current === null && setHovered((h) => (h === s ? null : h))}
+              // Pointer presses open on release (railEvents); this is the keyboard and assistive path.
+              onClick={(e) => {
+                if (e.detail > 0 && performance.now() - railReleased.current < 1000) return;
+                openStation(s);
+              }}
+              className="room-seg"
             >
               {STATION_LABEL[s]}
             </button>
@@ -706,8 +876,16 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       </button>
 
       {station === null && ready && (
-        <p className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/55 [@media(max-height:420px)]:hidden">
-          Click a station · ← → to move · Enter to open · Esc to step back
+        <p data-room-hint className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/70 max-sm:top-[calc(max(12px,env(safe-area-inset-top))+52px)] max-sm:px-3 [@media(max-height:420px)]:hidden">
+          {touch ? (
+            <>
+              Tap a station
+              {/* Only where the overview crops the room (see overviewYawLimit) does a drag turn it. */}
+              <span className="hidden [@media(max-aspect-ratio:3/2)]:inline"> · Drag to look around</span>
+            </>
+          ) : (
+            "Click a station · ← → to move · Enter to open · Esc to step back"
+          )}
         </p>
       )}
 

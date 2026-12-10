@@ -182,6 +182,77 @@
   .room-chip:hover {
     color: #fff;
   }
+  /* The rail is one touch surface: its edges, dividers, and lens never steal input. */
+  .room-glass {
+    border: 1px solid rgb(255 255 255 / 0.22);
+    background: linear-gradient(180deg, rgb(89 100 122 / 0.68), rgb(14 18 30 / 0.84) 57%, rgb(27 36 55 / 0.78));
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.24), inset 0 -1px 3px rgb(137 188 235 / 0.14), 0 8px 24px rgb(0 0 0 / 0.4);
+    -webkit-backdrop-filter: blur(14px) saturate(145%);
+    backdrop-filter: blur(14px) saturate(145%);
+  }
+  .room-dock-btn.room-glass {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+  }
+  .room-dock-btn.room-glass[aria-pressed="true"] {
+    color: #fff;
+    background-color: rgb(40 56 80 / 0.9);
+  }
+  .room-rail {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(44px, 1fr));
+    width: min(100%, 24rem);
+    min-width: 0;
+    min-height: 44px;
+    border-radius: 9999px;
+    touch-action: pan-y pinch-zoom;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+  .room-lens {
+    position: absolute;
+    inset: 2px auto 2px 0;
+    overflow: hidden;
+    border-radius: 9999px;
+    border: 1px solid rgb(226 247 255 / 0.63);
+    background: radial-gradient(ellipse at 50% 0%, rgb(255 255 255 / 0.55), transparent 44%),
+      linear-gradient(162deg, rgb(225 242 255 / 0.26), rgb(157 206 247 / 0.16) 45%, rgb(255 255 255 / 0.14));
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.56), inset 0 -2px 4px rgb(152 216 255 / 0.33),
+      0 4px 13px rgb(1 12 30 / 0.44);
+    transform: translateX(calc(var(--i, 0) * 100%));
+    opacity: 1;
+    pointer-events: none;
+    transition: transform 250ms cubic-bezier(0.22, 0.75, 0.3, 1), opacity 160ms ease;
+  }
+  .room-lens[data-hidden] { opacity: 0; }
+  .room-rail[data-sliding] .room-lens {
+    transform: translateX(var(--x, 0px));
+    transition: opacity 90ms ease;
+  }
+  .room-seg {
+    position: relative;
+    z-index: 1;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 9999px;
+    padding: 0 clamp(0.2rem, 1.35vw, 1rem);
+    color: rgb(248 252 255 / 0.86);
+    font-size: clamp(0.69rem, 3vw, 0.82rem);
+    font-weight: 560;
+    letter-spacing: 0.005em;
+    line-height: 1;
+    text-shadow: 0 1px 3px rgb(0 0 0 / 0.78);
+    white-space: nowrap;
+  }
+  .room-seg:is(:hover, [data-hover], [aria-pressed="true"]) { color: #fff; }
+  .room-seg:focus-visible { outline-offset: -3px; }
+  @media (prefers-reduced-motion: reduce) {
+    .room-lens, .room-rail[data-sliding] .room-lens { transition: none; }
+  }
   .room-dock-btn:focus-visible,
   .room-chip:focus-visible,
   [data-room] :is(a, button, iframe):focus-visible {
