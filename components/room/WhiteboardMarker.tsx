@@ -74,14 +74,26 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
           </svg>
         </div>
       </div>
-      <div className="flex shrink-0 items-center justify-end border-t border-[#a7b0ac] bg-[#dce1df] px-1">
+      <div className="relative flex shrink-0 items-center justify-end gap-2 border-t border-[#a7b0ac] bg-gradient-to-b from-[#edf0ed] to-[#c7cecc] px-2">
+        <p aria-live="polite" className="min-w-0 text-xs text-[#253451]">
+          {armed ? "Draw on the board · tap the tray to return the marker" : "Tap the marker to draw"}
+        </p>
         <button type="button" aria-label="Whiteboard marker" aria-pressed={armed}
+          data-marker-tray={armed ? "empty" : "holding"} title={armed ? "Return marker to tray" : "Pick up marker"}
           onClick={() => { stop(); setArmed((v) => !v); }}
-          className={cn("min-h-11 min-w-11 rounded px-3 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]", armed ? "bg-[#204ca0] text-white" : "text-[#204080] hover:bg-[#c5d2df]")}
-        >
-          {armed ? "Put marker down" : "Pick up marker"}
+          className="relative grid min-h-11 w-20 shrink-0 place-items-center rounded px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#204ca0]">
+          <span aria-hidden className={cn("h-3 w-full rounded-full border bg-black/10",
+            armed ? "border-dashed border-[#335479]" : "border-[#85908d]")}>
+            {!armed && (
+              <span className="relative block h-2.5 w-full rounded-full bg-gradient-to-b from-white to-[#dadcdd] shadow-[0_2px_3px_#26323555]">
+                <span className="absolute inset-y-0 left-0 w-4 rounded-l-full bg-gradient-to-b from-[#4474c4] to-[#173870]" />
+                <span className="absolute inset-y-0 right-1 w-1 bg-[#526170]/60" />
+              </span>
+            )}
+          </span>
         </button>
       </div>
+
     </div>
   );
 }

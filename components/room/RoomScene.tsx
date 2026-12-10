@@ -729,7 +729,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} />
           <PanelTracker station={deskActive ? "computer" : null} panel={deskPanel} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
-          <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={touch ? station ?? glow : glow} onHover={setHovered} onSelect={openStation} />
+          <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={touch ? (slide === null ? station ?? glow : STATIONS[slide]) : glow} onHover={setHovered} onSelect={openStation} />
           <DebugProbe />
           <Precompile onDone={onCompiled} />
         </Canvas>
