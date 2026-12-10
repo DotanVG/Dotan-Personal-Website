@@ -368,7 +368,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       const renderer = wheelScene.current;
       if (!renderer || event.target !== renderer.canvas || event.defaultPrevented ||
         Math.abs(event.deltaY) <= Math.abs(event.deltaX) || document.fullscreenElement ||
-        useRoom.getState().dragging) return;
+        useRoom.getState().dragging || useRoom.getState().boardDrawing) return;
       if (stationRef.current === null) {
         if (event.deltaY <= 0) return;
         // Wheel input can arrive without a preceding pointermove after the camera moves.
