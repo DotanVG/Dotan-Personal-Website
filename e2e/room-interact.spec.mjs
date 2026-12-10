@@ -662,6 +662,38 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
     await browser.close();
   }
 });
+test("computer opens a public GitHub repo and external project inside its screen first", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Computer:/ }).tap();
+    await page.getByRole("tab", { name: "GitHub", exact: true }).tap();
+    const repo = page.getByRole("region", { name: "Top repositories" }).getByRole("button").first();
+    const name = (await repo.innerText()).trim();
+    const pages = page.context().pages().length;
+    await repo.press("Enter");
+    const detail = page.locator("[data-desk-detail]");
+    await detail.getByRole("heading", { name, exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches("[data-desk-detail] h3"));
+    assert.match(await detail.getByRole("link", {name: /Open original/}).getAttribute("href"), /^https:\/\/github\.com\/DotanVG\//);
+    assert.equal(page.context().pages().length, pages, "browsing the repository does not open another tab");
+    await page.getByRole("button", { name: "Back to list", exact: true }).press("Enter");
+    await repo.waitFor();
+    await page.waitForFunction((n) => document.activeElement?.textContent?.trim() === n, name);
+    await page.getByRole("tab", { name: "Projects", exact: true }).tap();
+    const project = page.getByRole("button", { name: "View project", exact: true }).first();
+    const projectAddress = await project.getAttribute("data-desk-source");
+    await project.press("Enter");
+    await detail.getByRole("link", {name: /Open original/}).waitFor();
+    assert.equal(page.context().pages().length, pages, "browsing an external project stays in the desk");
+    await page.waitForFunction(() => document.activeElement?.matches("[data-desk-detail] h3"));
+    await page.getByRole("button", { name: "Back to list", exact: true }).press("Enter");
+    await page.waitForFunction((url) => document.activeElement?.getAttribute("data-desk-source") === url, projectAddress);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
 test("phone computer screen pivots and keeps its desktop tab on rotation", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
   try {
