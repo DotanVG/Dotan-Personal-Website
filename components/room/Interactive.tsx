@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { body, nudge, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Rope, type V3 } from "./physics";
 import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, lampAnchor, lampLength, type PropDef } from "./layout";
 import { ARCADE, STATIONS, SURFACES, WHITEBOARD, arcadeToWorld, type StationId } from "./stations";
-import { suppressClick, useRoom } from "./roomStore";
+import { claimPointer, clickSuppressed, suppressClick, useRoom } from "./roomStore";
 import { glowSprite } from "./textures";
 import type { Quality } from "./quality";
 import { SPOTLIGHT_SECONDS, spotlightStep } from "./spotlight";
@@ -51,6 +51,7 @@ function useDrag() {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     const touch = e.pointerType !== "mouse";
     const id = e.pointerId;
+    claimPointer(id);
     const x0 = e.nativeEvent.clientX;
     const y0 = e.nativeEvent.clientY;
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), e.point);
@@ -75,6 +76,7 @@ function useDrag() {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      claimPointer(null);
       if (dragging) suppressClick();
       h.end(!dragging);
     };
@@ -1109,7 +1111,7 @@ export function Reactive({ kind, reduced, children, ...group }: { kind: ReactKin
       onPointerOut={() => setCursor("")}
       onClick={(e) => {
         e.stopPropagation();
-        kick(0.4);
+        if (!clickSuppressed()) kick(0.4); // the end of a room pan is not a tap
       }}
     >
       {children}

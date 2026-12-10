@@ -566,3 +566,76 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
     await browser.close();
   }
 });
+
+test("portrait touch pans the room without opening a station", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const t = await touchSession(page);
+    const before = (await at(page, "lamp-mid"))[0];
+    for (const [id, start, end] of [[1, 75, 275], [2, 275, 75]]) {
+      const previous = (await at(page, "lamp-mid"))[0];
+      await t.down(id, start, 255);
+      for (let i = 1; i <= 6; i++) {
+        await t.move(id, Math.round(start + (end - start) * i / 6), 255);
+      }
+      await t.up(id);
+      await page.waitForFunction(({ x, direction }) =>
+        (window.__roomScreenOf("lamp-mid")[0] - x) * direction > 10,
+      { x: previous, direction: end > start ? 1 : -1 }, { timeout: 6000 });
+      assert.equal(await attr(page, "station"), "overview");
+    }
+    assert.ok(Math.abs((await at(page, "lamp-mid"))[0] - before) < 65, "opposing pans can return toward center");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("liquid glass dock is gapless and opens only the released station", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const rail = page.locator("[data-room-rail]");
+    const segments = rail.getByRole("button");
+    const box = await rail.boundingBox();
+    const bs = await Promise.all((await segments.all()).map((b) => b.boundingBox()));
+    assert.equal(bs.length, 3);
+    assert.ok(bs.every((b) => b && b.height >= 44 && b.width >= 44));
+    assert.ok(Math.abs(bs[0].x - box.x) < 1 && Math.abs(bs[2].x + bs[2].width - box.x - box.width) < 1);
+    assert.ok([0, 1].every((i) => Math.abs(bs[i + 1].x - bs[i].x - bs[i].width) < 1));
+    const x = bs.map((b) => Math.round(b.x + b.width / 2));
+    const y = Math.round(box.y + box.height / 2);
+    const t = await touchSession(page);
+    await t.down(1, x[0], y);
+    await t.move(1, x[1], y);
+    await page.waitForSelector("[data-room-rail][data-sliding]");
+    assert.equal(await attr(page, "station"), "overview");
+    await t.move(1, x[2], y);
+    assert.equal(await attr(page, "station"), "overview");
+    await t.up(1);
+    await page.waitForSelector('[data-room][data-station="whiteboard"][data-open="true"]');
+    const back = page.getByRole("button", { name: "Back", exact: true });
+    await back.tap();
+    await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+    await t.down(2, x[2], y);
+    await t.move(2, x[0], y);
+    await t.cancel();
+    await page.waitForSelector("[data-room-rail]:not([data-sliding])");
+    assert.equal(await attr(page, "station"), "overview");
+    await t.down(3, x[0], y);
+    await t.move(3, x[1], y);
+    await page.waitForSelector("[data-room-rail][data-sliding]");
+    await t.down(4, x[2], y);
+    await page.waitForSelector("[data-room-rail]:not([data-sliding])");
+    await t.up(3);
+    await t.up(4);
+    assert.equal(await attr(page, "station"), "overview");
+    const seamAfter = Math.ceil(bs[1].x) + 1;
+    await page.touchscreen.tap(seamAfter, y);
+    await page.waitForSelector('[data-room][data-station="computer"][data-open="true"]');
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
