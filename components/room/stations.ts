@@ -59,6 +59,35 @@ export const SURFACES: Record<StationId, Surface> = {
   },
 };
 
+/** A pivot monitor on portrait phones; keep its lower edge aligned with the stand. */
+const deskLandscape = SURFACES.computer;
+const deskPortrait: Surface = {
+  ...deskLandscape,
+  center: [deskLandscape.center[0], deskLandscape.center[1] + (deskLandscape.w - deskLandscape.h) / 2, deskLandscape.center[2]],
+  w: deskLandscape.h,
+  h: deskLandscape.w,
+};
+
+export function computerPortrait(width: number, height: number) {
+  return width < 600 && height > width;
+}
+
+export function surfaceFor(station: StationId, width: number, height: number): Surface {
+  return station === "computer" && computerPortrait(width, height) ? deskPortrait : SURFACES[station];
+}
+
+/** Unlike the arcade/whiteboard, the computer must not enlarge beyond its physical screen. */
+export function computerPanelRect(x0: number, y0: number, x1: number, y1: number, width: number, height: number) {
+  const left = Math.min(Math.max(0, width - 8), Math.max(8, x0));
+  const top = Math.min(Math.max(0, height - dockPx(height)), Math.max(TOP_PX, y0));
+  return {
+    left,
+    top,
+    width: Math.max(0, Math.min(width - 8, x1) - left),
+    height: Math.max(0, Math.min(height - dockPx(height), y1) - top),
+  };
+}
+
 /** Room-wide frame for the overview: looks in from the open front side. */
 const OVERVIEW: Surface = { center: [0, 1.2, -1.6], normal: [0, 0.15, 0.989], up: [0, 0.989, -0.15], w: 7.5, h: 2.5 };
 
@@ -79,7 +108,7 @@ export function fitDistance(w: number, h: number, fovDeg: number, aspect: number
  * viewport the dock leaves free.
  */
 export function poseFor(station: StationId | null, width: number, height: number, fovDeg = FOV) {
-  const s = station ? SURFACES[station] : OVERVIEW;
+  const s = station ? surfaceFor(station, width, height) : OVERVIEW;
   const below = s.below ?? 0;
   const dock = dockPx(height);
   const freeH = Math.max(1, height - dock - TOP_PX);

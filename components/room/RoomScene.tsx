@@ -13,7 +13,7 @@ import { createQualityGovernor, gpuTier, type Quality } from "./quality";
 import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
 import { initialTravel, roomTravel } from "./room-travel";
-import { FOV, STATIONS, STATION_LABEL, SURFACES, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, poseFor, type StationId } from "./stations";
+import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, surfaceFor, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, poseFor, type StationId } from "./stations";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
 import { pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
@@ -217,7 +217,7 @@ function PanelTracker({ station, panel }: { station: StationId | null; panel: Re
   useFrame(() => {
     const el = panel.current;
     if (!el || !station) return;
-    const s = SURFACES[station];
+    const s = surfaceFor(station, size.width, size.height);
     const n = new THREE.Vector3(...s.normal);
     const up = new THREE.Vector3(...s.up);
     const right = up.clone().cross(n);
@@ -230,7 +230,12 @@ function PanelTracker({ station, panel }: { station: StationId | null; panel: Re
     }
     // Keep it usable on screens where the surface frames very small (tall phones).
     const raw = panelRect(x0, y0, x1, y1, size.width, size.height, station === "arcade");
-    const r = station === "arcade" ? fitGameFrame(raw, size.width, size.height) : raw;
+    const r = station === "arcade"
+      ? fitGameFrame(raw, size.width, size.height)
+      : station === "computer"
+        ? computerPanelRect(x0, y0, x1, y1, size.width, size.height)
+        : raw;
+    if (station === "computer") el.dataset.deskOrientation = computerPortrait(size.width, size.height) ? "portrait" : "landscape";
     el.style.transform = `translate(${r.left}px, ${r.top}px)`;
     el.style.width = `${r.width}px`;
     el.style.height = `${r.height}px`;
