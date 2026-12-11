@@ -24,6 +24,15 @@ export function frameUrl(publicUrl: string, buildEnvironment = process.env.NEXT_
   return u.href;
 }
 
+/** Only the cabinet launches Orbital Breach in arcade mode; normal links stay canonical. */
+export function roomPlayerUrl(publicUrl: string, buildEnvironment?: string): string {
+  const src = frameUrl(publicUrl, buildEnvironment);
+  if (publicUrl !== "https://orbital-breach.vercel.app/") return src;
+  const launch = new URL(src);
+  launch.searchParams.set("mode", "arcade");
+  return launch.href;
+}
+
 export const roomPublicUrls = [
   "https://count-dawn.vercel.app/",
   "https://beat-em-pie.vercel.app/",

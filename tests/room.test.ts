@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
-import { frameUrl, roomFrameOrigins } from "@/content/room-embed";
+import { frameUrl, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
 
@@ -257,4 +257,14 @@ test("computer overlay clamps to the projection and never grows into the dock", 
     { left: 100, top: 95, width: 644, height: 180 });
   assert.deepEqual(computerPanelRect(-25, -15, 425, 860, 390, 844),
     { left: 8, top: 12, width: 374, height: 748 });
+});
+
+
+test("only Orbital Breach gets a cabinet launch mode, without broadening allowed origins", () => {
+  const orbital = "https://orbital-breach.vercel.app/";
+  assert.equal(roomPlayerUrl(orbital, "production"), orbital + "?mode=arcade");
+  assert.equal(frameUrl(orbital, "production"), orbital);
+  for (const item of [...games, ...deskProjects].filter(({ url }) => url !== orbital)) {
+    assert.equal(roomPlayerUrl(item.url, "production"), item.url);
+  }
 });

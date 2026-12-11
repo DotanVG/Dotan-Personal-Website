@@ -6,7 +6,7 @@ import { education } from "@/content/education";
 import { experience } from "@/content/experience";
 import { githubProfile } from "@/content/github-profile";
 import { selectedProjectImages } from "@/content/selected-project-images";
-import { frameUrl } from "@/content/room-embed";
+import { roomPlayerUrl } from "@/content/room-embed";
 import { site } from "@/content/site";
 import { cn } from "@/lib/cn";
 import { deskLinks, deskProjects, games, type Game } from "./games";
@@ -119,7 +119,7 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
     <div ref={shell} className="relative h-full w-full overflow-hidden rounded-[1.5%] bg-black font-sans text-white" data-game={isGame ? item.title : undefined}>
       <iframe
         onLoad={onFrameLoad ? (event) => onFrameLoad(event.currentTarget) : undefined}
-        src={frameUrl(item.url)}
+        src={roomPlayerUrl(item.url)}
         title={item.title + (isGame ? " (playable game)" : " (live project)")}
         className="absolute inset-0 h-full w-full border-0"
         // A game's own requestFullscreen would cover this whole page, including Open in new tab.
