@@ -925,6 +925,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           aria-label={STATION_LABEL.computer}
           tabIndex={-1}
           inert={!deskInteractive}
+          aria-hidden={!deskInteractive || undefined}
           className={cn("absolute left-0 top-0 origin-top-left overflow-hidden outline-none", deskInteractive ? "z-20" : "pointer-events-none z-10")}
           style={{ width: 0, height: 0 }}
         >
