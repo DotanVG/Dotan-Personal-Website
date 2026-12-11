@@ -565,7 +565,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
         const path = new URL(route.request().url()).pathname;
         return route.fulfill({ contentType: "text/html", body: path === "/result"
           ? '<!doctype html><title>Project result</title><body style="height:2400px;margin:0;background:#0891b2"><h1>Latest result</h1>'
-          : '<!doctype html><title>Project fixture</title><a href="/result">Open result</a>' });
+          : '<!doctype html><title>Project fixture</title><main style="padding:96px 12px"><a href="/result">Open result</a></main>' });
       });
       assert.equal(visits, 0);
       const desk = page.getByRole("button", { name: /^Computer:/ });

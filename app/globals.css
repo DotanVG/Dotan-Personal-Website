@@ -322,7 +322,6 @@ body:has([data-board-ink][data-cursor="marker"]:hover) [data-site-cursor] {
 }
 
 /* Do not expose the previously projected viewport before the next frame. */
-[data-desk-presentation="preview"]:not([data-desk-position="preview"]),
-[data-desk-presentation="active"]:not([data-desk-position="active"]) {
+[data-desk-presentation="preview"]:not([data-desk-position="preview"]) {
   visibility: hidden;
 }
