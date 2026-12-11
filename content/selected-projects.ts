@@ -4,6 +4,8 @@ type SelectedProject = Pick<Project, "title" | "description" | "tags"> & {
   role: string;
   url: string;
   sourceUrl: string;
+  /** schema.org type used in the profile JSON-LD. */
+  schemaType: "VideoGame" | "WebApplication";
 };
 
 export const selectedProjects: SelectedProject[] = [
@@ -14,6 +16,7 @@ export const selectedProjects: SelectedProject[] = [
     role: "Programming, design & project management",
     tags: ["Phaser 4", "TypeScript", "Vite"],
     url: "https://beat-em-pie.vercel.app/",
+    schemaType: "VideoGame",
     sourceUrl: "https://github.com/DotanVG/BeatEmPie-Phaser",
   },
   {
@@ -23,6 +26,7 @@ export const selectedProjects: SelectedProject[] = [
     role: "Development",
     tags: ["Three.js", "TypeScript", "Colyseus", "WebSocket"],
     url: "https://orbital-breach.vercel.app/",
+    schemaType: "VideoGame",
     sourceUrl: "https://github.com/DotanVG/Orbital-Breach",
   },
   {
@@ -32,6 +36,7 @@ export const selectedProjects: SelectedProject[] = [
     role: "Design, programming & game architecture",
     tags: ["Phaser 4", "TypeScript", "Vite"],
     url: "https://count-dawn.vercel.app/",
+    schemaType: "VideoGame",
     sourceUrl: "https://github.com/DotanVG/Count-Dawn",
   },
   {
@@ -41,6 +46,7 @@ export const selectedProjects: SelectedProject[] = [
     role: "Full-stack development",
     tags: ["React", "Node.js", "Express", "Cheerio"],
     url: "https://react-node-url-mdata-fetch-dotanv.netlify.app/",
+    schemaType: "WebApplication",
     sourceUrl: "https://github.com/DotanVG/react-node-url-metadata-fetcher",
   },
 ];
