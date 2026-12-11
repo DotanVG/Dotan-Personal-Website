@@ -540,10 +540,13 @@ test("whiteboard marker stays visible while drawing, keeps three ink colors, and
     await page.mouse.down();
     const heldMarker = page.locator("[data-marker-in-hand]");
     await heldMarker.waitFor({ state: "visible" });
-    const markerBefore = await heldMarker.boundingBox();
+    const markerTracks = (expectedX) => page.waitForFunction((pointerX) => {
+      const marker = document.querySelector("[data-marker-in-hand]");
+      return marker && Math.abs(marker.getBoundingClientRect().left - pointerX) < 4;
+    }, expectedX);
+    await markerTracks(x);
     await page.mouse.move(x + 40, y + 76);
-    const markerAfter = await heldMarker.boundingBox();
-    assert.ok(markerAfter.x - markerBefore.x > 30, "the visible marker moves with the nib");
+    await markerTracks(x + 40);
     await page.mouse.up();
     assert.equal(await strokes.nth(1).getAttribute("stroke"), "#202127");
     const red = page.getByRole("button", { name: "Red ink" });

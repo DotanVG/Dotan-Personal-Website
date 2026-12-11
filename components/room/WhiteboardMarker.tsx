@@ -122,7 +122,7 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
             onPointerDown={down}
             onPointerMove={move}
             onPointerLeave={() => { if (pointer.current === null) showMarker(null); }}
-            onPointerUp={(e) => stop(e.pointerId)}
+            onPointerUp={(e) => { stop(e.pointerId); if (armed && e.pointerType !== "touch") showMarker(point(e)); }}
             onPointerCancel={(e) => stop(e.pointerId)}
             onContextMenu={(e) => armed && e.preventDefault()}
             onLostPointerCapture={(e) => stop(e.pointerId)}
@@ -149,8 +149,8 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
         </div>
       </div>
       <div className="relative flex shrink-0 items-center justify-between gap-1 border-t border-[#a7b0ac] bg-gradient-to-b from-[#edf0ed] to-[#c7cecc] px-2">
-        <p aria-live="polite" className="sr-only sm:not-sr-only sm:min-w-0 sm:text-xs sm:text-[#253451]">
-          {armed ? "Draw on the board (on touch, hold then draw); tap the tray to return the marker" : "Tap the marker to draw"}
+        <p aria-live="polite" className="min-w-0 overflow-hidden text-[10px] leading-tight text-[#253451] sm:text-xs">
+          {armed ? "Hold to draw on touch. Tap the tray to return." : "Tap the marker to draw"}
         </p>
         <div role="group" aria-label="Marker ink" className="flex shrink-0">
           {COLORS.map((inkColor) => (
