@@ -320,3 +320,9 @@ body:has([data-board-ink][data-cursor="marker"]:hover) [data-site-cursor] {
   from { transform: rotate(-3deg); }
   to { transform: rotate(3deg); }
 }
+
+/* Do not expose the previously projected viewport before the next frame. */
+[data-desk-presentation="preview"]:not([data-desk-position="preview"]),
+[data-desk-presentation="active"]:not([data-desk-position="active"]) {
+  visibility: hidden;
+}

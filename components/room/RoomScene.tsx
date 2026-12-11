@@ -291,6 +291,48 @@ function PanelTracker({ station, panel, picker = false }: { station: StationId |
   return null;
 }
 
+/** Fit the existing desk DOM onto the physical monitor in perspective, without remounting it. */
+function DeskMonitorTracker({ active, preview, panel }: { active: boolean; preview: boolean; panel: React.RefObject<HTMLDivElement | null> }) {
+  const viewport = useRef<{ width: number; height: number } | null>(null);
+  const projection = useMemo(() => ({ matrix: new THREE.Matrix4(), a: new THREE.Vector4(), b: new THREE.Vector4(), c: new THREE.Vector4() }), []);
+  useFrame(({ camera, size }) => {
+    const el = panel.current;
+    if (!el) return;
+    if (active) {
+      // The preceding PanelTracker has just laid this out; preserve the exact viewport on exit.
+      viewport.current = { width: parseFloat(el.style.width), height: parseFloat(el.style.height) };
+      el.dataset.deskPosition = "active";
+      return;
+    }
+    const box = viewport.current;
+    if (!preview || !box?.width || !box.height) {
+      delete el.dataset.deskPosition;
+      return;
+    }
+    const { center: [x, y, z], w, h } = surfaceFor("computer", size.width, size.height);
+    camera.updateMatrixWorld();
+    const { matrix, a, b, c } = projection;
+    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    a.set(x - w / 2, y + h / 2, z, 1).applyMatrix4(matrix);
+    b.set(x + w / 2, y + h / 2, z, 1).applyMatrix4(matrix);
+    c.set(x - w / 2, y - h / 2, z, 1).applyMatrix4(matrix);
+    if (Math.min(a.w, b.w, c.w, b.w + c.w - a.w) < 0.05) {
+      delete el.dataset.deskPosition;
+      return;
+    }
+    // CSS perspective uses x/w and y/w. Map the corners to homogeneous viewport pixels.
+    for (const pt of [a, b, c]) {
+      pt.x = (pt.x + pt.w) * size.width / 2;
+      pt.y = (pt.w - pt.y) * size.height / 2;
+    }
+    b.sub(a).multiplyScalar(1 / (box.width * a.w));
+    c.sub(a).multiplyScalar(1 / (box.height * a.w));
+    el.style.transform = "matrix3d(" + [b.x,b.y,0,b.w,c.x,c.y,0,c.w,0,0,1,0,a.x/a.w,a.y/a.w,0,1].join(",") + ")";
+    el.dataset.deskPosition = "preview";
+  });
+  return null;
+}
+
 /**
  * Compiles every shader before the first frame, on the driver's background threads where the
  * browser supports it (KHR_parallel_shader_compile), instead of stalling that frame on them.
@@ -768,6 +810,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   }, [ready]);
 
   const scrubStation = slide === null ? null : STATIONS[slide];
+  const deskInteractive = deskActive && !scrubStation;
   const paused = (!!game && !scrubStation) || hidden;
   const dragging = useRoom((s) => s.dragging);
   // Outline glow on hover or keyboard focus, but not around a station that is already open.
@@ -831,7 +874,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           <CameraRig station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
           <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} />
-          <PanelTracker station={deskActive ? "computer" : null} panel={deskPanel} />
+          <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} />
+          <DeskMonitorTracker active={deskInteractive} preview={deskActivated && !deskInteractive} panel={deskPanel} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
           <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={scrubStation ?? (touch ? station ?? glow : glow)} onHover={setHovered} onSelect={openStation} />
           <DebugProbe />
@@ -875,20 +919,20 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       {deskActivated && (
         <div
           ref={deskPanel}
-          data-room-panel={deskActive ? "computer" : undefined}
+          data-room-panel={deskInteractive ? "computer" : undefined}
+          data-desk-presentation={deskInteractive ? "active" : "preview"}
           role="region"
           aria-label={STATION_LABEL.computer}
           tabIndex={-1}
-          hidden={!deskActive}
-          inert={!deskActive || !!scrubStation}
-          className={cn("absolute left-0 top-0 z-20 outline-none", scrubStation && "invisible", deskActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
+          inert={!deskInteractive}
+          className={cn("absolute left-0 top-0 origin-top-left overflow-hidden outline-none", deskInteractive ? "z-20" : "pointer-events-none z-10")}
           style={{ width: 0, height: 0 }}
         >
           <div data-desk-view hidden={!!deskProject} inert={!!deskProject} className="h-full w-full">
             <ComputerPanel onPick={setDeskProject} />
           </div>
-          {/* Native desktop state stays mounted; live external pages must not run off-screen. */}
-          {deskProject && deskActive && (
+          {/* The user-opened frame is also the physical monitor preview; never mount a second copy. */}
+          {deskProject && (
             <div data-desk-view className="h-full w-full">
               <EmbedPlayer item={deskProject} isGame={false} onClose={closeGame} />
             </div>
