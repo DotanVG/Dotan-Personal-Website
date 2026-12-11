@@ -15,7 +15,8 @@
     "smoke": "node scripts/smoke.mjs",
     "fetch-project-images": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --import ./tests/resolve-ts.mjs scripts/fetch-project-images.ts",
     "fetch-github": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --import ./tests/resolve-ts.mjs scripts/fetch-github.ts",
-    "prebuild": "npm run fetch-project-images && npm run fetch-github"
+    "fetch-github-readmes": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --import ./tests/resolve-ts.mjs scripts/fetch-github-readmes.ts",
+    "prebuild": "npm run fetch-project-images && npm run fetch-github && npm run fetch-github-readmes"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.0",
@@ -28,6 +29,7 @@
     "next-themes": "^0.4.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-markdown": "^10.1.0",
     "simplex-noise": "^4.0.3",
     "tailwind-merge": "^2.5.5",
     "three": "^0.170.0",

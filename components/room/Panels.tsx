@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import { education } from "@/content/education";
 import { experience } from "@/content/experience";
 import { githubProfile } from "@/content/github-profile";
@@ -16,6 +17,8 @@ import { movePicker, pickerStep, type PickerDirection } from "./arcadePicker";
 import { useRoom } from "./roomStore";
 import { WhiteboardMarker } from "./WhiteboardMarker";
 import githubCard from "./GitHubCard.module.css";
+
+const RepoReadme = dynamic(() => import("./RepoReadme"));
 
 const years = (start: string, end: string) => (start === end ? start : `${start} – ${end}`);
 
@@ -221,13 +224,19 @@ export function ComputerPanel({ onPick }: { onPick: (project: (typeof deskProjec
       </div>
       <div role="tabpanel" id={`desk-panel-${tab}`} aria-labelledby={`desk-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto p-[3%]">
         {tab === "projects" && (projectDetail
-          ? <DeskDetail title={projectDetail.title} description={projectDetail.description} url={projectDetail.url}
-              metadata={projectDetail.tags.join(" · ")} sourceUrl={projectDetail.sourceUrl} />
+          ? <>
+              <DeskDetail title={projectDetail.title} description={projectDetail.description} url={projectDetail.url}
+                metadata={projectDetail.tags.join(" · ")} sourceUrl={projectDetail.sourceUrl} />
+              {projectDetail.sourceUrl && <RepoReadme repoUrl={projectDetail.sourceUrl} />}
+            </>
           : <ProjectsApp onPick={onPick} onBrowse={(p) => { nextFocus.current = "heading"; setProjectDetail(p); }} />)}
         {tab === "github" && (repoDetail
-          ? <DeskDetail title={repoDetail.name} description={repoDetail.description} url={repoDetail.url}
-              metadata={[repoDetail.language, `${repoDetail.stars} stars`, `Updated ${repoDetail.pushedAt}`].filter(Boolean).join(" · ")}
-              note={`Public GitHub data, refreshed at site build (${githubProfile.fetchedAt}).`} />
+          ? <>
+              <DeskDetail title={repoDetail.name} description={repoDetail.description} url={repoDetail.url}
+                metadata={[repoDetail.language, `${repoDetail.stars} stars`, `Updated ${repoDetail.pushedAt}`].filter(Boolean).join(" · ")}
+                note={`Public GitHub data, refreshed at site build (${githubProfile.fetchedAt}).`} />
+              <RepoReadme repoUrl={repoDetail.url} />
+            </>
           : <GitHubApp onBrowse={(r) => { nextFocus.current = "heading"; setRepoDetail(r); }} />)}
         {tab === "linkedin" && <LinkedInApp />}
       </div>
@@ -403,6 +412,7 @@ function LinkedInApp() {
         <a href={site.social.linkedin} target="_blank" rel="noopener" className={cn(pill, "mt-3 bg-[#0a66c2] text-white")}>
           View on LinkedIn ↗
         </a>
+        <p className="mt-3 text-xs text-white/70">Portfolio view · the live profile opens on LinkedIn.</p>
         <h4 className="mt-5 text-sm font-semibold">Experience</h4>
         <ul className="mt-2 space-y-3">
           {experience.slice(0, 3).map((e) => (

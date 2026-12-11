@@ -1007,6 +1007,31 @@ test("computer opens a public GitHub repo and external project inside its screen
   }
 });
 
+test("native desk reads a real README without loading remote content", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
+  try {
+    const remote = [];
+    page.on("request", (request) => {
+      if (/^https:\/\/([a-z.]+\.)?github(?:usercontent)?\.com\//i.test(request.url())) remote.push(request.url());
+    });
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Computer:/ }).tap();
+    await page.getByRole("tab", { name: "GitHub", exact: true }).tap();
+    await page.getByRole("region", { name: "Top repositories" }).getByRole("button", { name: "video-director-skill", exact: true }).press("Enter");
+    const readme = page.locator('[data-desk-readme="video-director-skill"]');
+    await readme.getByRole("heading", { name: "README", exact: true }).waitFor();
+    assert.match(await readme.innerText(), /HyperFrames/i);
+    assert.equal(await readme.locator("img, iframe, a, script").count(), 0);
+    assert.deepEqual(remote, [], "README is already stored with the site; visitors never fetch it from GitHub");
+    await page.getByRole("tab", { name: "LinkedIn", exact: true }).tap();
+    await page.getByText("Portfolio view", { exact: false }).waitFor();
+    assert.match(await page.getByRole("link", { name: /View on LinkedIn/ }).getAttribute("href"), /^https:\/\/(www\.)?linkedin\.com\//);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("GitHub profile fits the actual computer screen across orientation and desktop", { timeout: 240000 }, async () => {
   for (const browserName of ["chromium", "webkit"]) {
     const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce", browserName });
