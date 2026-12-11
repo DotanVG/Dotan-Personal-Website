@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import snapshots from "@/content/github-readmes.json";
+import snapshots from "@/content/github-readmes.json" with { type: "json" };
 import { fetchReadme, maxReadmeBytes, readmeRepos } from "./fetch-github-readmes";
 
 test("README downloader makes a fixed public GitHub REST request without redirects or credentials", async () => {
