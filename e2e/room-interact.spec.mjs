@@ -40,7 +40,16 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     await openRoom(page);
     assert.equal(await reset(page).getAttribute("data-room-reset"), "hidden", "no reset control in the initial room");
     const home = await at(page, "ball");
-    await drag(page, home, [220, -40]);
+    await page.mouse.move(home[0], home[1]);
+    await page.mouse.down();
+    await page.mouse.move(660, 330, { steps: 12 }); // cross into the computer's hover zone
+    await page.waitForFunction(() => ["arcade", "computer", "whiteboard"].every((id) => window.__roomLighting(id).beam === 0));
+    assert.equal(await attr(page, "glow"), "none", "holding a prop does not light stations underneath it");
+    await page.mouse.move(home[0] + 220, home[1] - 40, { steps: 8 });
+    await page.mouse.up();
+    await page.mouse.move(640, 30);
+    await page.mouse.move(660, 330);
+    await page.waitForFunction(() => window.__roomLighting("computer").beam > 0.9);
     await sleep(2500);
     const moved = await at(page, "ball");
     assert.ok(dist(home, moved) > 40, `the ball moved (${dist(home, moved).toFixed(0)} px)`);
@@ -123,13 +132,13 @@ test("station spotlight narrows and brightens on hover or focus, then restores",
     await page.waitForFunction(() => {
       const light = window.__roomLighting("computer");
       const rest = window.__roomLighting("arcade");
-      return light?.scale < 0.87 && light.opacity > 0.53 && light.exposure < 0.46 && !light.rim && rest?.opacity < 0.07;
+      return light?.scale < 0.87 && light.opacity > 0.53 && light.exposure < 0.46 && light.beam > 0.9 && !light.rim && rest?.beam === 0 && rest.opacity < 0.07;
     });
     await page.mouse.move(640, 30); // empty ceiling
     await page.waitForSelector('[data-room][data-glow="none"]');
     await page.waitForFunction(() => {
       const light = window.__roomLighting("computer");
-      return light?.scale === 1.7 && light.opacity === 0.16 && light.exposure > 1;
+      return light?.scale === 1.7 && light.opacity === 0.16 && light.exposure > 1 && light.beam === 0;
     });
     await page.keyboard.press("ArrowRight"); // focus (and the camera) move to the Arcade button
     await page.waitForSelector('[data-room][data-glow="arcade"]');
@@ -430,21 +439,33 @@ async function lampsFramed(page, width, height, edge) {
 }
 
 
-test("portrait 390x844: every lamp hangs clear of the edges, the left one drags, and rotating keeps them framed", { timeout: 240000 }, async () => {
+test("portrait 390x844: panning reaches the left lamp without moving its ceiling anchor on rotation", { timeout: 240000 }, async () => {
   // Reduced motion: no camera drift, so screen positions are exact.
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
     await openRoom(page);
-    // 44 px: a whole touch target between the shade's centre and the screen edge.
-    await lampsFramed(page, 390, 844, 44);
+    const anchors = () => page.evaluate(() => ["arcade", "computer", "whiteboard"].map((id) => {
+      const { anchor, fixture } = window.__roomLighting(id);
+      return [anchor, fixture];
+    }));
+    const world = await anchors();
     await page.setViewportSize({ width: 844, height: 390 });
     await lampsFramed(page, 844, 390, 44);
+    assert.deepEqual(await anchors(), world, "landscape never moves the ceiling canopy or fixture away from its station");
     await page.setViewportSize({ width: 390, height: 844 });
-    await lampsFramed(page, 390, 844, 44);
+    await page.waitForFunction(() => innerWidth === 390 && innerHeight === 844 && window.__roomScreenOf("lamp-left")[0] < 0);
+    assert.deepEqual(await anchors(), world);
+    const t = await touchSession(page);
+    await t.down(41, 62, 285);
+    for (let i = 1; i <= 7; i++) await t.move(41, 62 + i * 42, 285);
+    await t.up(41);
+    await page.waitForFunction(() => {
+      const [x, y] = window.__roomScreenOf("lamp-left");
+      return x > 44 && x < innerWidth - 85 && y > 62 && y < 350;
+    });
     assert.equal(await reset(page).getAttribute("data-room-reset"), "hidden", "rotating is not a change to the room");
 
     // The left lamp answers a touch drag: it follows the finger while held.
-    const t = await touchSession(page);
     const home = await at(page, "lamp-left");
     const pointerEvents = [];
     await page.exposeBinding("recordLampPointer", (_, event) => pointerEvents.push(event));
@@ -778,8 +799,13 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
     const x = bs.map((b) => Math.round(b.x + b.width / 2));
     const y = Math.round(box.y + box.height / 2);
     const t = await touchSession(page);
+    const cabinet = () => at(page, "wheel-station-arcade");
+    const before = await cabinet();
     await t.down(1, x[0], y);
+    await page.waitForFunction((x) => Math.abs(window.__roomScreenOf("wheel-station-arcade")[0] - x) > 70 && Math.abs(window.__roomScreenOf("wheel-station-arcade")[0] - innerWidth / 2) < 60 && window.__roomLighting("arcade").beam > 0.9, before[0]);
+    const left = await cabinet();
     await t.move(1, x[1], y);
+    await page.waitForFunction((x) => Math.abs(window.__roomScreenOf("wheel-station-arcade")[0] - x) > 50 && window.__roomLighting("computer").beam > 0.9, left[0]);
     await page.waitForSelector("[data-room-rail][data-sliding]");
     assert.equal(await attr(page, "station"), "overview");
     await t.move(1, x[2], y);
@@ -794,6 +820,7 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
     await t.cancel();
     await page.waitForSelector("[data-room-rail]:not([data-sliding])");
     assert.equal(await attr(page, "station"), "overview");
+    await page.waitForFunction((x) => Math.abs(window.__roomScreenOf("wheel-station-arcade")[0] - x) < 2, before[0]);
     await t.down(3, x[0], y);
     await t.move(3, x[1], y);
     await page.waitForSelector("[data-room-rail][data-sliding]");

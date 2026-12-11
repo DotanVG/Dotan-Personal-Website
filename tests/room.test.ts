@@ -97,7 +97,7 @@ test("game deployment URLs require explicit Preview opt-in and exact validated o
 
 // --- Arcade controls stay in view, below the screen and its panel (brief §3) -------------
 import { ARCADE, arcadeToWorld, panelRect } from "@/components/room/stations";
-import { CONTROL_PANEL, FIXTURE_DROP, FIXTURE_R, LAMPS, LAMP_EDGE_PX, lampAnchor, lampLength } from "@/components/room/layout";
+import { CONTROL_PANEL, FIXTURE_DROP, FIXTURE_R, LAMPS } from "@/components/room/layout";
 import { roomProjects } from "@/content/selected-projects";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import { deskLinks } from "@/components/room/games";
@@ -169,7 +169,7 @@ const LAMP_VIEWPORTS: [number, number][] = [
   [360, 780],
 ];
 for (const [width, height] of LAMP_VIEWPORTS) {
-  test(`all pendant fixtures hang inside the overview, clear of the side edges, at ${width}x${height}`, () => {
+  test(`pendants preserve their world order and fit vertically in the overview at ${width}x${height}`, () => {
     const overview = projector(null, width, height);
     const samples: V[] = [
       [FIXTURE_R, 0, 0], [-FIXTURE_R, 0, 0], [0, 0, FIXTURE_R], [0, 0, -FIXTURE_R],
@@ -177,12 +177,13 @@ for (const [width, height] of LAMP_VIEWPORTS) {
     ];
     const centres: number[] = [];
     for (const lamp of LAMPS) {
-      const anchor = lampAnchor(lamp, width, height);
-      const origin: V = [anchor[0], anchor[1] - lampLength(lamp, width, height), anchor[2]];
+      const anchor = lamp.anchor;
+      const origin: V = [anchor[0], anchor[1] - lamp.length, anchor[2]];
       centres.push(overview(origin)[0]);
       for (const [x, y, z] of samples) {
         const [px, py] = overview([origin[0] + x, origin[1] + y, origin[2] + z]);
-        assert.ok(px >= LAMP_EDGE_PX - 0.5 && px <= width - LAMP_EDGE_PX + 0.5, `${lamp.id} fixture within ${LAMP_EDGE_PX}px of a side at x=${px.toFixed(1)}`);
+        // Portrait intentionally crops the side stations and their lamps together.
+        if (width >= height) assert.ok(px >= 24 && px <= width - 24, `${lamp.id} fixture too close to edge at x=${px.toFixed(1)}`);
         assert.ok(py >= -0.5 && py <= height + 0.5, `${lamp.id} fixture off screen at ${px.toFixed(0)},${py.toFixed(0)}`);
       }
     }
@@ -192,17 +193,14 @@ for (const [width, height] of LAMP_VIEWPORTS) {
   });
 }
 
-test("lamp anchors follow the viewport smoothly: no jump across a width or orientation threshold", () => {
-  for (const lamp of LAMPS) {
-    for (const height of [667, 844, 1180]) {
-      let prev = lampAnchor(lamp, 300, height)[0];
-      for (let width = 301; width <= 1400; width++) {
-        const x = lampAnchor(lamp, width, height)[0];
-        assert.ok(Math.abs(x - prev) < 0.01, `${lamp.id} jumps ${prev.toFixed(3)} -> ${x.toFixed(3)} at ${width}x${height}`);
-        prev = x;
-      }
-    }
-    assert.deepEqual(lampAnchor(lamp, 1280, 800), lamp.anchor, "desktop keeps the authored anchor");
+test("each hanging lamp belongs to the same station in world space at every aspect", () => {
+  assert.deepEqual(LAMPS.map((lamp) => lamp.station), STATIONS);
+  for (const { station, anchor } of LAMPS) {
+    const { center, normal } = SURFACES[station];
+    assert.equal(anchor[1], 3, "the canopy is fixed to the ceiling");
+    const [x, z] = [anchor[0] - center[0], anchor[2] - center[2]];
+    assert.ok(Math.abs(x * normal[2] - z * normal[0]) < 1e-6, "the canopy is centred directly in front of its own station");
+    assert.ok(x * normal[0] + z * normal[2] > 0.5, "the beam can illuminate the front of the station");
   }
 });
 

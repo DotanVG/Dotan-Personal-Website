@@ -6,7 +6,7 @@ import { ContactShadows, RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import type { Quality } from "./quality";
-import { ARCADE, ARCADE_SCREEN_LOCAL, SURFACES, WHITEBOARD, surfaceFor, type StationId, type Vec3 } from "./stations";
+import { ARCADE, ARCADE_SCREEN_LOCAL, WHITEBOARD, surfaceFor, type StationId, type Vec3 } from "./stations";
 import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
 import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, CONTROL_PANEL, LOUNGE, POSTERS } from "./layout";
 import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
@@ -85,26 +85,28 @@ function useStationEvents(id: StationId, onHover: Props["onHover"], onSelect: Pr
 
 export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, onSelect }: Props) {
   const [torn, setTorn] = useState<Partial<Record<StationId, boolean>>>({});
-  const spot = focus && !torn[focus] ? focus : null;
-  const rim = focus && torn[focus] ? focus : null;
+  const dragging = useRoom((s) => s.dragging);
+  const spot = !dragging && focus && !torn[focus] ? focus : null;
+  const rim = !dragging && focus && torn[focus] ? focus : null;
   const m = useMaterials(fonts);
   const propMats = usePropMats();
   const high = quality === "high";
 
   useEffect(() => {
+    if (dragging) return;
     document.body.style.cursor = hovered ? "pointer" : "";
     return () => {
-      document.body.style.cursor = "";
+      if (document.body.style.cursor === "pointer") document.body.style.cursor = "";
     };
-  }, [hovered]);
+  }, [hovered, dragging]);
 
   // Hover lifts the station's screen a touch.
   useEffect(() => {
-    const lit = touch ? focus : hovered;
+    const lit = dragging ? null : touch ? focus : hovered;
     m.arcadeScreen.emissiveIntensity = lit === "arcade" ? (touch ? 1.55 : 1.35) : 1;
     m.monitor.emissiveIntensity = lit === "computer" ? (touch ? 1.45 : 1.2) : 0.9;
     m.whiteboard.emissive.set(lit === "whiteboard" ? (touch ? "#2f2a24" : "#1a1a1a") : "#000");
-  }, [hovered, focus, touch, m]);
+  }, [hovered, focus, touch, dragging, m]);
 
   useEffect(
     () => () => {
@@ -137,8 +139,8 @@ export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, 
       </Reactive>
       <Posters reduced={reduced} />
       <GrabProps reduced={reduced} mats={propMats} />
-      <PendantLamps reduced={reduced} touch={touch} spot={spot} onTorn={(id, value) => setTorn((last) => ({ ...last, [id]: value }))} />
-      <StationGlow glow={rim} spot={spot} quality={quality} reduced={reduced} />
+      <PendantLamps reduced={reduced} touch={touch} spot={spot} high={high} onTorn={(id, value) => setTorn((last) => ({ ...last, [id]: value }))} />
+      <StationGlow glow={rim} reduced={reduced} />
 
       <ContactShadows frames={1} position={[0, 0.002, 0]} scale={[W, D]} blur={2.4} far={1.6} opacity={0.65} resolution={high ? 512 : 256} color="#000" />
     </>
