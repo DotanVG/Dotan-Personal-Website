@@ -29,9 +29,9 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     const gameRequests = await openRoom(page);
     assert.equal(await attr(page, "station"), "overview");
 
+    // A real keypress schedules a React update; the Playwright key call can finish first.
     await page.keyboard.press("ArrowRight");
-    assert.equal(await attr(page, "station"), "arcade");
-    assert.equal(await attr(page, "settled"), "false", "the camera is flying, not cutting");
+    await room(page).and(page.locator('[data-station="arcade"][data-settled="false"]')).waitFor({ state: "attached", timeout: 5000 });
     assert.equal(await focusedText(page), "Arcade", "focus follows the station into the dock");
     await page.keyboard.press("Enter");
     await settled(page, "arcade");
@@ -63,7 +63,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     assert.equal(await focusedText(page), "Overview", "Esc returns focus to the dock");
 
     await page.keyboard.press("ArrowLeft");
-    assert.equal(await attr(page, "station"), "whiteboard", "left from the overview wraps to the last station");
+    await room(page).and(page.locator('[data-station="whiteboard"]')).waitFor({ state: "attached", timeout: 5000 }); // left wraps to last station
     await page.keyboard.press("Enter");
     const board = page.locator('[data-room-panel="whiteboard"]');
     await board.waitFor();
@@ -76,11 +76,11 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
 
     // Tab onto a station button previews it without opening.
     await page.keyboard.press("Tab");
+    await room(page).and(page.locator('[data-station="arcade"]')).waitFor({ state: "attached", timeout: 5000 });
     assert.equal(await focusedText(page), "Arcade");
-    assert.equal(await attr(page, "station"), "arcade");
     assert.equal(await attr(page, "open"), "false");
     await page.keyboard.press("Tab");
-    assert.equal(await attr(page, "station"), "computer");
+    await room(page).and(page.locator('[data-station="computer"]')).waitFor({ state: "attached", timeout: 5000 });
     await page.keyboard.press("Enter");
     const desk = page.locator('[data-room-panel="computer"]');
     await desk.waitFor();
