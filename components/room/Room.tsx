@@ -33,6 +33,8 @@ const W = 7.2;
 const D = 6.2;
 const H = 3;
 const Z0 = -3; // back wall
+// Keep the sign below the pendant but above the pivot monitor in both phone orientations.
+const SIGN_Y = 2;
 const PINK = "#ff4fa3";
 const CYAN = "#3ae8ff";
 
@@ -56,7 +58,7 @@ function useMaterials(fonts: Fonts) {
       whiteboard: new THREE.MeshPhysicalMaterial({ map: whiteboard(fonts.hand, WHITEBOARD.w, WHITEBOARD.h), roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 }),
       monitor: new THREE.MeshStandardMaterial({ color: "#000", emissiveMap: monitorScreen(fonts.sans), emissive: "#fff", emissiveIntensity: 0.9, roughness: 0.42, metalness: 0, envMapIntensity: 0.4 }),
       arcadeScreen: new THREE.MeshStandardMaterial({ color: "#000", emissiveMap: arcadeScreen(fonts.mono), emissive: "#fff", emissiveIntensity: 1, roughness: 0.4, envMapIntensity: 0.4 }),
-      sign: new THREE.MeshBasicMaterial({ map: neon("dotan", PINK, `700 190px ${fonts.hand}`), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+      sign: new THREE.MeshBasicMaterial({ map: neon("Dotan", PINK, `700 190px ${fonts.hand}`), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
       marquee: new THREE.MeshBasicMaterial({ map: neon("ARCADE", CYAN, `700 120px ${fonts.mono}`, 1024, 300), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
       neonPink: new THREE.MeshBasicMaterial({ color: new THREE.Color(PINK).multiplyScalar(2.2), toneMapped: false }),
       neonCyan: new THREE.MeshBasicMaterial({ color: new THREE.Color(CYAN).multiplyScalar(2), toneMapped: false }),
@@ -151,7 +153,7 @@ export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, 
 const PANELS: [string, number, Vec3, Vec3][] = [
   ["#ffd9b0", 2.2, [0, 4, 0], [6, 4, 1]],
   ["#9fb8ff", 1.2, [-5, 1.5, 2], [3, 2, 1]],
-  [PINK, 3, [0.25, 2.3, -4], [2, 0.4, 1]],
+  [PINK, 3, [0.25, SIGN_Y - 0.03, -4], [2, 0.4, 1]],
   [CYAN, 2, [-4, 1.5, -2], [1, 2, 1]],
 ];
 
@@ -254,7 +256,7 @@ function Lights({ high, m, reduced, spotlight }: { high: boolean; m: Mats; reduc
       <directionalLight position={[-4, 3, 4]} intensity={0.35} color="#a9c1ff" />
       {/* Neon rims and practicals */}
       <pointLight ref={cyan} position={[-2.1, 1.9, -1.6]} intensity={3.2} distance={4} decay={2} color={CYAN} />
-      <pointLight ref={pink} position={[0.25, 2.2, -2.5]} intensity={2.6} distance={3.5} decay={2} color={PINK} />
+      <pointLight ref={pink} position={[0.25, SIGN_Y - 0.13, -2.5]} intensity={2.6} distance={3.5} decay={2} color={PINK} />
       <pointLight position={[-0.55, 1.25, -2.3]} intensity={1.8} distance={2.5} decay={2} color="#ffb36b" />
       <pointLight position={[0.25, 1.1, -2.2]} intensity={0.8} distance={1.8} decay={2} color="#8fb4ff" />
       {high && (
@@ -318,10 +320,10 @@ function SlatWall({ m }: { m: Mats }) {
       <instancedMesh ref={ref} args={[undefined, undefined, SLAT_N]} material={m.walnut} castShadow receiveShadow>
         <boxGeometry args={[0.05, 2.6, 0.04]} />
       </instancedMesh>
-      <mesh position={[0.25, 2.33, Z0 + 0.07]} material={m.sign}>
+      <mesh name="neon-sign" position={[0.25, SIGN_Y, Z0 + 0.07]} material={m.sign}>
         <planeGeometry args={[1.5, 0.375]} />
       </mesh>
-      <mesh position={[0.25, 2.33, Z0 + 0.065]} scale={[2.6, 1.1, 1]} material={m.glowPink}>
+      <mesh position={[0.25, SIGN_Y, Z0 + 0.065]} scale={[2.6, 1.1, 1]} material={m.glowPink}>
         <planeGeometry />
       </mesh>
     </group>

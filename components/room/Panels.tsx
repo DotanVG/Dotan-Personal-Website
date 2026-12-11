@@ -2,20 +2,24 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import { education } from "@/content/education";
 import { experience } from "@/content/experience";
 import { githubProfile } from "@/content/github-profile";
 import { selectedProjectImages } from "@/content/selected-project-images";
-import { frameUrl } from "@/content/room-embed";
+import { roomPlayerUrl } from "@/content/room-embed";
 import { site } from "@/content/site";
 import { cn } from "@/lib/cn";
 import { deskLinks, deskProjects, games, type Game } from "./games";
 import { createMapper, isArcadeKey } from "./arcadeInput";
 import { ArcadePickerControls } from "./ArcadePickerControls";
+import { EMBED_CHROME_PX } from "./stations";
 import { movePicker, pickerStep, type PickerDirection } from "./arcadePicker";
 import { useRoom } from "./roomStore";
 import { WhiteboardMarker } from "./WhiteboardMarker";
 import githubCard from "./GitHubCard.module.css";
+
+const RepoReadme = dynamic(() => import("./RepoReadme"));
 
 const years = (start: string, end: string) => (start === end ? start : `${start} – ${end}`);
 
@@ -114,14 +118,19 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
     el.requestFullscreen().catch(() => window.open(item.url, "_blank", "noopener"));
   }
 
-  const btn = "pointer-events-auto inline-flex min-h-8 shrink-0 items-center rounded-full border border-white/15 bg-black/55 px-2.5 text-[11px] font-medium text-white/90 backdrop-blur-sm transition hover:bg-white/15 hover:text-white";
+  const btn = "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-2 text-[11px] font-semibold text-white/90 transition hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-white";
   return (
-    <div ref={shell} className="relative h-full w-full overflow-hidden rounded-[1.5%] bg-black font-sans text-white" data-game={isGame ? item.title : undefined}>
+    <div ref={shell} className="grid h-full w-full overflow-hidden rounded-md bg-black font-sans text-white" style={{
+      gridTemplateRows: `${EMBED_CHROME_PX}px minmax(0,1fr)`,
+      // The game can paint before the browser resolves the outer size query;
+      // give its grid the projected height directly, including the toolbar.
+      height: isGame && !full ? "var(--arcade-game-height, 100%)" : undefined,
+    }} data-game={isGame ? item.title : undefined}>
       <iframe
         onLoad={onFrameLoad ? (event) => onFrameLoad(event.currentTarget) : undefined}
-        src={frameUrl(item.url)}
+        src={roomPlayerUrl(item.url)}
         title={item.title + (isGame ? " (playable game)" : " (live project)")}
-        className="absolute inset-0 h-full w-full border-0"
+        className="row-start-2 block h-full min-h-0 w-full border-0"
         // A game's own requestFullscreen would cover this whole page, including Open in new tab.
         // The button above fullscreens the shell instead, so the link stays on screen.
         allow={isGame ? "gamepad; autoplay; clipboard-write" : "fullscreen; clipboard-write"}
@@ -130,13 +139,13 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
           : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"}
         referrerPolicy="strict-origin-when-cross-origin"
       />
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-1.5 bg-gradient-to-b from-black/80 via-black/45 to-transparent px-2 py-1.5">
-        <h2 className="mr-auto min-w-0 flex-1 truncate text-sm font-semibold">{item.title}</h2>
+      <div data-embed-chrome className="row-start-1 flex min-w-0 items-center justify-end gap-0.5 border-b border-white/15 bg-[#10131e] px-1.5">
+        <h2 className="sr-only mr-auto min-w-0 flex-1 truncate pl-1 text-sm font-semibold [@container(min-width:440px)]:not-sr-only">{item.title}</h2>
         <button type="button" onClick={toggleFullscreen} className={btn} data-autofocus>
           {full ? "Exit fullscreen" : "Fullscreen"}
         </button>
-        <a href={item.url} target="_blank" rel="noopener" className={btn}>
-          Open in new tab
+        <a href={item.url} target="_blank" rel="noopener" className={btn} aria-label="Open in new tab">
+          New tab
         </a>
         <button type="button" onClick={onClose} className={btn} aria-label={isGame ? "Close game and go back to the game list" : "Close project and go back to the project list"}>
           Close
@@ -221,13 +230,19 @@ export function ComputerPanel({ onPick }: { onPick: (project: (typeof deskProjec
       </div>
       <div role="tabpanel" id={`desk-panel-${tab}`} aria-labelledby={`desk-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto p-[3%]">
         {tab === "projects" && (projectDetail
-          ? <DeskDetail title={projectDetail.title} description={projectDetail.description} url={projectDetail.url}
-              metadata={projectDetail.tags.join(" · ")} sourceUrl={projectDetail.sourceUrl} />
+          ? <>
+              <DeskDetail title={projectDetail.title} description={projectDetail.description} url={projectDetail.url}
+                metadata={projectDetail.tags.join(" · ")} sourceUrl={projectDetail.sourceUrl} />
+              {projectDetail.sourceUrl && <RepoReadme repoUrl={projectDetail.sourceUrl} />}
+            </>
           : <ProjectsApp onPick={onPick} onBrowse={(p) => { nextFocus.current = "heading"; setProjectDetail(p); }} />)}
         {tab === "github" && (repoDetail
-          ? <DeskDetail title={repoDetail.name} description={repoDetail.description} url={repoDetail.url}
-              metadata={[repoDetail.language, `${repoDetail.stars} stars`, `Updated ${repoDetail.pushedAt}`].filter(Boolean).join(" · ")}
-              note={`Public GitHub data, refreshed at site build (${githubProfile.fetchedAt}).`} />
+          ? <>
+              <DeskDetail title={repoDetail.name} description={repoDetail.description} url={repoDetail.url}
+                metadata={[repoDetail.language, `${repoDetail.stars} stars`, `Updated ${repoDetail.pushedAt}`].filter(Boolean).join(" · ")}
+                note={`Public GitHub data, refreshed at site build (${githubProfile.fetchedAt}).`} />
+              <RepoReadme repoUrl={repoDetail.url} />
+            </>
           : <GitHubApp onBrowse={(r) => { nextFocus.current = "heading"; setRepoDetail(r); }} />)}
         {tab === "linkedin" && <LinkedInApp />}
       </div>
@@ -403,6 +418,7 @@ function LinkedInApp() {
         <a href={site.social.linkedin} target="_blank" rel="noopener" className={cn(pill, "mt-3 bg-[#0a66c2] text-white")}>
           View on LinkedIn ↗
         </a>
+        <p className="mt-3 text-xs text-white/70">Portfolio view · the live profile opens on LinkedIn.</p>
         <h4 className="mt-5 text-sm font-semibold">Experience</h4>
         <ul className="mt-2 space-y-3">
           {experience.slice(0, 3).map((e) => (

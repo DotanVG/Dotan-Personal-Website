@@ -288,7 +288,7 @@
   }
 }
 
-[data-room-panel] {
+[data-room-panel], [data-desk-presentation] {
   container-type: inline-size;
 }
 .room-board {
@@ -319,4 +319,20 @@ body:has([data-board-ink][data-cursor="marker"]:hover) [data-site-cursor] {
 @keyframes marker-tail-wiggle {
   from { transform: rotate(-3deg); }
   to { transform: rotate(3deg); }
+}
+
+/* Do not expose the previously projected viewport before the next frame. */
+[data-desk-presentation="preview"]:not([data-desk-position="preview"]) {
+  visibility: hidden;
+}
+
+
+/* Switch the projected shell atomically with the player/picker HTML. */
+[data-arcade-view="picker"] {
+  --arcade-active-top: var(--arcade-picker-top, 0px);
+  --arcade-active-height: var(--arcade-picker-height, 0px);
+}
+[data-arcade-view="game"] {
+  --arcade-active-top: var(--arcade-game-top, 0px);
+  --arcade-active-height: var(--arcade-game-height, 0px);
 }

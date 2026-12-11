@@ -179,6 +179,24 @@ export function panelRect(x0: number, y0: number, x1: number, y1: number, width:
   return { left, top, width: w, height: bottom - top };
 }
 
+export const EMBED_CHROME_PX = 48;
+
+/** Keep controls out of the iframe and below any fixed room navigation in portrait. */
+export function embedChromeRect(
+  screen: { left: number; top: number; width: number; height: number },
+  height: number,
+  safeTop: number,
+  preserveGameHeight: boolean,
+) {
+  const frameTop = Math.max(screen.top, safeTop + EMBED_CHROME_PX);
+  const frameBottom = preserveGameHeight
+    ? Math.min(height - dockPx(height), frameTop + screen.height)
+    : screen.top + screen.height;
+  const top = frameTop - EMBED_CHROME_PX;
+  return { ...screen, top, height: Math.max(EMBED_CHROME_PX, frameBottom - top) };
+}
+
+
 /** 16:9 game picture. Short landscape phones need at least 400×200 of it. */
 export const GAME_ASPECT = 16 / 9;
 

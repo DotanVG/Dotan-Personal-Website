@@ -526,7 +526,11 @@ test("desk tab and scroll survive a trip; an unbridged arcade game unloads on Ba
     const scrollTop = await contents.evaluate((node) => node.scrollTop);
     await back.click();
     await page.getByRole("button", { name: "Overview", exact: true }).waitFor();
-    assert.equal(await page.getByRole("tab", { name: "GitHub", exact: true }).count(), 0, "closed desk isn't exposed");
+    const preview = page.locator("[data-desk-presentation=preview][data-desk-position=preview]");
+    await preview.waitFor({ state: "visible" });
+    assert.equal(await preview.locator("#desk-tab-github").getAttribute("aria-selected"), "true");
+    assert.equal(await preview.locator("#desk-panel-github").evaluate((node) => node.scrollTop), scrollTop);
+    assert.equal(await page.getByRole("tab", { name: "GitHub", exact: true }).count(), 0, "preview is not an interactive browser");
     await desk.click();
     await contents.waitFor();
     assert.equal(await github.getAttribute("aria-selected"), "true");
@@ -545,33 +549,63 @@ test("desk tab and scroll survive a trip; an unbridged arcade game unloads on Ba
   }
 });
 
-test("a live desktop project unloads on Back but the selected project reopens", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
-  try {
-    await openRoom(page);
-    let visits = 0;
-    await page.route("https://react-node-url-mdata-fetch-dotanv.netlify.app/**", (route) => {
-      visits += 1;
-      return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Project fixture</title><h1>Fetcher fixture</h1>" });
-    });
-    const desk = page.getByRole("button", { name: /^Computer:/ });
-    await desk.click();
-    await page.getByRole("button", { name: "Open project", exact: true }).click();
-    const iframe = page.locator('[data-room-panel="computer"] iframe');
-    const document = page.frameLocator('[data-room-panel="computer"] iframe').getByRole("heading", { name: "Fetcher fixture" });
-    await document.waitFor();
-    const firstVisits = visits;
-    await page.getByRole("button", { name: "Back", exact: true }).click();
-    await iframe.waitFor({ state: "detached" });
-    assert.equal(await page.locator('iframe[title*="URL Metadata Fetcher"]').count(), 0);
-    await desk.click();
-    await document.waitFor();
-    assert.ok(visits > firstVisits, "the selected external project reopens in a fresh frame");
-    assert.deepEqual(realErrors(logs), []);
-  } finally {
-    await browser.close();
-  }
-});
+for (const [width, height] of [[1280, 800], [390, 844]]) {
+  test("desk overview retains the same live project, page, and scroll at " + width, { timeout: 240000 }, async () => {
+    const mobile = width === 390;
+    const { browser, page, logs } = await launch({ width, height, mobile, reducedMotion: "reduce" });
+    const press = (loc) => mobile ? loc.tap() : loc.click();
+    try {
+      const origin = "https://react-node-url-mdata-fetch-dotanv.netlify.app";
+      let visits = 0;
+      await openRoom(page);
+      assert.equal(await page.locator("[data-desk-presentation]").count(), 0, "neither desk nor frame mounts before it is opened");
+      // openRoom installs a generic game/project stub. Register the dedicated fixture last.
+      await page.route(origin + "/**", (route) => {
+        visits += 1;
+        const path = new URL(route.request().url()).pathname;
+        return route.fulfill({ contentType: "text/html", body: path === "/result"
+          ? '<!doctype html><title>Project result</title><body style="height:2400px;margin:0;background:#0891b2"><h1>Latest result</h1>'
+          : '<!doctype html><title>Project fixture</title><main style="padding:96px 12px"><a href="/result">Open result</a></main>' });
+      });
+      assert.equal(visits, 0);
+      const desk = page.getByRole("button", { name: /^Computer:/ });
+      await press(desk);
+      await press(page.getByRole("button", { name: "Open project", exact: true }));
+      const iframe = page.locator("[data-desk-presentation] iframe");
+      const frame = iframe.contentFrame();
+      const openResult = frame.getByRole("link", { name: "Open result" });
+      await (mobile ? openResult.tap() : openResult.press("Enter"));
+      const heading = frame.getByRole("heading", { name: "Latest result", includeHidden: true });
+      await heading.waitFor();
+      await heading.evaluate(() => window.scrollTo(0, 320));
+      const before = await heading.evaluate(() => ({ url: location.href, scroll: window.scrollY, viewport: window.innerWidth }));
+      assert.ok(before.scroll > 250);
+      const openedWidth = (await iframe.boundingBox()).width;
+      const loadCount = visits;
+      await press(page.getByRole("button", { name: "Back", exact: true }));
+      await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+      const preview = page.locator("[data-desk-presentation=preview][data-desk-position=preview]");
+      await preview.waitFor({ state: "visible" });
+      assert.equal(await preview.getAttribute("inert"), "");
+      assert.equal(await iframe.count(), 1);
+      assert.deepEqual(await heading.evaluate(() => ({ url: location.href, scroll: window.scrollY, viewport: window.innerWidth })), before);
+      const previewBox = await preview.boundingBox();
+      assert.ok(previewBox.width > 30 && previewBox.width < .6 * openedWidth, "preview fits the distant physical monitor");
+      assert.notEqual(await preview.evaluate((node) => document.elementFromPoint(node.getBoundingClientRect().x + 12, node.getBoundingClientRect().y + 12)?.tagName), "IFRAME");
+      assert.equal(await page.getByRole("button", { name: "Fullscreen", exact: true }).count(), 0, "preview has no exposed tab stop");
+      await shot(page, "desk-live-preview-" + width);
+      await press(desk);
+      await page.locator("[data-desk-presentation=active][data-desk-position=active]").waitFor();
+      assert.deepEqual(await heading.evaluate(() => ({ url: location.href, scroll: window.scrollY, viewport: window.innerWidth })), before);
+      assert.equal(visits, loadCount, "the original cross-origin iframe survives navigation");
+      await press(page.getByRole("button", { name: "Close project and go back to the project list" }));
+      await iframe.waitFor({ state: "detached" });
+      assert.deepEqual(realErrors(logs), []);
+    } finally {
+      await browser.close();
+    }
+  });
+}
 
 async function readyBoardBox(page) {
   // React mounts the panel before Three has projected it on the next frame.
@@ -967,6 +1001,31 @@ test("computer opens a public GitHub repo and external project inside its screen
     await page.waitForFunction(() => document.activeElement?.matches("[data-desk-detail] h3"));
     await page.getByRole("button", { name: "Back to list", exact: true }).press("Enter");
     await page.waitForFunction((url) => document.activeElement?.getAttribute("data-desk-source") === url, projectAddress);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("native desk reads a real README without loading remote content", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
+  try {
+    const remote = [];
+    page.on("request", (request) => {
+      if (/^https:\/\/([a-z.]+\.)?github(?:usercontent)?\.com\//i.test(request.url())) remote.push(request.url());
+    });
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Computer:/ }).tap();
+    await page.getByRole("tab", { name: "GitHub", exact: true }).tap();
+    await page.getByRole("region", { name: "Top repositories" }).getByRole("button", { name: "video-director-skill", exact: true }).press("Enter");
+    const readme = page.locator('[data-desk-readme="video-director-skill"]');
+    await readme.getByRole("heading", { name: "README", exact: true }).waitFor();
+    assert.match(await readme.innerText(), /HyperFrames/i);
+    assert.equal(await readme.locator("img, iframe, a, script").count(), 0);
+    assert.deepEqual(remote, [], "README is already stored with the site; visitors never fetch it from GitHub");
+    await page.getByRole("tab", { name: "LinkedIn", exact: true }).tap();
+    await page.getByText("Portfolio view", { exact: false }).waitFor();
+    assert.match(await page.getByRole("link", { name: /View on LinkedIn/ }).getAttribute("href"), /^https:\/\/(www\.)?linkedin\.com\//);
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
