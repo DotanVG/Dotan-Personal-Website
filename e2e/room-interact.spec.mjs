@@ -165,6 +165,12 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     );
     assert.equal(uncancelled, true);
     assert.equal(await attr(page, "station"), "overview");
+    // A tiny delta over a station is not a deliberate scroll: it neither enters nor is cancelled.
+    const tinyUncancelled = await page.locator("[data-room] canvas").evaluate((canvas) =>
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 6, clientX: 660, clientY: 330 })),
+    );
+    assert.equal(tinyUncancelled, true, "a tiny wheel delta is left alone");
+    assert.equal(await attr(page, "station"), "overview", "a tiny wheel delta does not enter");
     const canvas = page.locator("[data-room] canvas");
     const t0 = await page.evaluate(() => performance.now() - 440);
     const timedWheel = (offset, deltaY, deltaX = 0) => canvas.evaluate((element, input) => {
@@ -553,6 +559,34 @@ test("whiteboard marker draws with mouse and pen, persists on return, and clears
     await whiteboard.click();
     await ink.waitFor();
     assert.equal(await strokes.count(), 0);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("whiteboard ink keeps its size and place when the board resizes", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).click();
+    await page.getByRole("button", { name: "Whiteboard marker" }).click();
+    const r = await readyBoardBox(page);
+    await drag(page, [Math.round(r.x + r.width / 4), Math.round(r.y + r.height / 4)], [120, 60], { steps: 6 });
+    const stroke = page.locator("[data-board-stroke]");
+    await stroke.waitFor({ state: "attached" });
+    // The stroke's size and its offset from the board's content corner, in CSS px.
+    const measure = () => page.evaluate(() => {
+      const path = document.querySelector("[data-board-stroke]").getBoundingClientRect();
+      const svg = document.querySelector("[data-board-ink]").getBoundingClientRect();
+      return { d: document.querySelector("[data-board-stroke]").getAttribute("d"), w: path.width, h: path.height, x: path.left - svg.left, y: path.top - svg.top, boardW: svg.width };
+    });
+    const before = await measure();
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await page.waitForFunction((w) => Math.abs(document.querySelector("[data-board-ink]").getBoundingClientRect().width - w) > 20, before.boardW, { timeout: 15000 });
+    const after = await measure();
+    assert.equal(after.d, before.d, "the stored stroke does not change");
+    for (const k of ["w", "h", "x", "y"]) assert.ok(Math.abs(after[k] - before[k]) < 1.5, k + " stays put: " + before[k] + " -> " + after[k]);
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
