@@ -118,6 +118,7 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
             ref={ink}
             aria-hidden="true"
             data-board-ink
+            data-cursor={armed ? "marker" : undefined}
             className={cn("absolute inset-0 h-full w-full overflow-hidden", armed ? "touch-pan-y cursor-none select-none" : "pointer-events-none")}
             onPointerDown={down}
             onPointerMove={move}
@@ -152,7 +153,7 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
         <p aria-live="polite" className="min-w-0 overflow-hidden text-[10px] leading-tight text-[#253451] sm:text-xs">
           {armed ? "Hold to draw on touch. Tap the tray to return." : "Tap the marker to draw"}
         </p>
-        <div role="group" aria-label="Marker ink" className="flex shrink-0">
+        <div role="group" aria-label="Marker ink" className="ms-auto flex shrink-0">
           {COLORS.map((inkColor) => (
             <button key={inkColor} type="button" aria-label={`${INKS[inkColor].name} ink`} aria-pressed={color === inkColor}
               title={`${INKS[inkColor].name} ink`}
