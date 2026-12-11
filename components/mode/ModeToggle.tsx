@@ -7,7 +7,9 @@ import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 
 function prefetchExplore() {
-  void import("@/components/room/RoomScene");
+  // This opportunistic load can be cancelled when Explore navigates to a new document.
+  // The destination's real dynamic import still handles its own result independently.
+  void import("@/components/room/RoomScene").catch(() => undefined);
 }
 
 export function ModeToggle({ className }: { className?: string }) {
