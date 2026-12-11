@@ -573,7 +573,8 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
       await press(page.getByRole("button", { name: "Open project", exact: true }));
       const iframe = page.locator("[data-desk-presentation] iframe");
       const frame = iframe.contentFrame();
-      await press(frame.getByRole("link", { name: "Open result" }));
+      const openResult = frame.getByRole("link", { name: "Open result" });
+      await (mobile ? openResult.tap() : openResult.press("Enter"));
       const heading = frame.getByRole("heading", { name: "Latest result", includeHidden: true });
       await heading.waitFor();
       await heading.evaluate(() => window.scrollTo(0, 320));
