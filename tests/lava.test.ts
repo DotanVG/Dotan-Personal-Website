@@ -19,3 +19,15 @@ test("each wax blob continuously rises and falls, without escaping the tapered g
     assert.ok(rising && falling && highest - lowest > 0.06);
   }
 });
+
+test("wax varies the convection cycle, repeatably with the same seed", () => {
+  const traces = (seed: number) => {
+    const blobs = lavaWax(seed);
+    return Array.from({ length: 600 }, () => {
+      for (const b of blobs) stepWax(b, 1 / 30);
+      return blobs.map(({ x, y, z }) => [x, y, z]);
+    });
+  };
+  assert.deepEqual(traces(18), traces(18));
+  assert.notDeepEqual(traces(18), traces(92));
+});

@@ -278,3 +278,19 @@ test("tabletop controller and lava lamp stay above the dock and the lamp can be 
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
+
+test("lava moves in the desktop lamp without WebGL shader errors", { timeout: 150000 }, async () => {
+  for (const browserName of ["chromium", "webkit"]) {
+    const { browser, page, logs } = await launch({ browserName, width: 390, height: 844, mobile: true });
+    try {
+      await openRoom(page);
+      await page.waitForFunction(() => window.__roomScreenOf?.("lava-wax-0"));
+      const start = await page.evaluate(() => window.__roomScreenOf("lava-wax-0"));
+      await page.waitForFunction(([x, y]) => {
+        const point = window.__roomScreenOf?.("lava-wax-0");
+        return point && Math.hypot(point[0] - x, point[1] - y) > 2;
+      }, start, { timeout: 30000 });
+      assert.deepEqual(realErrors(logs), [], browserName);
+    } finally { await browser.close(); }
+  }
+});
