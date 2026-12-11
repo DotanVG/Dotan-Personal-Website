@@ -14,6 +14,7 @@ import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
 import { initialTravel, roomTravel } from "./room-travel";
 import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, surfaceFor, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, poseFor, type StationId } from "./stations";
+import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
 import { pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
@@ -445,6 +446,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   useEffect(() => {
     const root = roomRoot.current;
     if (!root || touch || !ready || lost) return;
+    let wheel: WheelSum = { sum: 0, at: -Infinity };
     const onWheel = (event: WheelEvent) => {
       // Real station content, dock buttons and nested frames retain native scrolling.
       // In particular, do not exit a panel just because its scroll offset is zero.
@@ -459,6 +461,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       if (!renderer || event.target !== renderer.canvas || event.defaultPrevented ||
         Math.abs(event.deltaY) <= Math.abs(event.deltaX) || document.fullscreenElement ||
         useRoom.getState().dragging || useRoom.getState().boardDrawing) return;
+      // Tiny deltas (a trackpad resting, noise) must not enter or leave: add them up first.
+      wheel = wheelStep(wheel, wheelPx(event.deltaY, event.deltaMode, innerHeight), now);
+      if (Math.abs(wheel.sum) < WHEEL_MIN) return;
+      wheel = { sum: 0, at: now };
       if (stationRef.current === null) {
         if (event.deltaY <= 0) return;
         // Wheel input can arrive without a preceding pointermove after the camera moves.

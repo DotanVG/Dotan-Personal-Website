@@ -165,6 +165,12 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     );
     assert.equal(uncancelled, true);
     assert.equal(await attr(page, "station"), "overview");
+    // A tiny delta over a station is not a deliberate scroll: it neither enters nor is cancelled.
+    const tinyUncancelled = await page.locator("[data-room] canvas").evaluate((canvas) =>
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 6, clientX: 660, clientY: 330 })),
+    );
+    assert.equal(tinyUncancelled, true, "a tiny wheel delta is left alone");
+    assert.equal(await attr(page, "station"), "overview", "a tiny wheel delta does not enter");
     const canvas = page.locator("[data-room] canvas");
     const t0 = await page.evaluate(() => performance.now() - 440);
     const timedWheel = (offset, deltaY, deltaX = 0) => canvas.evaluate((element, input) => {
