@@ -585,6 +585,15 @@ async function readyBoardBox(page) {
   return box;
 }
 
+function markerAt(page, x, y) {
+  return page.waitForFunction(({ x, y }) => {
+    const tip = document.querySelector("[data-marker-tip]");
+    if (!tip) return false;
+    const projected = new DOMPoint(0, 26).matrixTransform(tip.getScreenCTM());
+    return Math.abs(projected.x - x) < 1 && Math.abs(projected.y - y) < 1;
+  }, { x, y });
+}
+
 test("whiteboard marker stays visible while drawing, keeps three ink colors, and clears on Reset", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
@@ -614,13 +623,10 @@ test("whiteboard marker stays visible while drawing, keeps three ink colors, and
     await page.mouse.down();
     const heldMarker = page.locator("[data-marker-in-hand]");
     await heldMarker.waitFor({ state: "visible" });
-    const markerTracks = (expectedX) => page.waitForFunction((pointerX) => {
-      const marker = document.querySelector("[data-marker-in-hand]");
-      return marker && Math.abs(marker.getBoundingClientRect().left - pointerX) < 4;
-    }, expectedX);
-    await markerTracks(x);
+    await markerAt(page, x, y + 70);
+    assert.equal(await heldMarker.locator("[data-marker-tail]").evaluate((node) => getComputedStyle(node).animationName), "none", "reduced motion disables only the wiggle");
     await page.mouse.move(x + 40, y + 76);
-    await markerTracks(x + 40);
+    await markerAt(page, x + 40, y + 76);
     await page.mouse.up();
     assert.equal(await strokes.nth(1).getAttribute("stroke"), "#202127");
     const red = page.getByRole("button", { name: "Red ink" });
@@ -689,8 +695,8 @@ test("whiteboard ink keeps its size and place when the board resizes", { timeout
   }
 });
 
-test("whiteboard marker accepts touch without scrolling or leaving the station", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+test("whiteboard marker draws without a hold and wiggles only behind the tip", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "no-preference" });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
@@ -705,10 +711,22 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
     const t = await touchSession(page);
     await t.down(1, x, y);
     const heldMarker = page.locator("[data-marker-in-hand]");
-    await heldMarker.waitFor({ state: "visible" }); // touch draws after a short hold
+    assert.equal(await heldMarker.getAttribute("data-writing"), "", "first touch immediately starts writing");
+    await heldMarker.waitFor({ state: "visible" });
+    await markerAt(page, x, y);
+    const tail = heldMarker.locator("[data-marker-tail]");
+    const tailFrames = await tail.evaluate((node) => {
+      const animation = node.getAnimations()[0];
+      animation.pause();
+      return [0, 340].map((time) => { animation.currentTime = time; return getComputedStyle(node).transform; });
+    });
+    assert.notEqual(tailFrames[0], tailFrames[1], "the rear moves through two different angles");
+    await markerAt(page, x, y);
     await t.move(1, x + 38, y + 20);
     await t.move(1, x + 50, y + 24);
+    await markerAt(page, x + 50, y + 24);
     await t.up(1);
+    await heldMarker.waitFor({ state: "hidden" });
     const stroke = page.locator("[data-board-stroke]");
     await stroke.waitFor({ state: "attached" });
     assert.match(await stroke.getAttribute("d"), /^M.+L/);
@@ -725,7 +743,7 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
   }
 });
 
-test("an armed marker still lets a quick one-finger swipe scroll the board", { timeout: 240000 }, async () => {
+test("quick swipes draw with the marker picked up and scroll only after returning it", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
     await openRoom(page);
@@ -739,16 +757,23 @@ test("an armed marker still lets a quick one-finger swipe scroll the board", { t
     const x = Math.round(r.x + r.width / 2);
     const y = Math.round(r.y + r.height * 0.8);
     const t = await touchSession(page);
-    await t.down(1, x, y);
-    for (let i = 1; i <= 10; i++) {
-      await t.move(1, x, y - i * 12);
-      await sleep(16);
+    async function swipe(id) {
+      await t.down(id, x, y);
+      for (let i = 1; i <= 10; i++) {
+        await t.move(id, x, y - i * 12);
+        await sleep(16);
+      }
+      await t.up(id);
     }
-    await t.up(1);
+    await swipe(1);
+    assert.equal(await board.evaluate((node) => node.scrollTop), 0, "armed swipes never scroll the board");
+    const stroke = page.locator("[data-board-stroke]");
+    assert.match(await stroke.getAttribute("d"), /^M.+L/, "a quick swipe draws a continuous stroke");
+    await marker.tap();
+    await swipe(2);
     await page.waitForFunction(() => document.querySelector('[aria-label="Career timeline"]').scrollTop > 40, null, { timeout: 5000 });
-    await sleep(400); // past the hold time: the swipe must not start a stroke late
-    assert.equal(await page.locator("[data-board-stroke]").count(), 0, "a swipe draws nothing");
-    assert.equal(await marker.getAttribute("data-marker-tray"), "empty", "the marker stays in hand");
+    assert.equal(await stroke.count(), 1, "a swipe with the marker parked does not add ink");
+    assert.equal(await marker.getAttribute("data-marker-tray"), "holding");
     assert.equal(await attr(page, "station"), "whiteboard");
     assert.deepEqual(realErrors(logs), []);
   } finally {

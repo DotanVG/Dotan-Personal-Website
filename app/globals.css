@@ -298,3 +298,15 @@
 body:has([data-board-ink][data-cursor="marker"]:hover) [data-site-cursor] {
   visibility: hidden;
 }
+
+/* The front and nib stay fixed; only the back flexes during a stroke. */
+[data-marker-tail] { transform-origin: 36px 26px; transform-box: view-box; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-marker-in-hand][data-writing] [data-marker-tail] {
+    animation: marker-tail-wiggle 0.34s ease-in-out infinite alternate;
+  }
+}
+@keyframes marker-tail-wiggle {
+  from { transform: rotate(-3deg); }
+  to { transform: rotate(3deg); }
+}
