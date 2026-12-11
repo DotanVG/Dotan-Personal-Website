@@ -511,7 +511,7 @@ async function readyBoardBox(page) {
   return box;
 }
 
-test("whiteboard marker draws with mouse and pen, persists on return, and clears on Reset", { timeout: 240000 }, async () => {
+test("whiteboard marker stays visible while drawing, keeps three ink colors, and clears on Reset", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await openRoom(page);
@@ -531,6 +531,24 @@ test("whiteboard marker draws with mouse and pen, persists on return, and clears
     await drag(page, [x, y], [65, 20], { steps: 4 });
     await strokes.first().waitFor({ state: "attached" });
     assert.match(await strokes.first().getAttribute("d"), /^M.+L/);
+    assert.equal(await strokes.first().getAttribute("stroke"), "#204ca0");
+    const black = page.getByRole("button", { name: "Black ink" });
+    await black.click();
+    assert.equal(await black.getAttribute("aria-pressed"), "true");
+    assert.equal(await marker.getAttribute("aria-pressed"), "true", "switch ink without returning the marker");
+    await page.mouse.move(x, y + 70);
+    await page.mouse.down();
+    const heldMarker = page.locator("[data-marker-in-hand]");
+    await heldMarker.waitFor({ state: "visible" });
+    const markerBefore = await heldMarker.boundingBox();
+    await page.mouse.move(x + 40, y + 76);
+    const markerAfter = await heldMarker.boundingBox();
+    assert.ok(markerAfter.x - markerBefore.x > 30, "the visible marker moves with the nib");
+    await page.mouse.up();
+    assert.equal(await strokes.nth(1).getAttribute("stroke"), "#202127");
+    const red = page.getByRole("button", { name: "Red ink" });
+    await red.click();
+    assert.equal(await red.getAttribute("aria-pressed"), "true");
     const cdp = await page.context().newCDPSession(page);
     try {
       const pen = (type, dx, button, buttons) => cdp.send("Input.dispatchMouseEvent", {
@@ -540,18 +558,19 @@ test("whiteboard marker draws with mouse and pen, persists on return, and clears
       await pen("mousePressed", 0, "left", 1);
       await pen("mouseMoved", 45, "none", 1);
       await pen("mouseReleased", 45, "left", 0);
-      await page.waitForFunction(() => document.querySelectorAll("[data-board-stroke]").length === 2);
+      await page.waitForFunction(() => document.querySelectorAll("[data-board-stroke]").length === 3);
       assert.match(await strokes.last().getAttribute("d"), /^M.+L/);
+      assert.equal(await strokes.last().getAttribute("stroke"), "#b52535");
     } finally {
       await cdp.detach();
     }
     assert.equal(await attr(page, "station"), "whiteboard");
-    const before = await strokes.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("d")));
+    const before = await strokes.evaluateAll((nodes) => nodes.map((node) => [node.getAttribute("d"), node.getAttribute("stroke")]));
     await back.click();
     await page.waitForSelector('[data-room-reset="shown"]');
     await whiteboard.click();
     await ink.waitFor();
-    assert.deepEqual(await strokes.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("d"))), before);
+    assert.deepEqual(await strokes.evaluateAll((nodes) => nodes.map((node) => [node.getAttribute("d"), node.getAttribute("stroke")])), before);
     assert.equal(await marker.getAttribute("aria-pressed"), "false");
     await back.click();
     await reset(page).click();
@@ -608,7 +627,8 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
     const before = await board.evaluate((node) => node.scrollTop);
     const t = await touchSession(page);
     await t.down(1, x, y);
-    await sleep(350); // touch draws after a short hold; a quicker swipe scrolls instead (next test)
+    const heldMarker = page.locator("[data-marker-in-hand]");
+    await heldMarker.waitFor({ state: "visible" }); // touch draws after a short hold
     await t.move(1, x + 38, y + 20);
     await t.move(1, x + 50, y + 24);
     await t.up(1);
