@@ -262,8 +262,17 @@ test("tabletop controller and lava lamp stay above the dock and the lamp can be 
     }, pad);
     await shot(page, "table-props-landscape");
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForFunction(() => innerWidth === 390 && Math.abs(window.__roomScreenOf("controller")[0] - 195) < 150);
-    for (const name of ["controller", "desk-lava-lamp"]) assert.ok(await contains(await at(name)), name + " remains visible in portrait");
+    // The viewport can report portrait before Fiber updates the projection used by the probe.
+    // Wait for both projected props, not just one x coordinate that can match during resize.
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector("[data-room] canvas");
+      const rect = canvas?.getBoundingClientRect();
+      if (innerWidth !== 390 || innerHeight !== 844 || !rect || rect.width >= rect.height) return false;
+      return ["controller", "desk-lava-lamp"].every((name) => {
+        const point = window.__roomScreenOf?.(name);
+        return point && document.elementFromPoint(...point)?.closest("canvas") === canvas;
+      });
+    }, undefined, { timeout: 30000 });
     await sleep(250);
     await shot(page, "table-props-portrait");
     assert.deepEqual(realErrors(logs), []);
