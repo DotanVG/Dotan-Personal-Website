@@ -792,6 +792,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           dpr={quality === "high" ? [1, 2] : quality === "low" ? [1, 1.5] : 1}
           gl={{ antialias: quality !== "minimal", powerPreference: "high-performance", stencil: false }}
           camera={{ fov: FOV, near: 0.05, far: 40, position: [0, 2, 4] }}
+          data-room-canvas
           // The room owns overview gestures; an open station leaves native page pinch alone.
           style={{ touchAction: station === null ? "none" : "pinch-zoom" }}
           frameloop={!compiled ? "never" : paused ? "demand" : "always"}

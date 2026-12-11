@@ -185,8 +185,7 @@
   /* The rail is one touch surface: its edges, dividers, and lens never steal input. */
   .room-glass {
     border: 1px solid rgb(255 255 255 / 0.22);
-    background: linear-gradient(180deg, rgb(89 100 122 / var(--glass-top, 0.48)),
-      rgb(14 18 30 / var(--glass-mid, 0.66)) 57%, rgb(27 36 55 / var(--glass-bottom, 0.58)));
+    background: linear-gradient(180deg, rgb(89 100 122 / 0.48), rgb(14 18 30 / 0.66) 57%, rgb(27 36 55 / 0.58));
     box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.24), inset 0 -1px 3px rgb(137 188 235 / 0.14), 0 8px 24px rgb(0 0 0 / 0.4);
     -webkit-backdrop-filter: blur(14px) saturate(145%);
     backdrop-filter: blur(14px) saturate(145%);
@@ -203,15 +202,11 @@
   }
   button.room-glass:is(:active, :focus-visible),
   .room-rail:is([data-sliding], :focus-within:has(:focus-visible)) > .room-glass {
-    --glass-top: 0.8;
-    --glass-mid: 0.94;
-    --glass-bottom: 0.86;
+    background-image: linear-gradient(180deg, rgb(89 100 122 / 0.8), rgb(14 18 30 / 0.94) 57%, rgb(27 36 55 / 0.86));
   }
   @media (hover: hover) {
     button.room-glass:hover, .room-rail:hover > .room-glass {
-      --glass-top: 0.8;
-      --glass-mid: 0.94;
-      --glass-bottom: 0.86;
+      background-image: linear-gradient(180deg, rgb(89 100 122 / 0.8), rgb(14 18 30 / 0.94) 57%, rgb(27 36 55 / 0.86));
     }
   }
   .room-rail {

@@ -815,7 +815,7 @@ test("two-finger pinch zooms the overview only and leaves the dock and one-finge
     const initialDock = await dock.boundingBox();
     const cabinet = () => at(page, "wheel-station-arcade");
     const initial = await cabinet();
-    const canvas = page.locator("[data-room] canvas");
+    const canvas = page.locator("[data-room-canvas]");
     const touchAction = () => canvas.evaluate((el) => getComputedStyle(el).touchAction);
     assert.equal(await touchAction(), "none");
 
