@@ -1164,7 +1164,8 @@ test("computer shows idle artwork and opens the workspace in one tap", { timeout
       await page.setViewportSize({ width: 844, height: 390 });
       await page.waitForFunction(() => {
         const el = document.querySelector("[data-desk-welcome]");
-        return el && el.clientWidth > el.clientHeight;
+        const box = el?.getBoundingClientRect();
+        return !!el && el.clientWidth > el.clientHeight && !!box && box.bottom < innerHeight - 55;
       });
       await shot(page, `room-desk-welcome-${browserName}-landscape`);
       await desk.tap();
@@ -1183,7 +1184,7 @@ test("computer shows idle artwork and opens the workspace in one tap", { timeout
       await desk.tap();
       await github.waitFor();
       assert.equal(await github.getAttribute("aria-selected"), "true");
-      assert.equal(await panel.getAttribute("data-desk-orientation"), "portrait");
+      await page.waitForFunction(() => document.querySelector('[data-room-panel="computer"]')?.dataset.deskOrientation === "portrait");
       assert.equal(await panel.locator("[data-desk-welcome]").count(), 0);
       assert.deepEqual(realErrors(logs), []);
     } finally {
