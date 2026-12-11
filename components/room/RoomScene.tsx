@@ -10,6 +10,7 @@ import { useReducedMotion } from "@/lib/useReducedMotion";
 import { LoadingScreen } from "./LoadingScreen";
 import { RoomAudio } from "./RoomAudio";
 import { DeskWelcome } from "./DeskWelcome";
+import { hasPanelPerspective, insetAffinePanel } from "./deskProjection";
 import dynamic from "next/dynamic";
 import { createQualityGovernor, gpuTier, type Quality } from "./quality";
 import { Room, type Fonts } from "./Room";
@@ -356,9 +357,21 @@ function DeskMonitorTracker({ active, unlocked, panel }: { active: boolean; unlo
       pt.x = (pt.x + pt.w) * size.width / 2;
       pt.y = (pt.w - pt.y) * size.height / 2;
     }
-    b.sub(a).multiplyScalar(1 / (box.width * a.w));
-    c.sub(a).multiplyScalar(1 / (box.height * a.w));
-    el.style.transform = "matrix3d(" + [b.x,b.y,0,b.w,c.x,c.y,0,c.w,0,0,1,0,a.x/a.w,a.y/a.w,0,1].join(",") + ")";
+    if (hasPanelPerspective()) {
+      b.sub(a).multiplyScalar(1 / (box.width * a.w));
+      c.sub(a).multiplyScalar(1 / (box.height * a.w));
+      el.style.transform = "matrix3d(" + [b.x,b.y,0,b.w,c.x,c.y,0,c.w,0,0,1,0,a.x/a.w,a.y/a.w,0,1].join(",") + ")";
+    } else {
+      // A planar quad's last homogeneous corner is B + C − A. Divide each point before
+      // constructing the affine fallback; otherwise WebKit lets the rectangle spill out.
+      const dw = b.w + c.w - a.w;
+      el.style.transform = insetAffinePanel([
+        [a.x / a.w, a.y / a.w],
+        [b.x / b.w, b.y / b.w],
+        [(b.x + c.x - a.x) / dw, (b.y + c.y - a.y) / dw],
+        [c.x / c.w, c.y / c.w],
+      ], box.width, box.height);
+    }
     el.dataset.deskPosition = "preview";
   });
   return null;
