@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, fitGameFrame, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
+import { FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
 import { frameUrl, roomFrameOrigins } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
@@ -96,6 +96,15 @@ test("game deployment URLs require explicit Preview opt-in and exact validated o
 });
 
 // --- Arcade controls stay in view, below the screen and its panel (brief §3) -------------
+test("overview pinch is proportional, bounded, and opens extra pan only when zoomed in", () => {
+  assert.equal(pinchZoom(1, 100, 130), 1.3);
+  assert.equal(pinchZoom(1.3, 130, 100), 1);
+  assert.equal(pinchZoom(1, 100, 2), 0.72);
+  assert.equal(pinchZoom(1, 100, 300), 1.65);
+  assert.equal(overviewYawLimit(844, 390), 0);
+  assert.ok(overviewYawLimit(844, 390, FOV, 1.65) > 0);
+});
+
 import { ARCADE, arcadeToWorld, panelRect } from "@/components/room/stations";
 import { CONTROL_PANEL, FIXTURE_DROP, FIXTURE_R, LAMPS } from "@/components/room/layout";
 import { roomProjects } from "@/content/selected-projects";

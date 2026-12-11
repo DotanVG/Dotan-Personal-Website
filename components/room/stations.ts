@@ -131,12 +131,12 @@ const halfFovX = (fovDeg: number, aspect: number) => Math.atan(Math.tan((fovDeg 
  * How far the overview may turn either way (radians): enough to bring each side of the room
  * into view where the overview crops it (portrait phones), zero where the whole room fits.
  */
-export function overviewYawLimit(width: number, height: number, fovDeg = FOV) {
+export function overviewYawLimit(width: number, height: number, fovDeg = FOV, zoom = 1) {
   const { position, target } = poseFor(null, width, height, fovDeg);
   const d = Math.hypot(position[0] - target[0], position[1] - target[1], position[2] - target[2]);
   const depth = Math.abs(position[2] - target[2]);
   const edgeWorldYaw = Math.atan((OVERVIEW.w / 2) / depth);
-  const frustumWorldYaw = Math.atan(Math.tan(halfFovX(fovDeg, width / height)) / (depth / d));
+  const frustumWorldYaw = Math.atan(Math.tan(halfFovX(fovDeg, width / height)) / (zoom * depth / d));
   const limit = edgeWorldYaw - frustumWorldYaw;
   return limit > 1e-6 ? limit : 0;
 }
@@ -145,10 +145,16 @@ export function overviewYawLimit(width: number, height: number, fovDeg = FOV) {
  * Overview yaw after a horizontal drag of `dx` CSS px from `startYaw`: the room follows the
  * finger (positive turns the view left), clamped so it never spins past the walls.
  */
-export function dragYaw(startYaw: number, dx: number, width: number, height: number, fovDeg = FOV) {
-  const limit = overviewYawLimit(width, height, fovDeg);
-  const yaw = startYaw + (dx * 2 * halfFovX(fovDeg, width / height)) / Math.max(1, width);
+export function dragYaw(startYaw: number, dx: number, width: number, height: number, fovDeg = FOV, zoom = 1) {
+  const limit = overviewYawLimit(width, height, fovDeg, zoom);
+  const half = Math.atan(Math.tan(halfFovX(fovDeg, width / height)) / zoom);
+  const yaw = startYaw + (dx * 2 * half) / Math.max(1, width);
   return Math.min(limit, Math.max(-limit, yaw));
+}
+
+/** Match the change in separation, with room to zoom out without losing the room entirely. */
+export function pinchZoom(startZoom: number, startDistance: number, distance: number) {
+  return Math.min(1.65, Math.max(0.72, startZoom * distance / Math.max(1, startDistance)));
 }
 
 /** Dock segment under a point: the rail's whole width splits into equal, gapless slots. */

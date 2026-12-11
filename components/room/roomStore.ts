@@ -74,6 +74,9 @@ export const suppressClick = () => (suppressUntil = performance.now() + 250);
 export const clickSuppressed = () => performance.now() < suppressUntil;
 
 /** The pointer a prop or lamp took on pointerdown: the room must not also turn with it. */
-let claimed: number | null = null;
-export const claimPointer = (id: number | null) => (claimed = id);
-export const pointerClaimed = (id: number) => claimed === id;
+let claimed: { id: number; cancel: () => void } | null = null;
+export const claimPointer = (id: number, cancel: () => void) => { claimed = { id, cancel }; };
+export const releaseClaim = (id: number) => { if (claimed?.id === id) claimed = null; };
+export const pointerClaimed = (id: number) => claimed?.id === id;
+/** A second finger may turn an uncommitted prop tap into a room pinch. */
+export const cancelPointerClaim = (id: number) => { if (claimed?.id === id) claimed.cancel(); };

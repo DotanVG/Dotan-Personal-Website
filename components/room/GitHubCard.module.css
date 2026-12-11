@@ -1,0 +1,51 @@
+/* The Man Cave's projected monitor is a size container; orientation alone does
+   not tell us how much CSS width the native browser card actually has. */
+.card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "avatar identity"
+    "stats stats"
+    "action action";
+  align-items: center;
+  column-gap: .75rem;
+  row-gap: .75rem;
+}
+
+.avatar {
+  grid-area: avatar;
+  width: 3rem;
+  height: 3rem;
+}
+
+.identity {
+  grid-area: identity;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.stats {
+  grid-area: stats;
+}
+
+.action {
+  grid-area: action;
+  justify-self: start;
+  white-space: nowrap;
+}
+
+@container (min-width: 32.5rem) {
+  .card {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "avatar identity action"
+      "avatar stats action";
+    column-gap: 1rem;
+    row-gap: .25rem;
+  }
+
+  .avatar {
+    width: 4rem;
+    height: 4rem;
+  }
+}
