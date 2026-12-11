@@ -286,7 +286,7 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
       await openRoom(page);
       await page.route(/^https:\/\/(count-dawn\.vercel\.app|react-node-url-mdata-fetch-dotanv\.netlify\.app)\//, (r) => r.fulfill({
         contentType: "text/html",
-        body: '<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;background:#f7dfad"><button style="min-height:44px" onclick="this.textContent=&quot;Tapped&quot;">Top edge</button></body>',
+        body: '<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;background:#f7dfad"><button style="min-height:44px" onclick="this.textContent=Number(this.textContent)+1">0</button></body>',
       }));
       for (const kind of ["computer", "arcade"]) {
         await page.getByRole("button", {name: new RegExp("^" + kind + ":", "i")}).tap();
@@ -326,8 +326,11 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
             assert.equal(await btn.evaluate(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),true);
           }
           const top=station.frameLocator("iframe").locator("button");
+          const presses = Number(await top.textContent());
           await top.tap();
-          assert.equal(await top.textContent(),"Tapped","the iframe owns its first row of pixels");
+          // A touch click is dispatched asynchronously in the embedded document; wait for a new
+          // activation on every orientation rather than reading the first orientation's result.
+          await station.frameLocator("iframe").getByRole("button", { name: String(presses + 1), exact: true }).waitFor({ timeout: 5000 });
           await shot(page,"embed-chrome-"+browserName+"-"+kind+"-"+width);
         }
         await station.getByRole("button", {name:new RegExp("^Close "+(kind==="arcade"?"game":"project"))}).tap();
