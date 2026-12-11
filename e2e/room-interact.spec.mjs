@@ -565,6 +565,34 @@ test("whiteboard marker draws with mouse and pen, persists on return, and clears
   }
 });
 
+test("whiteboard ink keeps its size and place when the board resizes", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).click();
+    await page.getByRole("button", { name: "Whiteboard marker" }).click();
+    const r = await readyBoardBox(page);
+    await drag(page, [Math.round(r.x + r.width / 4), Math.round(r.y + r.height / 4)], [120, 60], { steps: 6 });
+    const stroke = page.locator("[data-board-stroke]");
+    await stroke.waitFor({ state: "attached" });
+    // The stroke's size and its offset from the board's content corner, in CSS px.
+    const measure = () => page.evaluate(() => {
+      const path = document.querySelector("[data-board-stroke]").getBoundingClientRect();
+      const svg = document.querySelector("[data-board-ink]").getBoundingClientRect();
+      return { d: document.querySelector("[data-board-stroke]").getAttribute("d"), w: path.width, h: path.height, x: path.left - svg.left, y: path.top - svg.top, boardW: svg.width };
+    });
+    const before = await measure();
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await page.waitForFunction((w) => Math.abs(document.querySelector("[data-board-ink]").getBoundingClientRect().width - w) > 20, before.boardW, { timeout: 15000 });
+    const after = await measure();
+    assert.equal(after.d, before.d, "the stored stroke does not change");
+    for (const k of ["w", "h", "x", "y"]) assert.ok(Math.abs(after[k] - before[k]) < 1.5, k + " stays put: " + before[k] + " -> " + after[k]);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("whiteboard marker accepts touch without scrolling or leaving the station", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
