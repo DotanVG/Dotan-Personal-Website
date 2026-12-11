@@ -913,6 +913,51 @@ test("liquid glass rail is clearer while hovered and transparent again on leave"
   }
 });
 
+test("liquid glass lens tracks the pointer and compresses without shifting hit targets", { timeout: 240000 }, async () => {
+  for (const browserName of ["chromium", "webkit"]) {
+    const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, browserName });
+    try {
+      await openRoom(page);
+      const rail = page.locator("[data-room-rail]");
+      for (const [width, height] of [[390, 844], [844, 390]]) {
+        await page.setViewportSize({ width, height });
+        const bounds = await rail.boundingBox();
+        const lens = rail.locator(".room-lens");
+        const skin = rail.locator(".room-lens-skin");
+        const y = bounds.y + bounds.height / 2;
+        const first = bounds.x + 1, last = bounds.x + bounds.width - 1;
+        await page.mouse.move(first, y);
+        await page.mouse.down();
+        await page.waitForSelector("[data-room-rail][data-sliding]");
+        const activeX = await lens.evaluate((el) => parseFloat(el.style.getPropertyValue("--x")));
+        assert.equal(activeX, 0);
+        await page.mouse.move(last, y - 8);
+        await page.waitForFunction(() => {
+          const el = document.querySelector(".room-lens-skin");
+          const stretch = new DOMMatrix(getComputedStyle(el).transform);
+          return stretch.a > 1.02 && stretch.d < 0.99;
+        });
+        const right = await lens.evaluate((el) => ({
+          x: parseFloat(el.style.getPropertyValue("--x")),
+          glint: parseFloat(el.style.getPropertyValue("--glint-x")),
+        }));
+        assert.ok(Math.abs(right.x - bounds.width * 2 / 3) < 1 && right.glint > 15);
+        assert.deepEqual(await rail.boundingBox(), bounds, "lens stretch never moves hit targets");
+        assert.equal(await attr(page, "station"), "overview", "the preview does not open a station early");
+        await page.mouse.up();
+        await page.waitForSelector('[data-room][data-station="whiteboard"][data-open="true"][data-settled="true"]');
+        await page.getByRole("button", { name: "Back", exact: true }).click();
+        await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+        await page.mouse.move(3, 100);
+        await skin.waitFor({ state: "attached" });
+      }
+      assert.deepEqual(realErrors(logs), []);
+    } finally {
+      await browser.close();
+    }
+  }
+});
+
 test("liquid glass dock is gapless and opens only the released station", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {

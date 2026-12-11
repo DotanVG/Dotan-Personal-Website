@@ -502,7 +502,15 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const railAt = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const w = r.width / STATIONS.length;
-    lens.current?.style.setProperty("--x", `${Math.min(r.width - w, Math.max(0, e.clientX - r.left - w / 2))}px`);
+    const pointerX = e.clientX - r.left;
+    const x = Math.min(r.width - w, Math.max(0, pointerX - w / 2));
+    const style = lens.current?.style;
+    // Move the lens and its reflection without updating React for every pixel.
+    style?.setProperty("--x", x + "px");
+    style?.setProperty("--rim-origin", x < w * 0.04 ? "left" : x > r.width - w * 1.04 ? "right" : "center");
+    style?.setProperty("--glint-x", Math.max(-36, Math.min(36, ((pointerX - x) / w - 0.5) * 70)) + "%");
+    style?.setProperty("--glint-y", Math.max(-12, Math.min(12, ((e.clientY - r.top) / r.height - 0.5) * 24)) + "%");
+    if (slidePointer.current !== e.pointerId) return;
     const i = dockSegment(e.clientX, r.left, r.width);
     setSlide(i);
     setHovered(STATIONS[i]);
@@ -522,7 +530,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       railAt(e);
     },
     onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
-      if (slidePointer.current === e.pointerId) railAt(e);
+      if (slidePointer.current === e.pointerId || (slidePointer.current === null && e.pointerType === "mouse")) railAt(e);
     },
     onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
       railReleased.current = performance.now(); // also after an Esc: its trailing click is not a tap
@@ -1003,7 +1011,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
             className="room-lens"
             data-hidden={(slide === null && station === null) || undefined}
             style={{ width: `${100 / STATIONS.length}%`, "--i": lensAt } as React.CSSProperties}
-          />
+          >
+            <span className="room-lens-skin" />
+          </span>
           {STATIONS.map((s, i) => (
             <button
               key={s}
