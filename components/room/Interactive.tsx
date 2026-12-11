@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { body, nudge, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Rope, type V3 } from "./physics";
 import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, type PropDef } from "./layout";
 import { ARCADE, SURFACES, WHITEBOARD, type StationId } from "./stations";
-import { claimPointer, clickSuppressed, suppressClick, useRoom } from "./roomStore";
+import { claimPointer, clickSuppressed, releaseClaim, suppressClick, useRoom } from "./roomStore";
 import { glowSprite } from "./textures";
 import { spotlightStep } from "./spotlight";
 
@@ -47,10 +47,9 @@ function useDrag() {
   const gl = useThree((s) => s.gl);
   return (e: ThreeEvent<PointerEvent>, h: DragHandlers) => {
     e.stopPropagation();
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.pointerType === "mouse" ? e.button !== 0 : !e.isPrimary) return;
     const touch = e.pointerType !== "mouse";
     const id = e.pointerId;
-    claimPointer(id);
     const x0 = e.nativeEvent.clientX;
     const y0 = e.nativeEvent.clientY;
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), e.point);
@@ -70,15 +69,19 @@ function useDrag() {
       ray.setFromCamera(ndc, camera);
       if (ray.ray.intersectPlane(plane, hit)) h.move(hit);
     };
-    const onUp = (ev: PointerEvent) => {
-      if (ev.pointerId !== id) return;
+    const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
-      claimPointer(null);
-      if (dragging) suppressClick();
-      h.end(!dragging);
+      releaseClaim(id);
     };
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      cleanup();
+      if (dragging) suppressClick();
+      if (dragging || ev.type !== "pointercancel") h.end(!dragging);
+    };
+    claimPointer(id, cleanup);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);

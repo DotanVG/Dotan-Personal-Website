@@ -806,6 +806,79 @@ test("portrait touch pans the room without opening a station", { timeout: 240000
   }
 });
 
+test("two-finger pinch zooms the overview only and leaves the dock and one-finger pan usable", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const t = await touchSession(page);
+    const dock = page.locator("[data-room-rail]");
+    const initialDock = await dock.boundingBox();
+    const cabinet = () => at(page, "wheel-station-arcade");
+    const initial = await cabinet();
+    const canvas = page.locator("[data-room] canvas");
+    const touchAction = () => canvas.evaluate((el) => getComputedStyle(el).touchAction);
+    assert.equal(await touchAction(), "none");
+
+    await t.down(11, 118, 470);
+    await t.down(12, 272, 470);
+    await t.move(11, 62, 470);
+    await t.move(12, 328, 470);
+    await page.waitForFunction((x) => window.__roomScreenOf("wheel-station-arcade")[0] < x - 65, initial[0]);
+    await t.up(11);
+    await t.up(12);
+    assert.equal(await attr(page, "station"), "overview", "pinching does not commit a station");
+    assert.deepEqual(await dock.boundingBox(), initialDock, "camera zoom does not scale HTML");
+
+    await t.down(13, 62, 470);
+    await t.down(14, 328, 470);
+    await t.move(13, 162, 470);
+    await t.move(14, 228, 470);
+    await t.up(13);
+    await t.up(14);
+    await page.waitForFunction((x) => window.__roomScreenOf("wheel-station-arcade")[0] > x + 40, initial[0]);
+    const left = await cabinet();
+    await t.down(15, 70, 280);
+    await t.move(15, 120, 280);
+    await t.move(15, 250, 280);
+    await t.up(15);
+    await page.waitForFunction((x) => window.__roomScreenOf("wheel-station-arcade")[0] > x + 12, left[0]);
+
+    await page.getByRole("button", { name: /^Whiteboard/ }).tap();
+    await page.waitForSelector('[data-room][data-station="whiteboard"][data-settled="true"]');
+    assert.equal(await touchAction(), "pinch-zoom", "station canvas allows native pinch; station panels opt into their own gestures");
+    const board = await at(page, "wheel-station-whiteboard");
+    await t.down(16, 130, 680);
+    await t.down(17, 260, 680);
+    await t.move(16, 50, 680);
+    await t.move(17, 340, 680);
+    await t.up(16);
+    await t.up(17);
+    assert.ok(dist(board, await at(page, "wheel-station-whiteboard")) < 2, "no room zoom while the board is open");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("liquid glass rail is clearer while hovered and transparent again on leave", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const rail = page.locator("[data-room-rail]");
+    const glass = rail.locator(".room-glass");
+    const backdrop = () => glass.evaluate((el) => getComputedStyle(el).backgroundImage);
+    const idle = await backdrop();
+    await rail.hover();
+    await page.waitForFunction((old) => getComputedStyle(document.querySelector("[data-room-rail] .room-glass")).backgroundImage !== old, idle);
+    assert.match(await backdrop(), /0\.94/);
+    await page.mouse.move(10, 10);
+    assert.equal(await backdrop(), idle);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("liquid glass dock is gapless and opens only the released station", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
@@ -825,8 +898,12 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
     const y = Math.round(box.y + box.height / 2);
     const t = await touchSession(page);
     const cabinet = () => at(page, "wheel-station-arcade");
+    const glass = rail.locator(".room-glass");
+    const idle = await glass.evaluate((el) => getComputedStyle(el).backgroundImage);
     const before = await cabinet();
     await t.down(1, x[0], y);
+    await page.waitForSelector("[data-room-rail][data-sliding]");
+    assert.match(await glass.evaluate((el) => getComputedStyle(el).backgroundImage), /0\.94/);
     await page.waitForFunction((x) => Math.abs(window.__roomScreenOf("wheel-station-arcade")[0] - x) > 70 && Math.abs(window.__roomScreenOf("wheel-station-arcade")[0] - innerWidth / 2) < 60 && window.__roomLighting("arcade").beam > 0.9, before[0]);
     const left = await cabinet();
     await t.move(1, x[1], y);
@@ -844,6 +921,7 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
     await t.move(2, x[0], y);
     await t.cancel();
     await page.waitForSelector("[data-room-rail]:not([data-sliding])");
+    assert.equal(await glass.evaluate((el) => getComputedStyle(el).backgroundImage), idle);
     assert.equal(await attr(page, "station"), "overview");
     await page.waitForFunction((x) => Math.abs(window.__roomScreenOf("wheel-station-arcade")[0] - x) < 2, before[0]);
     await t.down(3, x[0], y);

@@ -14,12 +14,12 @@ import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
 import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
-import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, surfaceFor, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, poseFor, type StationId } from "./stations";
+import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, surfaceFor, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { pickerControls } from "./arcadePicker";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
-import { pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
+import { cancelPointerClaim, pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
 import { frameUrl } from "@/content/room-embed";
 
 const hand = Caveat({ subsets: ["latin"], weight: ["500", "700"], display: "swap" });
@@ -146,8 +146,8 @@ class SceneBoundary extends Component<{ onRetry: () => void; children: ReactNode
   }
 }
 
-/** Overview turn from a touch pan: the goal yaw (radians) and whether a finger is turning it. */
-type Pan = { yaw: number; active: boolean };
+/** Overview-only touch camera targets; zoom 1 is the authored view. */
+type Pan = { yaw: number; zoom: number; active: boolean };
 
 type RigProps = {
   station: StationId | null;
@@ -179,12 +179,12 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
     }
     return { position, target };
   }, [station, scrubStation, size.width, size.height]);
-  const yawLimit = useMemo(() => overviewYawLimit(size.width, size.height), [size.width, size.height]);
-  const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; yaw: number; reported: number } | null>(null);
+  const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; yaw: number; zoom: number; reported: number } | null>(null);
   const parallax = useRef(new THREE.Vector2());
   const ambientTime = useRef(0);
+  const limits = useRef({ width: 0, height: 0, zoom: 0, yaw: 0 });
   useFrame(({ pointer }, delta) => {
-    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), yaw: 0, reported: -1 });
+    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), yaw: 0, zoom: 1, reported: -1 });
     // Holds still while a prop or lamp is dragged, so the drag plane does not slide.
     if (!useRoom.getState().dragging && !pan.current.active) {
       parallax.current.lerp(pointer, 1 - Math.exp(-Math.min(delta, 1) * 6));
@@ -197,15 +197,31 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
     s.look.lerp(goal.target, k);
     // A station faces its surface; a rotation or resize keeps the overview's turn inside the room.
     const p = pan.current;
-    p.yaw = station ? 0 : Math.min(yawLimit, Math.max(-yawLimit, p.yaw));
+    const limit = limits.current;
+    if (limit.width !== size.width || limit.height !== size.height || limit.zoom !== p.zoom) {
+      limit.width = size.width;
+      limit.height = size.height;
+      limit.zoom = p.zoom;
+      limit.yaw = overviewYawLimit(size.width, size.height, FOV, p.zoom);
+    }
+    p.yaw = station ? 0 : Math.min(limit.yaw, Math.max(-limit.yaw, p.yaw));
     const yaw = scrubStation ? 0 : p.yaw;
-    s.yaw += (yaw - s.yaw) * (reduced ? 1 : 1 - Math.exp(-dt * (p.active || scrubStation ? 14 : 3.4)));
+    const zoom = station || scrubStation ? 1 : p.zoom;
+    const aim = reduced ? 1 : 1 - Math.exp(-dt * (p.active || scrubStation ? 14 : 3.4));
+    s.yaw += (yaw - s.yaw) * aim;
+    // Holding an object locks the view against its drag plane, even if the zoom was settling.
+    if (!useRoom.getState().dragging) s.zoom += (zoom - s.zoom) * aim;
     const near = s.base.distanceToSquared(goal.position) < 1e-4 && s.look.distanceToSquared(goal.target) < 1e-4 &&
-      Math.abs(s.yaw - yaw) < 1e-3;
+      Math.abs(s.yaw - yaw) < 1e-3 && Math.abs(s.zoom - zoom) < 1e-3;
     if (near) {
       s.base.copy(goal.position);
       s.look.copy(goal.target);
       s.yaw = yaw;
+      s.zoom = zoom;
+    }
+    if (camera.zoom !== s.zoom) {
+      camera.zoom = s.zoom;
+      camera.updateProjectionMatrix();
     }
     camera.position.copy(s.base);
     // Overview only: a slow breathing drift and a little pointer parallax. Never with reduced motion.
@@ -514,14 +530,18 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     return () => root.removeEventListener("wheel", onWheel);
   }, [touch, ready, lost, openStation, overview]);
 
-  // Touch pan: one finger sliding sideways on the scene turns the overview, where it crops the room.
-  const pan = useRef<Pan>({ yaw: 0, active: false });
+  // One finger pans the cropped overview; two fingers change its optical zoom.
+  const pan = useRef<Pan>({ yaw: 0, zoom: 1, active: false });
   useEffect(() => {
     const root = roomRoot.current;
     if (!root || !ready || lost) return;
-    let drag: { id: number; x: number; y: number; yaw: number; on: boolean } | null = null;
+    type Finger = { id: number; x: number; y: number };
+    const fingers = new Map<number, Finger>();
+    let drag: (Finger & { yaw: number; on: boolean }) | null = null;
+    let pinch: { pair: [Finger, Finger]; distance: number; zoom: number } | null = null;
+    let pinched = false;
     let interrupted: number | null = null;
-    const stop = () => {
+    const stopDrag = () => {
       if (drag?.on) {
         interrupted = drag.id;
         suppressClick();
@@ -529,40 +549,83 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       drag = null;
       pan.current.active = false;
     };
-    // Bubble phase: the scene's own handler (inside the root) has already run, so a prop or
-    // lamp under the finger has claimed the pointer before this sees it.
-    const down = (e: PointerEvent) => {
-      if (drag) return stop(); // a second finger: not a one-finger pan
-      const canvas = wheelScene.current?.canvas;
-      if (!canvas || e.target !== canvas || e.pointerType === "mouse" || !e.isPrimary || stationRef.current !== null ||
-        pointerClaimed(e.pointerId) || overviewYawLimit(canvas.clientWidth, canvas.clientHeight) === 0) return;
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: pan.current.yaw, on: false };
+    const stop = () => {
+      stopDrag();
+      fingers.clear();
+      pinch = null;
+      pinched = false;
     };
-    // Capture phase, so while the room turns the scene sees no hover and the parallax holds.
+    const separation = ([first, second]: [Finger, Finger]) => Math.hypot(first.x - second.x, first.y - second.y);
+    // Capture the second finger before it could interact with a prop. The first finger's
+    // handler may have claimed a prop tap, which we cancel before it becomes a pinch.
+    const secondDown = (e: PointerEvent) => {
+      const canvas = wheelScene.current?.canvas;
+      if (!canvas || e.target !== canvas || e.pointerType !== "touch" || !fingers.size ||
+        stationRef.current !== null || useRoom.getState().dragging) return;
+      e.stopPropagation();
+      const finger = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      fingers.set(e.pointerId, finger);
+      if (pinched || fingers.size !== 2) return;
+      const [first, second] = [...fingers.values()];
+      cancelPointerClaim(first.id);
+      stopDrag();
+      const pair: [Finger, Finger] = [first, second];
+      pinch = { pair, distance: Math.max(12, separation(pair)), zoom: pan.current.zoom };
+      pinched = pan.current.active = true;
+      canvas.setPointerCapture(first.id);
+      canvas.setPointerCapture(second.id);
+      setHovered(null);
+    };
+    // Bubble: touchable meshes have already had the chance to claim this pointer.
+    const down = (e: PointerEvent) => {
+      const canvas = wheelScene.current?.canvas;
+      if (!canvas || e.target !== canvas || e.pointerType !== "touch" || !e.isPrimary || stationRef.current !== null) return;
+      const finger = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      fingers.set(e.pointerId, finger);
+      if (!pointerClaimed(e.pointerId) && overviewYawLimit(canvas.clientWidth, canvas.clientHeight, FOV, pan.current.zoom) > 0) {
+        drag = { ...finger, yaw: pan.current.yaw, on: false };
+      }
+    };
+    // A pinched finger never starts a pan when the other lifts; both must leave first.
     const move = (e: PointerEvent) => {
       const canvas = wheelScene.current?.canvas;
-      if (!drag || e.pointerId !== drag.id || !canvas) return;
+      const finger = fingers.get(e.pointerId);
+      if (!canvas || !finger) return;
       if (stationRef.current !== null) return stop();
+      finger.x = e.clientX;
+      finger.y = e.clientY;
+      if (pinched) {
+        e.stopPropagation();
+        if (pinch) pan.current.zoom = pinchZoom(pinch.zoom, pinch.distance, separation(pinch.pair));
+        return;
+      }
+      if (!drag || e.pointerId !== drag.id) return;
       if (!drag.on) {
         const dx = e.clientX - drag.x;
         const dy = e.clientY - drag.y;
         if (Math.hypot(dx, dy) < 10) return; // a tap still taps
-        if (Math.abs(dx) < Math.abs(dy) * 1.2) return stop(); // vertical: not a pan
+        if (Math.abs(dx) < Math.abs(dy) * 1.2) return stopDrag(); // vertical: not a pan
         drag.on = pan.current.active = true;
         canvas.setPointerCapture(e.pointerId);
         drag.x = e.clientX; // start from here: no jump by the slop
         setHovered(null);
       }
       e.stopPropagation();
-      pan.current.yaw = dragYaw(drag.yaw, e.clientX - drag.x, canvas.clientWidth, canvas.clientHeight);
+      pan.current.yaw = dragYaw(drag.yaw, e.clientX - drag.x, canvas.clientWidth, canvas.clientHeight, FOV, pan.current.zoom);
     };
     const up = (e: PointerEvent) => {
-      if (drag?.id === e.pointerId) stop();
+      if (drag?.id === e.pointerId) stopDrag();
       if (interrupted === e.pointerId) {
         suppressClick();
         if (e.type !== "lostpointercapture") interrupted = null;
       }
+      if (fingers.delete(e.pointerId) && pinched) {
+        suppressClick();
+        if (pinch?.pair.some(({ id }) => id === e.pointerId)) pinch = null;
+        if (!fingers.size) pinched = pan.current.active = false;
+      }
     };
+    root.addEventListener("pointerdown", secondDown, true);
     root.addEventListener("pointerdown", down);
     root.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", up);
@@ -570,6 +633,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     root.addEventListener("lostpointercapture", up);
     window.addEventListener("resize", stop);
     return () => {
+      root.removeEventListener("pointerdown", secondDown, true);
       root.removeEventListener("pointerdown", down);
       root.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up);
@@ -728,8 +792,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           dpr={quality === "high" ? [1, 2] : quality === "low" ? [1, 1.5] : 1}
           gl={{ antialias: quality !== "minimal", powerPreference: "high-performance", stencil: false }}
           camera={{ fov: FOV, near: 0.05, far: 40, position: [0, 2, 4] }}
-          // Drags on props and lamps must not turn into browser pans or zooms.
-          style={{ touchAction: "none" }}
+          // The room owns overview gestures; an open station leaves native page pinch alone.
+          style={{ touchAction: station === null ? "none" : "pinch-zoom" }}
           frameloop={!compiled ? "never" : paused ? "demand" : "always"}
           onCreated={({ gl, scene, camera }) => {
             gl.toneMappingExposure = 1.1;
@@ -924,7 +988,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         <p data-room-hint className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/70 max-sm:top-[calc(max(12px,env(safe-area-inset-top))+52px)] max-sm:px-3 [@media(max-height:420px)]:hidden">
           {touch ? (
             <>
-              Tap a station
+              Tap a station · Pinch to zoom
               {/* Only where the overview crops the room (see overviewYawLimit) does a drag turn it. */}
               <span className="hidden [@media(max-aspect-ratio:3/2)]:inline"> · Drag to look around</span>
             </>
