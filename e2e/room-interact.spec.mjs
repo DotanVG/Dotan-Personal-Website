@@ -1173,6 +1173,8 @@ test("computer shows idle artwork and opens the workspace in one tap", { timeout
       await projects.waitFor();
       await page.waitForFunction(() => document.activeElement?.id === "desk-tab-projects");
       assert.equal(await panel.locator("[data-desk-welcome]").count(), 0);
+      // Focus is set in React; the projection marks orientation on the next render frame.
+      await page.waitForFunction(() => document.querySelector('[data-room-panel="computer"]')?.dataset.deskOrientation === "landscape");
       assert.equal(await panel.getAttribute("data-desk-orientation"), "landscape");
       const github = page.getByRole("tab", { name: "GitHub", exact: true });
       await github.tap();
