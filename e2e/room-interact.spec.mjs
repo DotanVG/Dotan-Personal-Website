@@ -558,7 +558,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
       const origin = "https://react-node-url-mdata-fetch-dotanv.netlify.app";
       let visits = 0;
       await openRoom(page);
-      assert.equal(await page.locator("[data-desk-presentation]").count(), 0, "neither desk nor frame mounts before it is opened");
+      assert.equal(await page.locator("[data-desk-presentation] iframe").count(), 0, "no frame mounts before the workspace opens");
       // openRoom installs a generic game/project stub. Register the dedicated fixture last.
       await page.route(origin + "/**", (route) => {
         visits += 1;
@@ -1141,6 +1141,77 @@ test("GitHub profile fits the actual computer screen across orientation and desk
     }
   }
 });
+
+
+test("computer shows idle artwork and opens the workspace in one tap", { timeout: 240000 }, async () => {
+  for (const browserName of ["chromium", "webkit"]) {
+    const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce", browserName });
+    try {
+      await openRoom(page);
+      const desk = page.getByRole("button", { name: /^Computer:/ });
+      const overview = page.locator("[data-desk-presentation=preview][data-desk-position=preview]");
+      const panel = page.locator('[data-room-panel="computer"]');
+      const welcome = overview.locator("[data-desk-welcome]");
+      await welcome.waitFor();
+      assert.equal(await overview.getAttribute("inert"), "");
+      assert.equal(await welcome.locator("button,iframe,input,form").count(), 0, "the idle monitor mounts local artwork, not a login");
+      assert.equal(await welcome.locator("h2").textContent(), "Dotan Veretzky");
+      const avatar = welcome.locator("img");
+      await avatar.evaluate((element) => element.decode());
+      assert.equal(await avatar.evaluate((el) => getComputedStyle(el).borderRadius), "50%");
+      assert.equal(await welcome.evaluate((el) => el.clientHeight > el.clientWidth), true);
+      await shot(page, `room-desk-welcome-${browserName}-portrait`);
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForFunction(() => {
+        const el = document.querySelector("[data-desk-welcome]");
+        return el && el.clientWidth > el.clientHeight;
+      });
+      await shot(page, `room-desk-welcome-${browserName}-landscape`);
+      await desk.tap();
+      const projects = page.getByRole("tab", { name: "Projects", exact: true });
+      await projects.waitFor();
+      await page.waitForFunction(() => document.activeElement?.id === "desk-tab-projects");
+      assert.equal(await panel.locator("[data-desk-welcome]").count(), 0);
+      assert.equal(await panel.getAttribute("data-desk-orientation"), "landscape");
+      const github = page.getByRole("tab", { name: "GitHub", exact: true });
+      await github.tap();
+      const back = page.getByRole("button", { name: "Back", exact: true });
+      await back.tap();
+      await overview.locator("#desk-tab-github").waitFor();
+      assert.equal(await overview.locator("#desk-tab-github").getAttribute("aria-selected"), "true");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await desk.tap();
+      await github.waitFor();
+      assert.equal(await github.getAttribute("aria-selected"), "true");
+      assert.equal(await panel.getAttribute("data-desk-orientation"), "portrait");
+      assert.equal(await panel.locator("[data-desk-welcome]").count(), 0);
+      assert.deepEqual(realErrors(logs), []);
+    } finally {
+      await browser.close();
+    }
+  }
+});
+
+test("computer resets its workspace after Reset room", { timeout: 240000 }, async () => {
+  const { browser, page } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const desk = page.getByRole("button", { name: /^Computer:/ });
+    await desk.click();
+    await page.getByRole("tab", { name: "GitHub", exact: true }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+    await drag(page, await at(page, "ball"), [220, -40]);
+    await page.waitForSelector('[data-room-reset="shown"]');
+    await page.getByRole("button", { name: "Reset room", exact: true }).click();
+    await page.locator("[data-desk-presentation=preview] [data-desk-welcome]").waitFor();
+    await desk.click();
+    assert.equal(await page.getByRole("tab", { name: "Projects", exact: true }).getAttribute("aria-selected"), "true");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("phone computer screen pivots and keeps its desktop tab on rotation", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
   try {

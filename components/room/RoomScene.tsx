@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { LoadingScreen } from "./LoadingScreen";
 import { RoomAudio } from "./RoomAudio";
+import { DeskWelcome } from "./DeskWelcome";
 import dynamic from "next/dynamic";
 import { createQualityGovernor, gpuTier, type Quality } from "./quality";
 import { Room, type Fonts } from "./Room";
@@ -316,7 +317,7 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
 }
 
 /** Fit the existing desk DOM onto the physical monitor in perspective, without remounting it. */
-function DeskMonitorTracker({ active, preview, panel }: { active: boolean; preview: boolean; panel: React.RefObject<HTMLDivElement | null> }) {
+function DeskMonitorTracker({ active, unlocked, panel }: { active: boolean; unlocked: boolean; panel: React.RefObject<HTMLDivElement | null> }) {
   const viewport = useRef<{ width: number; height: number } | null>(null);
   const projection = useMemo(() => ({ matrix: new THREE.Matrix4(), a: new THREE.Vector4(), b: new THREE.Vector4(), c: new THREE.Vector4() }), []);
   useFrame(({ camera, size }) => {
@@ -328,12 +329,18 @@ function DeskMonitorTracker({ active, preview, panel }: { active: boolean; previ
       el.dataset.deskPosition = "active";
       return;
     }
-    const box = viewport.current;
-    if (!preview || !box?.width || !box.height) {
+    const { center: [x, y, z], w, h } = surfaceFor("computer", size.width, size.height);
+    // The idle portrait needs a nominal rendering size before the desk first opens.
+    // Once open, keep the actual viewport so a live workspace never reflows in the overview.
+    const box = unlocked && viewport.current?.width && viewport.current.height ? viewport.current : { width: 620 * w / Math.max(w, h), height: 620 * h / Math.max(w, h) };
+    if (!box?.width || !box.height) {
       delete el.dataset.deskPosition;
       return;
     }
-    const { center: [x, y, z], w, h } = surfaceFor("computer", size.width, size.height);
+    if (box !== viewport.current) {
+      el.style.width = `${box.width}px`;
+      el.style.height = `${box.height}px`;
+    }
     camera.updateMatrixWorld();
     const { matrix, a, b, c } = projection;
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -411,7 +418,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     setArcadeGame(null);
   }, []);
   const [deskProject, setDeskProject] = useState<Game | null>(null);
-  const [deskActivated, setDeskActivated] = useState(false);
+  const [deskUnlocked, setDeskUnlocked] = useState(false);
   const game = open ? (station === "arcade" ? arcadeGame : station === "computer" ? deskProject : null) : null;
   const closeGame = useCallback(() => {
     if (station === "arcade") stopArcade();
@@ -478,7 +485,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
 
   const openStation = useCallback(
     (s: StationId) => {
-      if (s === "computer") setDeskActivated(true);
+      if (s === "computer") setDeskUnlocked(true);
       go(s, true);
       trackEvent("room_station", { station: s });
     },
@@ -908,7 +915,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
           <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} embedded={!!arcadeGame} roomClean={roomClean} />
           <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} roomClean={roomClean} />
-          <DeskMonitorTracker active={deskInteractive} preview={deskActivated && !deskInteractive} panel={deskPanel} />
+          <DeskMonitorTracker active={deskInteractive} unlocked={deskUnlocked} panel={deskPanel} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
           <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={scrubStation ?? (touch ? station ?? glow : glow)} onHover={setHovered} onSelect={openStation} />
           <DebugProbe />
@@ -948,31 +955,33 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         </div>
       )}
 
-      {/* Keep the browser and native desktop mounted across station changes without moving their DOM. */}
-      {deskActivated && (
-        <div
-          ref={deskPanel}
-          data-room-panel={deskInteractive ? "computer" : undefined}
-          data-desk-presentation={deskInteractive ? "active" : "preview"}
-          role="region"
-          aria-label={STATION_LABEL.computer}
-          tabIndex={-1}
-          inert={!deskInteractive}
-          aria-hidden={!deskInteractive || undefined}
-          className={cn("absolute left-0 top-0 origin-top-left overflow-hidden outline-none", deskInteractive ? "z-20" : "pointer-events-none z-10")}
-          style={{ width: 0, height: 0 }}
-        >
+      {/* Before first use only the local sign-in screen is mounted. Keep an opened workspace in place. */}
+      <div
+        ref={deskPanel}
+        data-room-panel={deskInteractive ? "computer" : undefined}
+        data-desk-presentation={deskInteractive ? "active" : "preview"}
+        role="region"
+        aria-label={STATION_LABEL.computer}
+        tabIndex={-1}
+        inert={!deskInteractive}
+        aria-hidden={!deskInteractive || undefined}
+        className={cn("absolute left-0 top-0 origin-top-left overflow-hidden outline-none", deskInteractive ? "z-20" : "pointer-events-none z-10")}
+        style={{ width: 0, height: 0 }}
+      >
+        {deskUnlocked ? (
           <div data-desk-view hidden={!!deskProject} inert={!!deskProject} className="h-full w-full">
             <ComputerPanel onPick={setDeskProject} />
           </div>
-          {/* The user-opened frame is also the physical monitor preview; never mount a second copy. */}
-          {deskProject && (
-            <div data-desk-view className="h-full w-full">
-              <EmbedPlayer item={deskProject} isGame={false} onClose={closeGame} />
-            </div>
-          )}
-        </div>
-      )}
+        ) : (
+          <DeskWelcome />
+        )}
+        {/* The user-opened frame is also the physical monitor preview; never mount a second copy. */}
+        {deskProject && (
+          <div data-desk-view className="h-full w-full">
+            <EmbedPlayer item={deskProject} isGame={false} onClose={closeGame} />
+          </div>
+        )}
+      </div>
 
       <nav
         aria-label="Room stations"
@@ -1051,7 +1060,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       {/* Reset (STEVE-SPEC §2): only once something in the room changed, never over a station panel. */}
       <button
         type="button"
-        onClick={() => { resetRoom(); setDeskProject(null); setDeskActivated(false); stopArcade(); overview(); }}
+        onClick={() => { resetRoom(); setDeskProject(null); setDeskUnlocked(false); stopArcade(); overview(); }}
         aria-label="Reset room"
         title="Reset room"
         tabIndex={changed && !showPanel ? 0 : -1}
