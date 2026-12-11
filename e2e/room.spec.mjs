@@ -288,8 +288,6 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
         contentType: "text/html",
         body: '<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;background:#f7dfad"><button style="min-height:44px" onclick="this.textContent=&quot;Tapped&quot;">Top edge</button></body>',
       }));
-      const clean = page.getByRole("button", { name: "Clean view" });
-      const nav = page.getByRole("navigation", { name: "Room stations" });
       for (const kind of ["computer", "arcade"]) {
         await page.getByRole("button", {name: new RegExp("^" + kind + ":", "i")}).tap();
         await page.getByRole("button", {name: kind === "arcade" ? "Count Dawn" : "Open project", exact: true}).tap();
@@ -313,7 +311,11 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
             return f && c && dock && f.top >= c.bottom - 1 && f.right <= width + 1 && f.bottom <= dock.top + 1 &&
               (kind !== "arcade" || width < 640 || (f.width >= 400 && f.height >= 200));
           }, {kind,width,height}, { timeout: 6000 }).catch(async (err) => { throw new Error(JSON.stringify({browserName,kind,width,height,frame:await iframe.boundingBox(),chrome:await chrome.boundingBox(),viewport:await page.evaluate(() => [innerWidth, innerHeight, document.querySelector("canvas").getBoundingClientRect().toJSON()]),station:await station.evaluate(e=>[e.style.cssText,e.getBoundingClientRect().toJSON(),getComputedStyle(e.firstElementChild).gridTemplateRows])}), {cause:err}); });
-          const [c,f,n,cleanBounds] = await Promise.all([chrome.boundingBox(),iframe.boundingBox(),nav.boundingBox(),clean.boundingBox()]);
+          // Read all rectangles in the same frame; separate WebKit locator calls can straddle a resize paint.
+          const [c,f,n,cleanBounds] = await page.evaluate((kind) => {
+            const root = document.querySelector('[data-room-panel="'+kind+'"]');
+            return [root.querySelector("[data-embed-chrome]"), root.querySelector("iframe"), document.querySelector('[aria-label="Room stations"]'), document.querySelector('[aria-label="Room stations"] button')].map((e) => e.getBoundingClientRect().toJSON());
+          }, kind);
           assert.ok(c && f && n && cleanBounds);
           assert.ok(c.y + c.height <= f.y + 1 && f.y + f.height <= n.y + 1, JSON.stringify({browserName,kind,width,c,f,n}));
           if(width === 390) assert.ok(cleanBounds.y + cleanBounds.height < c.y, "portrait room controls clear the embed toolbar");
