@@ -217,7 +217,9 @@ export function monitorScreen(sans: string) {
 export function arcadeScreen(mono: string) {
   const [c, g] = canvas(640, 480);
   const t = tex(c);
-  const draw = (imgs: (HTMLImageElement | null)[]) => {
+  let scanlines = true;
+  let imgs: (HTMLImageElement | null)[] = [];
+  const draw = () => {
     g.fillStyle = "#07060d";
     g.fillRect(0, 0, 640, 480);
     const cw = 300;
@@ -246,11 +248,18 @@ export function arcadeScreen(mono: string) {
     g.fillText("PRESS START", 320, 448);
     g.textAlign = "left";
     // Scanlines.
-    g.fillStyle = "rgba(0,0,0,0.22)";
-    for (let y = 0; y < 480; y += 3) g.fillRect(0, y, 640, 1);
+    if (scanlines) {
+      g.fillStyle = "rgba(0,0,0,0.22)";
+      for (let y = 0; y < 480; y += 3) g.fillRect(0, y, 640, 1);
+    }
     t.needsUpdate = true;
   };
-  draw([]);
-  void Promise.all(games.map((game) => (game.image ? loadImage(sizedSrc(game.image.src, 384)).catch(() => null) : Promise.resolve(null)))).then(draw);
+  t.userData.setScanlines = (value: boolean) => {
+    if (value === scanlines) return;
+    scanlines = value;
+    draw();
+  };
+  draw();
+  void Promise.all(games.map((game) => (game.image ? loadImage(sizedSrc(game.image.src, 384)).catch(() => null) : Promise.resolve(null)))).then((images) => { imgs = images; draw(); });
   return t;
 }
