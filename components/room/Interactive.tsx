@@ -379,7 +379,7 @@ function LavaLamp({ m, reduced }: { m: PropMats; reduced: boolean }) {
       <mesh position-y={0.103} material={m.lavaMetal} castShadow>
         <cylinderGeometry args={[0.019, 0.031, 0.038, 20]} />
       </mesh>
-      <pointLight name="lava-amber-light" position={[-0.023, -0.011, 0.07]} color="#ff9a49" intensity={0.9} distance={0.80} decay={2} />
+      <pointLight name="lava-amber-light" position={[-0.023, -0.011, 0.07]} color="#ff9342" intensity={0.72} distance={0.80} decay={2} />
     </group>
   );
 }
@@ -434,7 +434,7 @@ function PropMesh({ kind, m, reduced }: { kind: PropDef["kind"]; m: PropMats; re
       );
     case "controller":
       return (
-        <group position-y={-0.010}>
+        <group position-y={-0.012} scale={1.2}>
           {/* Shell: flattened ellipsoid, face up (+y), grips toward the player (+z). */}
           <mesh scale={[0.062, 0.017, 0.038]} material={m.pad} castShadow>
             <sphereGeometry args={[1, 32, 16]} />

@@ -244,10 +244,27 @@ test("tabletop controller and lava lamp stay above the dock and the lamp can be 
       const p = window.__roomScreenOf("desk-lava-lamp");
       return p && Math.hypot(p[0] - x, p[1] - y) < 1;
     }, home);
+    const pad = await at("controller");
+    await t.down(2, pad[0], pad[1]);
+    for (let i = 1; i <= 8; i++) {
+      await t.move(2, pad[0] - i * 4, pad[1] - i * 6);
+      await sleep(35);
+    }
+    await t.up(2);
+    await page.waitForFunction(([x, y]) => {
+      const p = window.__roomScreenOf("controller");
+      return p && Math.hypot(p[0] - x, p[1] - y) > 12;
+    }, pad);
+    await page.getByRole("button", { name: "Reset room" }).tap();
+    await page.waitForFunction(([x, y]) => {
+      const p = window.__roomScreenOf("controller");
+      return p && Math.hypot(p[0] - x, p[1] - y) < 1;
+    }, pad);
     await shot(page, "table-props-landscape");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForFunction(() => innerWidth === 390 && Math.abs(window.__roomScreenOf("controller")[0] - 195) < 150);
     for (const name of ["controller", "desk-lava-lamp"]) assert.ok(await contains(await at(name)), name + " remains visible in portrait");
+    await sleep(250);
     await shot(page, "table-props-portrait");
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }

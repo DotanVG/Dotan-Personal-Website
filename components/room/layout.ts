@@ -14,7 +14,7 @@ export const PROPS: PropDef[] = [
   { id: "cube", kind: "cube", home: [1.02, DESK_Y + 0.03, -2.26], r: 0.03, yaw: 0.35, label: "puzzle cube" },
   { id: "can", kind: "can", home: [-0.36, DESK_Y + 0.062, -2.3], r: 0.045, yaw: 0, label: "soda can" },
   { id: "ball", kind: "ball", home: [-0.7, 0.11, -1.2], r: 0.11, yaw: 0, label: "ball" },
-  { id: "controller", kind: "controller", home: [0.77, DESK_Y + 0.045, -2.238], r: 0.045, yaw: -0.4, label: "game controller" },
+  { id: "controller", kind: "controller", home: [0.77, DESK_Y + 0.054, -2.238], r: 0.054, yaw: -0.4, label: "game controller" },
   { id: "desk-lava-lamp", kind: "lava", home: [0.99, DESK_Y + 0.125, -2.72], r: 0.125, yaw: 0, label: "lava lamp" },
   { id: "duck", kind: "duck", home: arcadeToWorld([0.17, 1.92 + 0.055, -0.12]), r: 0.055, yaw: ARCADE.rotY + 0.5, label: "rubber duck" },
 ];
