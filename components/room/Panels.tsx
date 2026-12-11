@@ -11,12 +11,15 @@ import { site } from "@/content/site";
 import { cn } from "@/lib/cn";
 import { deskLinks, deskProjects, games, type Game } from "./games";
 import { createMapper, isArcadeKey } from "./arcadeInput";
+import { ArcadePickerControls } from "./ArcadePickerControls";
+import { movePicker, pickerStep, type PickerDirection } from "./arcadePicker";
 import { useRoom } from "./roomStore";
 import { WhiteboardMarker } from "./WhiteboardMarker";
 
 const years = (start: string, end: string) => (start === end ? start : `${start} – ${end}`);
 
 export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
+  const [selected, setSelected] = useState(0);
   const list = useRef<HTMLUListElement>(null);
   const setArcade = useRoom((st) => st.setArcade);
   // The cabinet's stick and buttons follow the picker's keys and taps too.
@@ -27,15 +30,16 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
     if (isArcadeKey(e.code) && !(down && e.repeat)) press(e.code, down);
     if (!down) return;
     // Arrow keys move through the 2-column grid, like a cabinet menu.
-    const step = ({ ArrowRight: 1, ArrowLeft: -1, ArrowDown: 2, ArrowUp: -2 } as Record<string, number>)[e.key];
+    if (!Object.hasOwn(pickerStep, e.key)) return;
     const items = [...(list.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
     const i = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (step && i >= 0) {
+    if (i >= 0) {
       e.preventDefault();
-      items[(i + step + items.length) % items.length]?.focus();
+      items[movePicker(i, e.key as PickerDirection, items.length)]?.focus({ preventScroll: true });
     }
   };
   return (
+    <>
     <div className="room-crt flex h-full w-full flex-col overflow-hidden rounded-[2.5%] bg-[#07060d] p-[3%] font-mono text-white">
       <h2 className="text-center text-[clamp(12px,2.4cqw,20px)] font-bold uppercase tracking-[0.3em] text-[#3ae8ff] [text-shadow:0_0_12px_#3ae8ff]">
         Select a game
@@ -59,11 +63,14 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
             <button
               type="button"
               data-autofocus={i === 0 || undefined}
+              data-cabinet-selected={i === selected || undefined}
+              onFocus={() => setSelected(i)}
               onClick={() => onPick(g)}
               onPointerDown={() => press("Space", true)}
               onPointerUp={() => press("Space", false)}
               onPointerLeave={() => press("Space", false)}
-              className="group relative block aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#2b1055] to-[#0b6e78] text-left outline-none transition hover:border-[#3ae8ff] focus-visible:border-[#3ae8ff] focus-visible:ring-2 focus-visible:ring-[#3ae8ff]/70"
+              onPointerCancel={() => press("Space", false)}
+              className="group relative block aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#2b1055] to-[#0b6e78] text-left outline-none transition hover:border-[#3ae8ff] focus-visible:border-[#3ae8ff] focus-visible:ring-2 focus-visible:ring-[#3ae8ff]/70 data-[cabinet-selected=true]:border-[#3ae8ff] data-[cabinet-selected=true]:ring-2 data-[cabinet-selected=true]:ring-inset data-[cabinet-selected=true]:ring-[#3ae8ff]/80"
             >
               {g.image ? (
                 <Image src={g.image.src} alt="" fill sizes="(min-width: 1024px) 32vw, 45vw" className="object-cover opacity-90 transition group-hover:scale-[1.03] group-hover:opacity-100 group-focus-visible:opacity-100" />
@@ -80,6 +87,8 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
         ))}
       </ul>
     </div>
+    <ArcadePickerControls move={(direction) => setSelected((i) => movePicker(i, direction, games.length))} press={press} confirm={() => onPick(games[selected])} />
+    </>
   );
 }
 

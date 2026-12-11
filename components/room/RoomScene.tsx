@@ -16,6 +16,7 @@ import { initialTravel, roomTravel } from "./room-travel";
 import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, surfaceFor, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, poseFor, type StationId } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
+import { pickerControls } from "./arcadePicker";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
 import { pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
 import { frameUrl } from "@/content/room-embed";
@@ -212,7 +213,7 @@ function CameraRig({ station, generation, reduced, pan, onArrive }: RigProps) {
 
 const corner = new THREE.Vector3();
 /** Pins the open panel to the station surface's on-screen rectangle. */
-function PanelTracker({ station, panel }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null> }) {
+function PanelTracker({ station, panel, picker = false }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null>; picker?: boolean }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   useFrame(() => {
@@ -240,6 +241,22 @@ function PanelTracker({ station, panel }: { station: StationId | null; panel: Re
     el.style.transform = `translate(${r.left}px, ${r.top}px)`;
     el.style.width = `${r.width}px`;
     el.style.height = `${r.height}px`;
+    if (picker) {
+      // Native touch targets move with the cabinet hardware, rather than floating in the CRT.
+      let previousX = 0;
+      let minGap = 44;
+      for (let i = 0; i < pickerControls.length; i++) {
+        corner.set(...pickerControls[i]).project(camera);
+        const x = ((corner.x + 1) / 2) * size.width - r.left;
+        const y = ((1 - corner.y) / 2) * size.height - r.top;
+        if (i > 1) minGap = Math.min(minGap, Math.abs(x - previousX));
+        previousX = x;
+        el.style.setProperty(`--cabinet-x-${i}`, `${x}px`);
+        el.style.setProperty(`--cabinet-y-${i}`, `${y}px`);
+      }
+      el.style.setProperty("--cabinet-button-size", `${minGap}px`);
+      el.style.setProperty("--cabinet-controls-visible", "visible");
+    }
   });
   return null;
 }
@@ -732,7 +749,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         >
           <CameraRig station={station} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
-          <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} />
+          <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} />
           <PanelTracker station={deskActive ? "computer" : null} panel={deskPanel} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
           <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={touch ? (slide === null ? station ?? glow : STATIONS[slide]) : glow} onHover={setHovered} onSelect={openStation} />

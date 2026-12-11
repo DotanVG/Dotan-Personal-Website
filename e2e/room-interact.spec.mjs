@@ -317,6 +317,59 @@ test("arcade: the picker and the running game move the cabinet's stick and butto
   }
 });
 
+
+test("touch arcade cabinet: joystick highlights games and each physical button can launch", { timeout: 240000 }, async () => {
+  for (const [width, height, action] of [[390, 844, 4], [844, 390, 1]]) {
+    const { browser, page, logs } = await launch({ width, height, mobile: true, reducedMotion: "reduce" });
+    try {
+      await openRoom(page);
+      const touch = await touchSession(page);
+      await page.getByRole("button", { name: /^Arcade/ }).tap();
+      const panel = page.locator('[data-room-panel="arcade"]');
+      const selected = panel.locator('[data-cabinet-selected="true"]');
+      const tiles = panel.locator("ul button");
+      const joystick = panel.locator("[data-cabinet-joystick]");
+      await joystick.waitFor();
+      const initial = (await selected.textContent()).trim();
+      const next = (await tiles.nth(1).textContent()).trim();
+      const down = (await tiles.nth(3).textContent()).trim();
+      assert.equal(initial, (await tiles.nth(0).textContent()).trim());
+      const js = await joystick.boundingBox();
+      const x = js.x + js.width / 2;
+      const y = js.y + js.height / 2;
+      await touch.down(1, x, y);
+      await touch.move(1, x + 26, y);
+      await page.waitForFunction(() => window.__roomArcade().x === 1);
+      assert.equal((await selected.textContent()).trim(), next);
+      // Continuing in the same direction only changes the highlight once.
+      await touch.move(1, x + 35, y);
+      assert.equal((await selected.textContent()).trim(), next);
+      await touch.move(1, x, y);
+      await page.waitForFunction(() => window.__roomArcade().x === 0);
+      await touch.move(1, x, y + 28);
+      await page.waitForFunction(() => window.__roomArcade().y === -1);
+      assert.equal((await selected.textContent()).trim(), down);
+      await touch.up(1);
+      await page.waitForFunction(() => window.__roomArcade().y === 0);
+      assert.equal(await panel.locator("iframe").count(), 0, "moving the joystick alone doesn't launch");
+      const button = panel.locator(`[data-cabinet-button="${action}"]`);
+      const b = await button.boundingBox();
+      await touch.down(2, b.x + b.width / 2, b.y + b.height / 2);
+      await page.waitForFunction((i) => window.__roomArcade().buttons === (1 << (i - 1)), action);
+      await touch.up(2);
+      await panel.locator("[data-game]").waitFor();
+      assert.equal(await panel.locator("[data-game]").getAttribute("data-game"), down);
+      await panel.getByRole("button", { name: "Close game and go back to the game list" }).tap();
+      await tiles.first().tap();
+      await panel.locator("[data-game]").waitFor();
+      assert.equal(await panel.locator("[data-game]").getAttribute("data-game"), initial, "direct touch on game tiles still works");
+      assert.deepEqual(realErrors(logs), []);
+    } finally {
+      await browser.close();
+    }
+  }
+});
+
 test("touch at 844x390: a tap on a prop is only a reaction, a drag moves it; reset sits clear of the dock", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true });
   try {
