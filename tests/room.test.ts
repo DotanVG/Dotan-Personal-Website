@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
+import { EMBED_CHROME_PX, embedChromeRect, FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
 import { frameUrl, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
@@ -259,6 +259,21 @@ test("computer overlay clamps to the projection and never grows into the dock", 
     { left: 8, top: 12, width: 374, height: 748 });
 });
 
+test("embed chrome moves clear of the portrait room controls without growing the physical monitor", () => {
+  const screen = { left: 11, top: 51, width: 368, height: 650 };
+  const shell = embedChromeRect(screen, 844, 66, false);
+  assert.equal(shell.top, 66);
+  assert.equal(shell.top + shell.height, screen.top + screen.height);
+  assert.equal(shell.width, screen.width);
+});
+
+test("landscape arcade keeps its usable game height with a separate toolbar", () => {
+  const screen = { left: 222, top: 20, width: 400, height: 225 };
+  const shell = embedChromeRect(screen, 390, 12, true);
+  assert.ok(shell.top >= 12);
+  assert.equal(shell.height - EMBED_CHROME_PX, screen.height);
+  assert.ok(shell.top + shell.height <= 390 - dockPx(390));
+});
 
 test("only Orbital Breach gets a cabinet launch mode, without broadening allowed origins", () => {
   const orbital = "https://orbital-breach.vercel.app/";

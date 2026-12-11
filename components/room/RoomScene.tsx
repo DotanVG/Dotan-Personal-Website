@@ -14,7 +14,7 @@ import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
 import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
-import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, surfaceFor, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
+import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { pickerControls } from "./arcadePicker";
@@ -243,9 +243,18 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
 
 const corner = new THREE.Vector3();
 /** Pins the open panel to the station surface's on-screen rectangle. */
-function PanelTracker({ station, panel, picker = false }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null>; picker?: boolean }) {
+function PanelTracker({ station, panel, picker = false, embedded = false, roomClean }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null>; picker?: boolean; embedded?: boolean; roomClean?: React.RefObject<HTMLButtonElement | null> }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
+  const invalidate = useThree((s) => s.invalidate);
+  const safeTop = useRef(12);
+  useLayoutEffect(() => {
+    safeTop.current = size.width < 640 && roomClean?.current
+      ? Math.max(12, Math.ceil(roomClean.current.getBoundingClientRect().bottom) + 6)
+      : 12;
+    // Live embeds render on demand. Reproject after committed size/layout, not during the prior render.
+    if (embedded) invalidate();
+  }, [size.width, size.height, embedded, roomClean, invalidate]);
   useFrame(() => {
     const el = panel.current;
     if (!el || !station) return;
@@ -262,12 +271,13 @@ function PanelTracker({ station, panel, picker = false }: { station: StationId |
     }
     // Keep it usable on screens where the surface frames very small (tall phones).
     const raw = panelRect(x0, y0, x1, y1, size.width, size.height, station === "arcade");
-    const r = station === "arcade"
+    const screen = station === "arcade"
       ? fitGameFrame(raw, size.width, size.height)
       : station === "computer"
         ? computerPanelRect(x0, y0, x1, y1, size.width, size.height)
         : raw;
     if (station === "computer") el.dataset.deskOrientation = computerPortrait(size.width, size.height) ? "portrait" : "landscape";
+    const r = embedded ? embedChromeRect(screen, size.height, safeTop.current, station === "arcade") : screen;
     el.style.transform = `translate(${r.left}px, ${r.top}px)`;
     el.style.width = `${r.width}px`;
     el.style.height = `${r.height}px`;
@@ -407,6 +417,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const roomRoot = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const deskPanel = useRef<HTMLDivElement>(null);
+  const roomClean = useRef<HTMLButtonElement>(null);
   const arcadePanel = useRef<HTMLDivElement>(null);
   const wheelScene = useRef<{ canvas: HTMLCanvasElement; pick: (x: number, y: number) => StationId | null } | null>(null);
   const dock = useRef<Partial<Record<StationId | "overview", HTMLButtonElement | null>>>({});
@@ -873,8 +884,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         >
           <CameraRig station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
-          <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} />
-          <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} />
+          <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} embedded={!!arcadeGame} roomClean={roomClean} />
+          <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} roomClean={roomClean} />
           <DeskMonitorTracker active={deskInteractive} preview={deskActivated && !deskInteractive} panel={deskPanel} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
           <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={scrubStation ?? (touch ? station ?? glow : glow)} onHover={setHovered} onSelect={openStation} />
@@ -948,6 +959,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         {/* Narrow screens: top-left, mirroring Reset, so the stations get the whole dock. */}
         <button
           type="button"
+          ref={roomClean}
           onClick={() => window.location.assign(cleanUrl())}
           className="room-chip room-glass max-sm:fixed max-sm:left-[max(12px,env(safe-area-inset-left))] max-sm:top-[max(12px,env(safe-area-inset-top))] sm:absolute sm:left-[max(16px,env(safe-area-inset-left))]"
         >

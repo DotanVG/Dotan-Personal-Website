@@ -279,6 +279,66 @@ test("tabletop controller and lava lamp stay above the dock and the lamp can be 
   } finally { await browser.close(); }
 });
 
+test("mobile embed actions never cover the project or game frame", { timeout: 180000 }, async () => {
+  for (const browserName of ["chromium", "webkit"]) {
+    const { browser, page, logs } = await launch({ browserName, width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+    try {
+      await openRoom(page);
+      await page.route(/^https:\/\/(count-dawn\.vercel\.app|react-node-url-mdata-fetch-dotanv\.netlify\.app)\//, (r) => r.fulfill({
+        contentType: "text/html",
+        body: '<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;background:#f7dfad"><button style="min-height:44px" onclick="this.textContent=&quot;Tapped&quot;">Top edge</button></body>',
+      }));
+      const clean = page.getByRole("button", { name: "Clean view" });
+      const nav = page.getByRole("navigation", { name: "Room stations" });
+      for (const kind of ["computer", "arcade"]) {
+        await page.getByRole("button", {name: new RegExp("^" + kind + ":", "i")}).tap();
+        await page.getByRole("button", {name: kind === "arcade" ? "Count Dawn" : "Open project", exact: true}).tap();
+        const station = page.locator('[data-room-panel="'+kind+'"]');
+        const chrome = station.locator("[data-embed-chrome]");
+        const iframe = station.locator("iframe");
+        await iframe.waitFor();
+        for (const [width, height] of [[390,844], [844,390]]) {
+          await page.setViewportSize({width,height});
+          await page.waitForFunction(({kind,width}) => {
+            if (innerWidth !== width) return false;
+            const p = document.querySelector('[data-room-panel="'+kind+'"]');
+            if (!p || !p.querySelector("iframe")?.getBoundingClientRect().height) return false;
+            return kind !== "computer" || p.getAttribute("data-desk-orientation") === (width < 640 ? "portrait" : "landscape");
+          }, {kind,width});
+          await page.waitForFunction(({kind,width,height}) => {
+            const p = document.querySelector('[data-room-panel="'+kind+'"]');
+            const f = p?.querySelector("iframe")?.getBoundingClientRect();
+            const c = p?.querySelector("[data-embed-chrome]")?.getBoundingClientRect();
+            const dock = document.querySelector('[aria-label="Room stations"]')?.getBoundingClientRect();
+            return f && c && dock && f.top >= c.bottom - 1 && f.right <= width + 1 && f.bottom <= dock.top + 1 &&
+              (kind !== "arcade" || width < 640 || (f.width >= 400 && f.height >= 200));
+          }, {kind,width,height}, { timeout: 6000 }).catch(async (err) => { throw new Error(JSON.stringify({browserName,kind,width,height,frame:await iframe.boundingBox(),chrome:await chrome.boundingBox(),viewport:await page.evaluate(() => [innerWidth, innerHeight, document.querySelector("canvas").getBoundingClientRect().toJSON()]),station:await station.evaluate(e=>[e.style.cssText,e.getBoundingClientRect().toJSON(),getComputedStyle(e.firstElementChild).gridTemplateRows])}), {cause:err}); });
+          const [c,f,n,cleanBounds] = await Promise.all([chrome.boundingBox(),iframe.boundingBox(),nav.boundingBox(),clean.boundingBox()]);
+          assert.ok(c && f && n && cleanBounds);
+          assert.ok(c.y + c.height <= f.y + 1 && f.y + f.height <= n.y + 1, JSON.stringify({browserName,kind,width,c,f,n}));
+          if(width === 390) assert.ok(cleanBounds.y + cleanBounds.height < c.y, "portrait room controls clear the embed toolbar");
+          if(kind === "arcade" && width === 844) assert.ok(f.width >= 400 && f.height >= 200, JSON.stringify(f));
+          for(const btn of await chrome.locator("button,a").all()) {
+            const b=await btn.boundingBox();
+            assert.ok(b && b.width >= 44 && b.height >= 44);
+            assert.equal(await btn.evaluate(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),true);
+          }
+          const top=station.frameLocator("iframe").locator("button");
+          await top.tap();
+          assert.equal(await top.textContent(),"Tapped","the iframe owns its first row of pixels");
+          await shot(page,"embed-chrome-"+browserName+"-"+kind+"-"+width);
+        }
+        await station.getByRole("button", {name:new RegExp("^Close "+(kind==="arcade"?"game":"project"))}).tap();
+        await iframe.waitFor({state:"detached"});
+        await page.getByRole("button",{name:"Back",exact:true}).tap();
+        await settled(page,"overview");
+        await page.setViewportSize({width:390,height:844});
+      }
+      assert.deepEqual(realErrors(logs),[]);
+    } finally { await browser.close(); }
+  }
+});
+
 test("lava moves in the desktop lamp without WebGL shader errors", { timeout: 150000 }, async () => {
   for (const browserName of ["chromium", "webkit"]) {
     const { browser, page, logs } = await launch({ browserName, width: 390, height: 844, mobile: true });
