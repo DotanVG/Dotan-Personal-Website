@@ -1150,10 +1150,10 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
 });
 
 // The visual comparison is an accessory to the picker; gameplay stays untouched.
-for (const [width, height] of [[390, 844], [844, 390]]) {
-  test("staging arcade screen comparison leaves the picker and game usable at " + width,
+for (const browserName of ["chromium", "webkit"]) for (const [width, height] of [[390, 844], [844, 390]]) {
+  test("staging arcade screen comparison leaves the picker and game usable in " + browserName + " at " + width,
     { skip: !["localhost", "127.0.0.1"].includes(new URL(BASE).hostname), timeout: 240000 }, async () => {
-      const { browser, page, logs } = await launch({ width, height, mobile: true, reducedMotion: "reduce" });
+      const { browser, page, logs } = await launch({ width, height, mobile: true, browserName, reducedMotion: "reduce" });
       try {
         await openRoom(page);
         await page.getByRole("button", { name: /^Arcade:/ }).tap();
@@ -1172,13 +1172,19 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
         const gameTile = picker.getByRole("button", { name: "Count Dawn", exact: true });
         const tileBox = await gameTile.boundingBox();
         assert.ok(tileBox.y >= buttonBox.y + buttonBox.height - 1);
-        await shot(page, "arcade-treatment-on-" + width);
+        assert.ok(await picker.locator("ul").evaluate((list) => list.scrollHeight <= list.clientHeight + 1), "picker does not scroll");
+        await shot(page, "arcade-treatment-on-" + width + "-" + browserName);
         await filter.tap();
         assert.equal(await filter.getAttribute("aria-checked"), "false");
         assert.equal(await current(), "off");
+        await page.waitForFunction(() => {
+          const visiblePicker = document.querySelector("[data-arcade-treatment=off]");
+          return visiblePicker && getComputedStyle(visiblePicker).boxShadow === "none" &&
+            getComputedStyle(visiblePicker.querySelector("h2")).textShadow === "none";
+        });
         assert.equal(await shadow(), "none");
         assert.equal(await textShadow(), "none");
-        await shot(page, "arcade-treatment-off-" + width);
+        await shot(page, "arcade-treatment-off-" + width + "-" + browserName);
         await filter.press("Space");
         assert.equal(await current(), "on", "keyboard can restore the treatment");
         await gameTile.tap();
@@ -1190,4 +1196,3 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
       }
     });
 }
-
