@@ -1,6 +1,6 @@
 // Interactive layout: grabbable props, pendant lamps, colliders and the station keep-out
 // zones (STEVE-SPEC §1). Pure data so Node tests can check sightlines and placements.
-import type { Box, V3 } from "./physics";
+import type { Box, ContactSurface, V3 } from "./physics";
 import { ARCADE, STATIONS, SURFACES, WHITEBOARD, arcadeToWorld, type StationId } from "./stations";
 
 export type PropKind = "mug" | "can" | "cube" | "ball" | "controller" | "duck" | "lava";
@@ -25,17 +25,17 @@ function placed(pos: V3, rotY: number, [x, y, z]: V3): V3 {
   const s = Math.sin(rotY);
   return [pos[0] + x * c + z * s, pos[1] + y, pos[2] - x * s + z * c];
 }
-const box = (c: V3, h: V3, rotY = 0): Box => ({ c, h, rotY });
-const arcadeBox = (c: V3, h: V3) => box(arcadeToWorld(c), h, ARCADE.rotY);
-const boardBox = (c: V3, h: V3) => box(placed(WHITEBOARD.pos, WHITEBOARD.rotY, c), h, WHITEBOARD.rotY);
+const box = (c: V3, h: V3, rotY = 0, surface: ContactSurface = "table"): Box => ({ c, h, rotY, surface });
+const arcadeBox = (c: V3, h: V3) => box(arcadeToWorld(c), h, ARCADE.rotY, "arcade");
+const boardBox = (c: V3, h: V3) => box(placed(WHITEBOARD.pos, WHITEBOARD.rotY, c), h, WHITEBOARD.rotY, "board");
 export const LOUNGE = { pos: [2.35, 0, 1.25] as V3, rotY: -2.3 };
-const loungeBox = (c: V3, h: V3) => box(placed(LOUNGE.pos, LOUNGE.rotY, c), h, LOUNGE.rotY);
+const loungeBox = (c: V3, h: V3) => box(placed(LOUNGE.pos, LOUNGE.rotY, c), h, LOUNGE.rotY, "soft");
 
 /** Furniture the props bounce off. Rough boxes: props are small and the eye forgives. */
 export const COLLIDERS: Box[] = [
   box([0.25, 0.75, -2.55], [0.95, 0.0225, 0.39]), // desk top
-  box([0.25, 1.14, -2.625], [0.48, 0.29, 0.03]), // monitor
-  box([-0.5, 0.98, -2.55], [0.12, 0.21, 0.12]), // desk lamp
+  box([0.25, 1.14, -2.625], [0.48, 0.29, 0.03], 0, "glass"), // monitor
+  box([-0.5, 0.98, -2.55], [0.12, 0.21, 0.12], 0, "metal"), // desk lamp
   arcadeBox([0, 0.96, -0.05], [0.4, 0.96, 0.35]), // cabinet body
   arcadeBox([0, 1.0, 0.37], [0.4, 0.1, 0.08]), // control panel ledge
   boardBox([0, 0, -0.01], [1.08, 0.63, 0.03]), // whiteboard
@@ -43,7 +43,7 @@ export const COLLIDERS: Box[] = [
   loungeBox([0, 0.22, 0], [0.51, 0.215, 0.42]), // seat
   loungeBox([0, 0.62, -0.36], [0.45, 0.3, 0.1]), // back
   ...[-1, 1].map((sx) => loungeBox([sx * 0.43, 0.45, 0], [0.06, 0.15, 0.39])), // arms
-  box([-1.2, 0.45, -2.62], [0.19, 0.45, 0.19]), // plant
+  box([-1.2, 0.45, -2.62], [0.19, 0.45, 0.19], 0, "soft"), // plant
 ];
 
 /**

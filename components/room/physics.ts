@@ -5,7 +5,9 @@
 export type V3 = [number, number, number];
 
 /** An oriented box: yaw-only rotation is all the room furniture needs. */
-export type Box = { c: V3; h: V3; rotY: number };
+export type ContactSurface = "floor" | "ceiling" | "wall" | "table" | "board" | "arcade" | "glass" | "metal" | "soft";
+export type Contact = (surface: ContactSurface, normalSpeed: number) => void;
+export type Box = { c: V3; h: V3; rotY: number; surface?: ContactSurface };
 
 export const ROOM = { minX: -3.6, maxX: 3.6, minZ: -3, maxZ: 2.9, maxY: 3 };
 export const GRAVITY = 9.81;
@@ -75,12 +77,14 @@ const RESTITUTION = 0.32;
 const SLEEP_SPEED = 0.03;
 const SLEEP_AFTER = 0.35;
 
-function collide(bd: Body, nx: number, ny: number, nz: number, depth: number) {
+function collide(bd: Body, nx: number, ny: number, nz: number, depth: number, surface: ContactSurface, contact?: Contact) {
   bd.p[0] += nx * depth;
   bd.p[1] += ny * depth;
   bd.p[2] += nz * depth;
   const vn = bd.v[0] * nx + bd.v[1] * ny + bd.v[2] * nz;
   if (vn < 0) {
+    // Report normal impact speed before restitution; tangent/keep-out corrections are not impacts.
+    if (vn < -0.60) contact?.(surface, -vn);
     const k = (1 + RESTITUTION) * vn;
     bd.v[0] -= k * nx;
     bd.v[1] -= k * ny;
@@ -95,7 +99,7 @@ function collide(bd: Body, nx: number, ny: number, nz: number, depth: number) {
  * One step for a free (or held) body. Keep-out boxes push a released body sideways out
  * of a station's view within about half a second; held bodies may pass through them.
  */
-export function stepBody(bd: Body, dt: number, boxes: Box[], keepOuts: Box[], target?: V3) {
+export function stepBody(bd: Body, dt: number, boxes: Box[], keepOuts: Box[], target?: V3, contact?: Contact) {
   if (bd.asleep && !bd.held) return;
   if (bd.held && target) {
     // Critically damped pull towards the pointer; the velocity is what a release throws.
@@ -131,15 +135,15 @@ export function stepBody(bd: Body, dt: number, boxes: Box[], keepOuts: Box[], ta
   bd.grounded = false;
   // Room shell.
   const r = bd.r;
-  if (bd.p[1] < r) collide(bd, 0, 1, 0, r - bd.p[1]);
-  if (bd.p[1] > ROOM.maxY - r) collide(bd, 0, -1, 0, bd.p[1] - (ROOM.maxY - r));
-  if (bd.p[0] < ROOM.minX + r) collide(bd, 1, 0, 0, ROOM.minX + r - bd.p[0]);
-  if (bd.p[0] > ROOM.maxX - r) collide(bd, -1, 0, 0, bd.p[0] - (ROOM.maxX - r));
-  if (bd.p[2] < ROOM.minZ + r) collide(bd, 0, 0, 1, ROOM.minZ + r - bd.p[2]);
-  if (bd.p[2] > ROOM.maxZ - r) collide(bd, 0, 0, -1, bd.p[2] - (ROOM.maxZ - r));
+  if (bd.p[1] < r) collide(bd, 0, 1, 0, r - bd.p[1], "floor", contact);
+  if (bd.p[1] > ROOM.maxY - r) collide(bd, 0, -1, 0, bd.p[1] - (ROOM.maxY - r), "ceiling", contact);
+  if (bd.p[0] < ROOM.minX + r) collide(bd, 1, 0, 0, ROOM.minX + r - bd.p[0], "wall", contact);
+  if (bd.p[0] > ROOM.maxX - r) collide(bd, -1, 0, 0, bd.p[0] - (ROOM.maxX - r), "wall", contact);
+  if (bd.p[2] < ROOM.minZ + r) collide(bd, 0, 0, 1, ROOM.minZ + r - bd.p[2], "wall", contact);
+  if (bd.p[2] > ROOM.maxZ - r) collide(bd, 0, 0, -1, bd.p[2] - (ROOM.maxZ - r), "wall", contact);
   for (const b of boxes) {
     const depth = sphereBox(bd.p, r, b, n);
-    if (depth > 0) collide(bd, n[0], n[1], n[2], depth);
+    if (depth > 0) collide(bd, n[0], n[1], n[2], depth, b.surface ?? "table", contact);
   }
   if (bd.held) return;
   const speed = Math.hypot(...bd.v);

@@ -364,3 +364,49 @@ test("lava moves in the desktop lamp without WebGL shader errors", { timeout: 15
     } finally { await browser.close(); }
   }
 });
+
+test("room sound unlocks on gesture, plays contact audio, and respects mute", { timeout: 90000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+  try {
+    await page.addInitScript(() => {
+      window.__testSound = [];
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        window.__testSound.push([this.buffer.duration, this.playbackRate.value]);
+        return start.apply(this, args);
+      };
+    });
+    await openRoom(page);
+    await page.waitForFunction(() => typeof window.__roomScreenOf === "function");
+    assert.deepEqual(await page.evaluate(() => window.__testSound), []);
+    const ball = await page.evaluate(() => window.__roomScreenOf("ball"));
+    await page.mouse.click(...ball);
+    await page.waitForFunction(() => window.__testSound.length >= 2);
+    const mix = await page.evaluate(() => window.__testSound);
+    assert.ok(mix.some(([duration]) => Math.abs(duration - .13) < .004));
+    assert.ok(mix.some(([duration]) => Math.abs(duration - .18) < .004));
+    const lamp = await page.evaluate(() => window.__roomScreenOf("lamp-mid"));
+    await page.mouse.move(lamp[0], lamp[1] + 8);
+    await page.mouse.down();
+    for (let i = 1; i <= 18; i++) {
+      await page.mouse.move(lamp[0], lamp[1] + 8 + i * 14);
+      await sleep(30);
+    }
+    await sleep(1900);
+    await page.mouse.up();
+    await page.waitForFunction(() => window.__testSound.some(([duration]) => Math.abs(duration - .43) < .004));
+    const breakage = await page.evaluate(() => window.__testSound);
+    const snap = breakage.findIndex(([duration]) => Math.abs(duration - .19) < .004);
+    const shatter = breakage.findIndex(([duration]) => Math.abs(duration - .43) < .004);
+    assert.ok(snap >= 0 && shatter > snap, "cord snaps before the bulb shatters");
+    const sound = page.getByRole("button", { name: "Room sound settings" });
+    await sound.click();
+    await page.getByRole("checkbox", { name: "Mute room sounds" }).check();
+    await sound.click();
+    const mutedAt = await page.evaluate(() => window.__testSound.length);
+    await page.mouse.click(...ball);
+    await sleep(650);
+    assert.equal(await page.evaluate(() => window.__testSound.length), mutedAt);
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
