@@ -401,6 +401,11 @@ test("room sound unlocks on gesture, plays contact audio, and respects mute", { 
     assert.ok(snap >= 0 && shatter > snap, "cord snaps before the bulb shatters");
     const sound = page.getByRole("button", { name: "Room sound settings" });
     await sound.click();
+    const slider = page.getByRole("slider", { name: "Volume" });
+    const before = Number(await slider.inputValue());
+    await slider.press("ArrowRight");
+    assert.equal(Number(await slider.inputValue()), before + 1);
+    assert.equal(await attr(page, "station"), "overview", "using the sound slider does not pan to another station");
     await page.getByRole("checkbox", { name: "Mute room sounds" }).check();
     await sound.click();
     const mutedAt = await page.evaluate(() => window.__testSound.length);

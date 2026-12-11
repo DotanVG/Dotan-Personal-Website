@@ -1,11 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { roomAudio } from "./audioManager";
 
 /** Only visible in Overview; audio state persists while visiting another station. */
 export function RoomAudio({ shown, offset }: { shown: boolean; offset: boolean }) {
   const [settings, setSettings] = useState({ volume: 0.68, muted: false });
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setSettings(roomAudio.mount());
     // Touch pointer-up is an activation event on iOS; mouse and keyboard can unlock earlier.
@@ -34,9 +35,17 @@ export function RoomAudio({ shown, offset }: { shown: boolean; offset: boolean }
 
   if (!shown) return null;
   return (
-    <div data-room-audio className="absolute top-[max(12px,env(safe-area-inset-top))] z-30 flex max-w-[min(15rem,90vw)] flex-col items-end gap-1.5"
+    <div data-room-audio onKeyDown={(e) => {
+      // The room's window arrow handler must not turn the camera while adjusting a slider.
+      e.stopPropagation();
+      if (e.key === "Escape" && open) {
+        e.preventDefault();
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    }} className="absolute top-[max(12px,env(safe-area-inset-top))] z-30 flex max-w-[min(15rem,90vw)] flex-col items-end gap-1.5"
       style={{ right: offset ? "calc(max(12px, env(safe-area-inset-right)) + 50px)" : "max(12px, env(safe-area-inset-right))" }}>
-      <button type="button" className="room-chip room-glass min-h-11 gap-1.5" aria-label="Room sound settings" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button ref={trigger} type="button" className="room-chip room-glass min-h-11 gap-1.5" aria-label="Room sound settings" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 10v4h3l4 4V6L7 10H4z" />
           {settings.muted ? <path d="m15 10 5 5m0-5-5 5" /> : <path d="M15 9a4 4 0 0 1 0 6m3-8a7 7 0 0 1 0 10" />}
