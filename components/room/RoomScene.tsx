@@ -278,9 +278,22 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
         : raw;
     if (station === "computer") el.dataset.deskOrientation = computerPortrait(size.width, size.height) ? "portrait" : "landscape";
     const r = embedded ? embedChromeRect(screen, size.height, safeTop.current, station === "arcade") : screen;
-    el.style.transform = `translate(${r.left}px, ${r.top}px)`;
     el.style.width = `${r.width}px`;
-    el.style.height = `${r.height}px`;
+    if (station === "arcade") {
+      // Compute both frames even while picking. CSS switches them in the same
+      // commit as the iframe, rather than painting it in the old picker shell.
+      const game = embedChromeRect(screen, size.height, safeTop.current, true);
+      el.style.setProperty("--arcade-left", `${screen.left}px`);
+      el.style.setProperty("--arcade-picker-top", `${screen.top}px`);
+      el.style.setProperty("--arcade-picker-height", `${screen.height}px`);
+      el.style.setProperty("--arcade-game-top", `${game.top}px`);
+      el.style.setProperty("--arcade-game-height", `${game.height}px`);
+      el.style.transform = "translate(var(--arcade-left), var(--arcade-active-top))";
+      el.style.height = "var(--arcade-active-height)";
+    } else {
+      el.style.transform = `translate(${r.left}px, ${r.top}px)`;
+      el.style.height = `${r.height}px`;
+    }
     if (picker) {
       // Native touch targets move with the cabinet hardware, rather than floating in the CRT.
       let previousX = 0;
@@ -913,7 +926,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       )}
 
       {(arcadeActive || arcadeGame) && (
-        <div ref={arcadePanel} data-room-panel={arcadeActive ? "arcade" : undefined}
+        <div ref={arcadePanel} data-room-panel={arcadeActive ? "arcade" : undefined} data-arcade-view={arcadeGame ? "game" : "picker"}
           role="region" aria-label={STATION_LABEL.arcade} tabIndex={-1}
           hidden={!arcadeActive} inert={!arcadeActive || !!scrubStation}
           className={cn("absolute left-0 top-0 z-20 outline-none", scrubStation && "invisible", arcadeActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
