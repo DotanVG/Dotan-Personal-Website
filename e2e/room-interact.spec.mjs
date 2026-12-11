@@ -972,6 +972,71 @@ test("computer opens a public GitHub repo and external project inside its screen
     await browser.close();
   }
 });
+
+test("GitHub profile fits the actual computer screen across orientation and desktop", { timeout: 240000 }, async () => {
+  for (const browserName of ["chromium", "webkit"]) {
+    const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce", browserName });
+    try {
+      await openRoom(page);
+      await page.getByRole("button", { name: /^Computer:/ }).tap();
+      const tab = page.getByRole("tab", { name: "GitHub", exact: true });
+      await tab.tap();
+      const card = page.locator("[data-github-profile]");
+      const check = async (width, height) => {
+        await page.setViewportSize({ width, height });
+        await page.waitForFunction(({ width, height }) => {
+          const panel = document.querySelector('[data-room-panel="computer"]');
+          const el = panel?.querySelector("[data-github-profile]");
+          if (!panel || !el || panel.dataset.deskOrientation !== (height > width ? "portrait" : "landscape")) return false;
+          const r = panel.getBoundingClientRect();
+          return window.innerWidth === width && r.width > 100 && r.right <= width - 7 && r.bottom < height &&
+            (width !== 1280 || r.width >= 520);
+        }, { width, height });
+        const geometry = await card.evaluate((el) => {
+          const panel = el.closest('[data-room-panel="computer"]');
+          const tab = el.closest('[role="tabpanel"]');
+          const box = (x) => x.getBoundingClientRect().toJSON();
+          const stats = el.querySelector("ul");
+          const avatar = el.querySelector("[data-github-avatar]");
+          const identity = el.querySelector("[data-github-identity]");
+          const action = el.querySelector("a");
+          return { card: box(el), panel: box(panel), tabWidth: tab.clientWidth, tabScrollWidth: tab.scrollWidth,
+            avatar: box(avatar), identity: box(identity), stats: box(stats), action: box(action),
+            statsOnOneLine: Array.from(stats.children, (li) => li.clientHeight <= parseFloat(getComputedStyle(li).lineHeight) + 1),
+          };
+        });
+        const { card: frame, panel, avatar, identity, stats, action, tabWidth, tabScrollWidth, statsOnOneLine } = geometry;
+        assert.equal(await tab.getAttribute("aria-selected"), "true");
+        assert.equal(statsOnOneLine.length, 3);
+        assert.ok(statsOnOneLine.every(Boolean), `${browserName} ${width}x${height}: counts and labels are never split`);
+        assert.ok(tabScrollWidth <= tabWidth + 1, "there's no side scrolling");
+        for (const part of [avatar, identity, stats, action]) {
+          assert.ok(part.left >= frame.left && part.right <= frame.right + 1, "profile elements stay inside the card");
+        }
+        assert.ok(action.height >= 43.5 && identity.left >= avatar.right, `${browserName} ${width}x${height}: the action height is ${action.height}, avatar ends at ${avatar.right}, identity starts at ${identity.left}`);
+        if (panel.width < 520) {
+          assert.ok(stats.top >= identity.bottom && action.top >= stats.bottom, "compact layout places the action below the full-width stats");
+          assert.ok(stats.left < identity.left && stats.width > identity.width, "compact stats can use the full row");
+        } else {
+          assert.ok(action.left >= identity.right && action.left >= stats.right, "wide panels keep the action in its own column");
+        }
+        if (width === 390) assert.ok(panel.width < 520, "portrait exercises the compact layout");
+        if (width === 1280) assert.ok(panel.width >= 520, "desktop exercises the wide layout");
+        const link = card.getByRole("link", { name: /Open on GitHub/ });
+        assert.equal(await link.getAttribute("target"), "_blank");
+        assert.match(await link.getAttribute("href"), /^https:\/\/github\.com\/DotanVG\/?$/);
+        await shot(page, `room-github-profile-${browserName}-${width}x${height}`);
+      };
+      await check(390, 844);
+      await check(844, 390);
+      await check(1280, 800);
+      await check(390, 844);
+      assert.deepEqual(realErrors(logs), []);
+    } finally {
+      await browser.close();
+    }
+  }
+});
 test("phone computer screen pivots and keeps its desktop tab on rotation", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
   try {

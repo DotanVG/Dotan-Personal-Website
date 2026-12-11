@@ -15,6 +15,7 @@ import { ArcadePickerControls } from "./ArcadePickerControls";
 import { movePicker, pickerStep, type PickerDirection } from "./arcadePicker";
 import { useRoom } from "./roomStore";
 import { WhiteboardMarker } from "./WhiteboardMarker";
+import githubCard from "./GitHubCard.module.css";
 
 const years = (start: string, end: string) => (start === end ? start : `${start} – ${end}`);
 
@@ -331,16 +332,18 @@ function GitHubApp({ onBrowse }: { onBrowse: (repo: (typeof githubProfile.repos)
   }
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-center gap-4 rounded-xl border border-white/10 bg-black/55 p-4 backdrop-blur">
-        <Image src="/images/avatar.jpg" alt="" width={64} height={64} className="size-16 rounded-full border border-white/20 object-cover" />
-        <div className="min-w-0 flex-1">
+      <header className={cn(githubCard.card, "rounded-xl border border-white/10 bg-black/55 p-4 backdrop-blur")} data-github-profile>
+        <Image src="/images/avatar.jpg" alt="" width={64} height={64} className={cn(githubCard.avatar, "rounded-full border border-white/20 object-cover")} data-github-avatar />
+        <div className={githubCard.identity} data-github-identity>
           <h3 className="text-lg font-semibold leading-tight">{g.name}</h3>
           <p className="text-sm text-white/65">@{g.login}</p>
-          <p className="mt-1 text-xs text-white/70">
-            <b className="text-white">{g.publicRepos}</b> public repos · <b className="text-white">{g.followers}</b> {g.followers === 1 ? "follower" : "followers"} · <b className="text-white">{g.following}</b> following
-          </p>
         </div>
-        <a href={site.social.github} target="_blank" rel="noopener" className={cn(pill, "bg-white text-black")}>
+        <ul aria-label="GitHub profile stats" className={cn(githubCard.stats, "flex flex-wrap gap-x-3 gap-y-1 text-xs text-white/70")}>
+          <li className="whitespace-nowrap"><b className="text-white">{g.publicRepos}</b> public repos</li>
+          <li className="whitespace-nowrap"><b className="text-white">{g.followers}</b> {g.followers === 1 ? "follower" : "followers"}</li>
+          <li className="whitespace-nowrap"><b className="text-white">{g.following}</b> following</li>
+        </ul>
+        <a href={site.social.github} target="_blank" rel="noopener" className={cn(pill, githubCard.action, "min-h-11 bg-white text-black")}>
           Open on GitHub ↗
         </a>
       </header>
