@@ -574,6 +574,7 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
     const before = await board.evaluate((node) => node.scrollTop);
     const t = await touchSession(page);
     await t.down(1, x, y);
+    await sleep(350); // touch draws after a short hold; a quicker swipe scrolls instead (next test)
     await t.move(1, x + 38, y + 20);
     await t.move(1, x + 50, y + 24);
     await t.up(1);
@@ -587,6 +588,37 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
     assert.equal(await marker.getAttribute("aria-pressed"), "false");
     await page.getByRole("button", { name: "Back", exact: true }).tap();
     await page.waitForSelector('[data-room-reset="shown"]');
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("an armed marker still lets a quick one-finger swipe scroll the board", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
+    const marker = page.getByRole("button", { name: "Whiteboard marker" });
+    await marker.tap();
+    assert.equal(await marker.getAttribute("data-marker-tray"), "empty");
+    const board = page.getByLabel("Career timeline", { exact: true });
+    const r = await readyBoardBox(page);
+    assert.ok(await board.evaluate((node) => node.scrollHeight > node.clientHeight + 100), "the board is taller than its frame");
+    const x = Math.round(r.x + r.width / 2);
+    const y = Math.round(r.y + r.height * 0.8);
+    const t = await touchSession(page);
+    await t.down(1, x, y);
+    for (let i = 1; i <= 10; i++) {
+      await t.move(1, x, y - i * 12);
+      await sleep(16);
+    }
+    await t.up(1);
+    await page.waitForFunction(() => document.querySelector('[aria-label="Career timeline"]').scrollTop > 40, null, { timeout: 5000 });
+    await sleep(400); // past the hold time: the swipe must not start a stroke late
+    assert.equal(await page.locator("[data-board-stroke]").count(), 0, "a swipe draws nothing");
+    assert.equal(await marker.getAttribute("data-marker-tray"), "empty", "the marker stays in hand");
+    assert.equal(await attr(page, "station"), "whiteboard");
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();

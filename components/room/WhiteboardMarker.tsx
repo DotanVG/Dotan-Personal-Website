@@ -5,6 +5,8 @@ import { cn } from "@/lib/cn";
 import { useRoom, type BoardPoint, type BoardStroke } from "./roomStore";
 
 const SIZE = 1000;
+const HOLD_MS = 250; // a finger must rest this long before it draws; a quicker swipe scrolls the board
+const SLOP = 8; // px a resting finger may drift and still count as holding
 function point(event: PointerEvent<SVGSVGElement>): BoardPoint | null {
   const r = event.currentTarget.getBoundingClientRect();
   if (!r.width || !r.height) return null;
@@ -22,9 +24,15 @@ function path(stroke: BoardStroke) {
 export function WhiteboardMarker({ children, className }: { children: ReactNode; className: string }) {
   const [armed, setArmed] = useState(false);
   const pointer = useRef<number | null>(null);
+  const hold = useRef<{ id: number; x: number; y: number; timer: number } | null>(null);
+  const ink = useRef<SVGSVGElement>(null);
   const strokes = useRoom((s) => s.boardStrokes);
 
   function stop(pointerId?: number) {
+    if (hold.current && (pointerId === undefined || hold.current.id === pointerId)) {
+      clearTimeout(hold.current.timer);
+      hold.current = null;
+    }
     if (pointer.current === null || (pointerId !== undefined && pointer.current !== pointerId)) return;
     pointer.current = null;
     useRoom.getState().setBoardDrawing(false);
@@ -32,18 +40,43 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
 
   useEffect(() => () => { useRoom.getState().setBoardDrawing(false); }, []);
 
+  // Once a touch stroke has begun the finger must not also scroll (React's touch handlers are passive).
+  useEffect(() => {
+    const svg = ink.current;
+    const block = (e: TouchEvent) => { if (pointer.current !== null) e.preventDefault(); };
+    svg?.addEventListener("touchmove", block, { passive: false });
+    return () => svg?.removeEventListener("touchmove", block);
+  }, []);
+
+  function begin(svg: SVGSVGElement, pointerId: number, p: BoardPoint) {
+    svg.setPointerCapture(pointerId);
+    pointer.current = pointerId;
+    useRoom.getState().beginBoardStroke(p);
+  }
+
   function down(event: PointerEvent<SVGSVGElement>) {
     if (!armed || pointer.current !== null || !event.isPrimary || event.button !== 0) return;
     const p = point(event);
     if (!p) return;
+    if (event.pointerType === "touch") {
+      // Touch scrolls the board unless the finger rests first: press and hold, then draw.
+      event.stopPropagation();
+      const svg = event.currentTarget;
+      const { pointerId, clientX: x, clientY: y } = event;
+      hold.current = { id: pointerId, x, y, timer: window.setTimeout(() => { hold.current = null; begin(svg, pointerId, p); }, HOLD_MS) };
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    pointer.current = event.pointerId;
-    useRoom.getState().beginBoardStroke(p);
+    begin(event.currentTarget, event.pointerId, p);
   }
 
   function move(event: PointerEvent<SVGSVGElement>) {
+    const h = hold.current;
+    if (h?.id === event.pointerId) {
+      if (Math.hypot(event.clientX - h.x, event.clientY - h.y) > SLOP) stop(event.pointerId); // a swipe: let it scroll
+      return;
+    }
     if (pointer.current !== event.pointerId) return;
     event.stopPropagation();
     const p = point(event);
@@ -56,15 +89,17 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
         <div className="relative min-h-full px-[3%] py-[2.5%]">
           {children}
           <svg
+            ref={ink}
             aria-hidden="true"
             data-board-ink
-            className={cn("absolute inset-0 h-full w-full overflow-hidden", armed ? "touch-none cursor-crosshair select-none" : "pointer-events-none")}
+            className={cn("absolute inset-0 h-full w-full overflow-hidden", armed ? "touch-pan-y cursor-crosshair select-none" : "pointer-events-none")}
             viewBox={["0", "0", SIZE, SIZE].join(" ")}
             preserveAspectRatio="none"
             onPointerDown={down}
             onPointerMove={move}
             onPointerUp={(e) => stop(e.pointerId)}
             onPointerCancel={(e) => stop(e.pointerId)}
+            onContextMenu={(e) => armed && e.preventDefault()}
             onLostPointerCapture={(e) => stop(e.pointerId)}
           >
             {armed && <rect width={SIZE} height={SIZE} fill="transparent" />}
@@ -76,7 +111,7 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
       </div>
       <div className="relative flex shrink-0 items-center justify-end gap-2 border-t border-[#a7b0ac] bg-gradient-to-b from-[#edf0ed] to-[#c7cecc] px-2">
         <p aria-live="polite" className="min-w-0 text-xs text-[#253451]">
-          {armed ? "Draw on the board · tap the tray to return the marker" : "Tap the marker to draw"}
+          {armed ? "Draw on the board (on touch, hold then draw) · tap the tray to return the marker" : "Tap the marker to draw"}
         </p>
         <button type="button" aria-label="Whiteboard marker" aria-pressed={armed}
           data-marker-tray={armed ? "empty" : "holding"} title={armed ? "Return marker to tray" : "Pick up marker"}
