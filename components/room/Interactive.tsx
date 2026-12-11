@@ -13,6 +13,7 @@ import { ARCADE, SURFACES, WHITEBOARD, type StationId } from "./stations";
 import { claimPointer, clickSuppressed, releaseClaim, suppressClick, useRoom } from "./roomStore";
 import { glowSprite } from "./textures";
 import { spotlightStep } from "./spotlight";
+import { lavaWax, stepWax } from "./lava";
 
 /** Live objects render on layer 1: lit, pickable and shadowed, but left out of the contact shadows baked once at load. */
 export const LIVE_LAYER = 1;
@@ -229,7 +230,7 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
             })
           }
         >
-          <PropMesh kind={s.def.kind} m={mats} />
+          <PropMesh kind={s.def.kind} m={mats} reduced={reduced} />
         </group>
       ))}
     </group>
@@ -315,12 +316,16 @@ export function usePropMats() {
       cube: new THREE.MeshStandardMaterial({ map: cubeMap, roughness: 0.35 }),
       ball: new THREE.MeshStandardMaterial({ map: ballMap, roughness: 0.7 }),
       // Charcoal matte shell, darker controls; faint emissive keeps them legible in the dark room.
-      pad: new THREE.MeshStandardMaterial({ color: "#363a42", roughness: 0.85 }),
+      pad: new THREE.MeshStandardMaterial({ color: "#7b879e", roughness: 0.72, emissive: "#39455d", emissiveIntensity: 0.14 }),
       padDark: new THREE.MeshStandardMaterial({ color: "#1b1d22", roughness: 0.6, emissive: "#30343c", emissiveIntensity: 0.25 }),
       btnY: new THREE.MeshStandardMaterial({ color: "#b8a04e", emissive: "#b8a04e", emissiveIntensity: 0.2, roughness: 0.4 }),
       btnB: new THREE.MeshStandardMaterial({ color: "#b0584f", emissive: "#b0584f", emissiveIntensity: 0.2, roughness: 0.4 }),
       btnA: new THREE.MeshStandardMaterial({ color: "#54905f", emissive: "#54905f", emissiveIntensity: 0.2, roughness: 0.4 }),
       btnX: new THREE.MeshStandardMaterial({ color: "#5272ad", emissive: "#5272ad", emissiveIntensity: 0.2, roughness: 0.4 }),
+      lavaMetal: new THREE.MeshStandardMaterial({ color: "#32323c", metalness: 0.66, roughness: 0.28 }),
+      lavaGlass: new THREE.MeshStandardMaterial({ color: "#ffc58f", emissive: "#be3914", emissiveIntensity: 0.46, transparent: true, opacity: 0.38, depthWrite: false, roughness: 0.27 }),
+      lavaWax: new THREE.MeshStandardMaterial({ color: "#ffad44", emissive: "#ff5819", emissiveIntensity: 1.12, roughness: 0.58 }),
+      lavaWaxLight: new THREE.MeshStandardMaterial({ color: "#ffd067", emissive: "#ff761c", emissiveIntensity: 0.9, roughness: 0.62 }),
       duck: new THREE.MeshStandardMaterial({ color: "#ffd21f", roughness: 0.35 }),
       beak: new THREE.MeshStandardMaterial({ color: "#ff8a1f", roughness: 0.4 }),
       eye: new THREE.MeshStandardMaterial({ color: "#111", roughness: 0.2 }),
@@ -341,9 +346,50 @@ export function usePropMats() {
 /** Top-surface height of the controller shell ellipsoid (0.062 × 0.017 × 0.038) at (x, z). */
 const padTop = (x: number, z: number) => 0.017 * Math.sqrt(Math.max(0, 1 - (x / 0.062) ** 2 - (z / 0.038) ** 2));
 
+/** Bounded wax blobs sleep with the room's demand renderer. */
+function LavaLamp({ m, reduced }: { m: PropMats; reduced: boolean }) {
+  const wax = useMemo(lavaWax, []);
+  const blobs = useRef<(THREE.Mesh | null)[]>([]);
+  useFrame((_, dt) => {
+    if (reduced) return;
+    for (const [i, blob] of wax.entries()) {
+      stepWax(blob, dt);
+      const mesh = blobs.current[i];
+      if (!mesh) continue;
+      const stretch = 1.14 + Math.min(0.4, Math.abs(blob.velocity) * 12);
+      mesh.position.set(blob.x, blob.y, blob.z);
+      mesh.scale.set(blob.radius / Math.sqrt(stretch), blob.radius * stretch, blob.radius / Math.sqrt(stretch));
+    }
+  });
+  return (
+    <group>
+      <mesh position-y={-0.093} material={m.lavaMetal} castShadow>
+        <cylinderGeometry args={[0.041, 0.058, 0.064, 20]} />
+      </mesh>
+      <mesh position-y={0.012} material={m.lavaGlass}>
+        <cylinderGeometry args={[0.029, 0.044, 0.15, 20]} />
+      </mesh>
+      {wax.map((blob, i) => (
+        <mesh key={i} name={`lava-wax-${i}`} ref={(mesh) => { blobs.current[i] = mesh; }}
+          position={[blob.x, blob.y, blob.z]} scale={[blob.radius, blob.radius * 1.18, blob.radius]}
+          material={i === 1 ? m.lavaWaxLight : m.lavaWax} raycast={() => null}>
+          <sphereGeometry args={[1, 14, 9]} />
+        </mesh>
+      ))}
+      <mesh position-y={0.103} material={m.lavaMetal} castShadow>
+        <cylinderGeometry args={[0.019, 0.031, 0.038, 20]} />
+      </mesh>
+      <pointLight name="lava-amber-light" position={[-0.023, -0.011, 0.07]} color="#ff9a49" intensity={0.9} distance={0.80} decay={2} />
+    </group>
+  );
+}
+
+
 /** Procedural props: centred on their collision sphere, base at -r. */
-function PropMesh({ kind, m }: { kind: PropDef["kind"]; m: PropMats }) {
+function PropMesh({ kind, m, reduced }: { kind: PropDef["kind"]; m: PropMats; reduced: boolean }) {
   switch (kind) {
+    case "lava":
+      return <LavaLamp m={m} reduced={reduced} />;
     case "mug":
       return (
         <group>

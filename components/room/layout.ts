@@ -3,7 +3,7 @@
 import type { Box, V3 } from "./physics";
 import { ARCADE, STATIONS, SURFACES, WHITEBOARD, arcadeToWorld, type StationId } from "./stations";
 
-export type PropKind = "mug" | "can" | "cube" | "ball" | "controller" | "duck";
+export type PropKind = "mug" | "can" | "cube" | "ball" | "controller" | "duck" | "lava";
 /** `r` is the collision sphere; the mesh sits on it (its base is r below the centre). */
 export type PropDef = { id: string; kind: PropKind; home: V3; r: number; yaw: number; label: string };
 
@@ -14,7 +14,8 @@ export const PROPS: PropDef[] = [
   { id: "cube", kind: "cube", home: [1.02, DESK_Y + 0.03, -2.26], r: 0.03, yaw: 0.35, label: "puzzle cube" },
   { id: "can", kind: "can", home: [-0.36, DESK_Y + 0.062, -2.3], r: 0.045, yaw: 0, label: "soda can" },
   { id: "ball", kind: "ball", home: [-0.7, 0.11, -1.2], r: 0.11, yaw: 0, label: "ball" },
-  { id: "controller", kind: "controller", home: [0.9, 0.045, -1.05], r: 0.045, yaw: -0.4, label: "game controller" },
+  { id: "controller", kind: "controller", home: [0.77, DESK_Y + 0.045, -2.238], r: 0.045, yaw: -0.4, label: "game controller" },
+  { id: "desk-lava-lamp", kind: "lava", home: [0.99, DESK_Y + 0.125, -2.72], r: 0.125, yaw: 0, label: "lava lamp" },
   { id: "duck", kind: "duck", home: arcadeToWorld([0.17, 1.92 + 0.055, -0.12]), r: 0.055, yaw: ARCADE.rotY + 0.5, label: "rubber duck" },
 ];
 

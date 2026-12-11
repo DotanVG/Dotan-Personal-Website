@@ -2,7 +2,7 @@
 // reduced motion, mode switching both ways, and the no-WebGL fallback.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BASE, launch, realErrors, sleep } from "./lib.mjs";
+import { BASE, launch, realErrors, shot, sleep, touchSession } from "./lib.mjs";
 
 const room = (page) => page.locator("[data-room]");
 const attr = (page, name) => room(page).getAttribute(`data-${name}`);
@@ -215,4 +215,40 @@ test("without WebGL the room offers the clean view instead", { timeout: 60000 },
   } finally {
     await browser.close();
   }
+});
+
+test("tabletop controller and lava lamp stay above the dock and the lamp can be thrown and reset", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.waitForFunction(() => typeof window.__roomScreenOf === "function");
+    const at = name => page.evaluate(n => window.__roomScreenOf(n), name);
+    const contains = async ([x, y]) => page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest("canvas"), [x, y]);
+    for (const name of ["controller", "desk-lava-lamp"]) assert.ok(await contains(await at(name)), name + " is not covered by the dock");
+    const home = await at("desk-lava-lamp");
+    const idle = await at("lava-wax-0");
+    await sleep(400);
+    assert.deepEqual(await at("lava-wax-0"), idle, "reduced motion keeps the wax still");
+    const t = await touchSession(page);
+    await t.down(1, home[0], home[1]);
+    for (let i = 1; i <= 8; i++) {
+      await t.move(1, home[0] - i * 5, home[1] - i * 6);
+      await sleep(35);
+    }
+    await t.up(1);
+    await page.waitForSelector('[data-room-reset="shown"]');
+    const moved = await at("desk-lava-lamp");
+    assert.ok(Math.hypot(moved[0] - home[0], moved[1] - home[1]) > 25);
+    await page.getByRole("button", { name: "Reset room" }).tap();
+    await page.waitForFunction(([x, y]) => {
+      const p = window.__roomScreenOf("desk-lava-lamp");
+      return p && Math.hypot(p[0] - x, p[1] - y) < 1;
+    }, home);
+    await shot(page, "table-props-landscape");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForFunction(() => innerWidth === 390 && Math.abs(window.__roomScreenOf("controller")[0] - 195) < 150);
+    for (const name of ["controller", "desk-lava-lamp"]) assert.ok(await contains(await at(name)), name + " remains visible in portrait");
+    await shot(page, "table-props-portrait");
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
 });
