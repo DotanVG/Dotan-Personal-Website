@@ -6,7 +6,7 @@ import { ContactShadows, RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import type { Quality } from "./quality";
-import { ARCADE, ARCADE_SCREEN_LOCAL, SURFACES, WHITEBOARD, type StationId, type Vec3 } from "./stations";
+import { ARCADE, ARCADE_SCREEN_LOCAL, SURFACES, WHITEBOARD, surfaceFor, type StationId, type Vec3 } from "./stations";
 import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
 import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, CONTROL_PANEL, LOUNGE, POSTERS } from "./layout";
 import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
@@ -100,10 +100,11 @@ export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, 
 
   // Hover lifts the station's screen a touch.
   useEffect(() => {
-    m.arcadeScreen.emissiveIntensity = hovered === "arcade" ? 1.35 : 1;
-    m.monitor.emissiveIntensity = hovered === "computer" ? 1.2 : 0.9;
-    m.whiteboard.emissive.set(hovered === "whiteboard" ? "#1a1a1a" : "#000");
-  }, [hovered, m]);
+    const lit = touch ? focus : hovered;
+    m.arcadeScreen.emissiveIntensity = lit === "arcade" ? (touch ? 1.55 : 1.35) : 1;
+    m.monitor.emissiveIntensity = lit === "computer" ? (touch ? 1.45 : 1.2) : 0.9;
+    m.whiteboard.emissive.set(lit === "whiteboard" ? (touch ? "#2f2a24" : "#1a1a1a") : "#000");
+  }, [hovered, focus, touch, m]);
 
   useEffect(
     () => () => {
@@ -328,7 +329,8 @@ function SlatWall({ m }: { m: Mats }) {
 type Events = ReturnType<typeof useStationEvents>;
 
 function Desk({ m, events }: { m: Mats; events: Events }) {
-  const s = SURFACES.computer;
+  const size = useThree((state) => state.size);
+  const s = surfaceFor("computer", size.width, size.height);
   const [cx, cy, cz] = s.center;
   return (
     <group name="wheel-station-computer" {...events}>
@@ -355,6 +357,27 @@ function Desk({ m, events }: { m: Mats; events: Events }) {
       {/* Keyboard and mouse (the mug is a grabbable prop) */}
       <RoundedBox args={[0.42, 0.016, 0.13]} radius={0.006} smoothness={2} position={[cx - 0.02, 0.781, -2.28]} material={m.alu} castShadow />
       <RoundedBox args={[0.06, 0.02, 0.1]} radius={0.009} smoothness={2} position={[cx + 0.33, 0.783, -2.27]} material={m.plastic} castShadow />
+      {/* Small decorative lava lamp, behind the working surface and clear of the monitor. */}
+      <group name="desk-lava-lamp" position={[cx + 0.74, 0.773, -2.72]}>
+        <mesh position-y={0.032} material={m.blackMetal}>
+          <cylinderGeometry args={[0.041, 0.058, 0.064, 20]} />
+        </mesh>
+        <mesh position-y={0.137}>
+          <cylinderGeometry args={[0.029, 0.044, 0.15, 20]} />
+          <meshStandardMaterial color="#ffc18a" emissive="#bf4214" emissiveIntensity={0.5} transparent opacity={0.44} depthWrite={false} roughness={0.32} />
+        </mesh>
+        <mesh position={[0.006, 0.105, 0]} scale={[0.025, 0.031, 0.021]}>
+          <sphereGeometry args={[1, 14, 10]} />
+          <meshStandardMaterial color="#ffb03f" emissive="#ff5819" emissiveIntensity={0.9} roughness={0.62} />
+        </mesh>
+        <mesh position={[-0.007, 0.166, 0.004]} scale={[0.014, 0.023, 0.014]}>
+          <sphereGeometry args={[1, 12, 8]} />
+          <meshStandardMaterial color="#ffd067" emissive="#ff761c" emissiveIntensity={0.8} roughness={0.62} />
+        </mesh>
+        <mesh position-y={0.228} material={m.blackMetal}>
+          <cylinderGeometry args={[0.019, 0.031, 0.038, 20]} />
+        </mesh>
+      </group>
       {/* Desk lamp */}
       <group position={[cx - 0.75, 0.773, -2.6]}>
         <mesh material={m.blackMetal} castShadow>

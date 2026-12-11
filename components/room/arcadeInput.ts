@@ -9,7 +9,8 @@ export const IDLE: ArcadeInput = { x: 0, y: 0, buttons: 0 };
 export type BridgeMessage =
   | { kind: "key"; code: string; down: boolean }
   | { kind: "pointer"; phase: "down" | "move" | "up"; x: number; y: number; button: number }
-  | { kind: "look"; dx: number; dy: number };
+  | { kind: "look"; dx: number; dy: number }
+  | ({ kind: "controls" } & ArcadeInput);
 
 const DIR: Record<string, [number, number]> = {
   ArrowUp: [0, 1], KeyW: [0, 1],
@@ -37,6 +38,10 @@ export function parseBridgeMessage(data: unknown): BridgeMessage | null {
     return { kind: "key", code: d.code, down: d.down };
   if (d.kind === "pointer" && (d.phase === "down" || d.phase === "move" || d.phase === "up") && num(d.x, -1, 2) && num(d.y, -1, 2) && num(d.button, -1, 4))
     return { kind: "pointer", phase: d.phase, x: d.x as number, y: d.y as number, button: d.button as number };
+  if (d.kind === "controls" && num(d.x, -1, 1) && num(d.y, -1, 1) &&
+    typeof d.buttons === "number" && Number.isInteger(d.buttons) && d.buttons >= 0 && d.buttons <= 15) {
+    return { kind: "controls", x: d.x as number, y: d.y as number, buttons: d.buttons };
+  }
   if (d.kind === "look" && num(d.dx, -2000, 2000) && num(d.dy, -2000, 2000)) return { kind: "look", dx: d.dx as number, dy: d.dy as number };
   return null;
 }
@@ -54,8 +59,12 @@ export function createMapper(controls: Controls) {
   let drag: { x0: number; y0: number; x: number; y: number; button: number } | null = null;
   let aim: [number, number] = [0, 0];
   let look: [number, number] = [0, 0];
+  let actual: ArcadeInput | null = null;
+  let actualAge = 0;
+  let usesActual = false;
 
   function state(): ArcadeInput {
+    if (usesActual) return actual ?? IDLE;
     let x = 0;
     let y = 0;
     let buttons = 0;
@@ -83,6 +92,14 @@ export function createMapper(controls: Controls) {
 
   return {
     feed(m: BridgeMessage): ArcadeInput {
+      if (m.kind === "controls") {
+        const n = Math.max(1, Math.hypot(m.x, m.y));
+        usesActual = true;
+        actual = { x: m.x / n, y: m.y / n, buttons: m.buttons };
+        actualAge = 0;
+        return actual;
+      }
+      if (usesActual) return state();
       if (m.kind === "key") {
         if (m.down) keys.add(m.code);
         else keys.delete(m.code);
@@ -99,12 +116,22 @@ export function createMapper(controls: Controls) {
     },
     /** Called every frame: locked-mouse lean fades when the mouse stops. */
     decay(dt: number): ArcadeInput | null {
+      if (usesActual) {
+        if (actual && (actualAge += dt) >= 0.75) {
+          actual = null;
+          return IDLE;
+        }
+        return null;
+      }
       if (!look[0] && !look[1]) return null;
       const k = Math.exp(-dt * 8);
       look = [Math.abs(look[0] * k) < 0.01 ? 0 : look[0] * k, Math.abs(look[1] * k) < 0.01 ? 0 : look[1] * k];
       return state();
     },
     clear(): ArcadeInput {
+      usesActual = false;
+      actual = null;
+      actualAge = 0;
       keys.clear();
       drag = null;
       aim = [0, 0];

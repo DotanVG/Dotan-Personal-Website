@@ -165,6 +165,12 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     );
     assert.equal(uncancelled, true);
     assert.equal(await attr(page, "station"), "overview");
+    // A tiny delta over a station is not a deliberate scroll: it neither enters nor is cancelled.
+    const tinyUncancelled = await page.locator("[data-room] canvas").evaluate((canvas) =>
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 6, clientX: 660, clientY: 330 })),
+    );
+    assert.equal(tinyUncancelled, true, "a tiny wheel delta is left alone");
+    assert.equal(await attr(page, "station"), "overview", "a tiny wheel delta does not enter");
     const canvas = page.locator("[data-room] canvas");
     const t0 = await page.evaluate(() => performance.now() - 440);
     const timedWheel = (offset, deltaY, deltaX = 0) => canvas.evaluate((element, input) => {
@@ -559,18 +565,50 @@ test("whiteboard marker draws with mouse and pen, persists on return, and clears
   }
 });
 
+test("whiteboard ink keeps its size and place when the board resizes", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).click();
+    await page.getByRole("button", { name: "Whiteboard marker" }).click();
+    const r = await readyBoardBox(page);
+    await drag(page, [Math.round(r.x + r.width / 4), Math.round(r.y + r.height / 4)], [120, 60], { steps: 6 });
+    const stroke = page.locator("[data-board-stroke]");
+    await stroke.waitFor({ state: "attached" });
+    // The stroke's size and its offset from the board's content corner, in CSS px.
+    const measure = () => page.evaluate(() => {
+      const path = document.querySelector("[data-board-stroke]").getBoundingClientRect();
+      const svg = document.querySelector("[data-board-ink]").getBoundingClientRect();
+      return { d: document.querySelector("[data-board-stroke]").getAttribute("d"), w: path.width, h: path.height, x: path.left - svg.left, y: path.top - svg.top, boardW: svg.width };
+    });
+    const before = await measure();
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await page.waitForFunction((w) => Math.abs(document.querySelector("[data-board-ink]").getBoundingClientRect().width - w) > 20, before.boardW, { timeout: 15000 });
+    const after = await measure();
+    assert.equal(after.d, before.d, "the stored stroke does not change");
+    for (const k of ["w", "h", "x", "y"]) assert.ok(Math.abs(after[k] - before[k]) < 1.5, k + " stays put: " + before[k] + " -> " + after[k]);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("whiteboard marker accepts touch without scrolling or leaving the station", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
-    await page.getByRole("button", { name: "Whiteboard marker" }).tap();
+    const marker = page.getByRole("button", { name: "Whiteboard marker" });
+    assert.equal(await marker.getAttribute("data-marker-tray"), "holding");
+    await marker.tap();
+    assert.equal(await marker.getAttribute("data-marker-tray"), "empty");
     const board = page.getByLabel("Career timeline", { exact: true });
     const r = await readyBoardBox(page);
     const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
     const before = await board.evaluate((node) => node.scrollTop);
     const t = await touchSession(page);
     await t.down(1, x, y);
+    await sleep(350); // touch draws after a short hold; a quicker swipe scrolls instead (next test)
     await t.move(1, x + 38, y + 20);
     await t.move(1, x + 50, y + 24);
     await t.up(1);
@@ -579,8 +617,42 @@ test("whiteboard marker accepts touch without scrolling or leaving the station",
     assert.match(await stroke.getAttribute("d"), /^M.+L/);
     assert.equal(await board.evaluate((node) => node.scrollTop), before);
     assert.equal(await attr(page, "station"), "whiteboard");
+    await marker.tap();
+    assert.equal(await marker.getAttribute("data-marker-tray"), "holding");
+    assert.equal(await marker.getAttribute("aria-pressed"), "false");
     await page.getByRole("button", { name: "Back", exact: true }).tap();
     await page.waitForSelector('[data-room-reset="shown"]');
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("an armed marker still lets a quick one-finger swipe scroll the board", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
+    const marker = page.getByRole("button", { name: "Whiteboard marker" });
+    await marker.tap();
+    assert.equal(await marker.getAttribute("data-marker-tray"), "empty");
+    const board = page.getByLabel("Career timeline", { exact: true });
+    const r = await readyBoardBox(page);
+    assert.ok(await board.evaluate((node) => node.scrollHeight > node.clientHeight + 100), "the board is taller than its frame");
+    const x = Math.round(r.x + r.width / 2);
+    const y = Math.round(r.y + r.height * 0.8);
+    const t = await touchSession(page);
+    await t.down(1, x, y);
+    for (let i = 1; i <= 10; i++) {
+      await t.move(1, x, y - i * 12);
+      await sleep(16);
+    }
+    await t.up(1);
+    await page.waitForFunction(() => document.querySelector('[aria-label="Career timeline"]').scrollTop > 40, null, { timeout: 5000 });
+    await sleep(400); // past the hold time: the swipe must not start a stroke late
+    assert.equal(await page.locator("[data-board-stroke]").count(), 0, "a swipe draws nothing");
+    assert.equal(await marker.getAttribute("data-marker-tray"), "empty", "the marker stays in hand");
+    assert.equal(await attr(page, "station"), "whiteboard");
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
@@ -657,6 +729,90 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
     const seamAfter = Math.ceil(bs[1].x) + 1;
     await page.touchscreen.tap(seamAfter, y);
     await page.waitForSelector('[data-room][data-station="computer"][data-open="true"]');
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+test("computer opens a public GitHub repo and external project inside its screen first", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Computer:/ }).tap();
+    await page.getByRole("tab", { name: "GitHub", exact: true }).tap();
+    const repo = page.getByRole("region", { name: "Top repositories" }).getByRole("button").first();
+    const name = (await repo.innerText()).trim();
+    const pages = page.context().pages().length;
+    await repo.press("Enter");
+    const detail = page.locator("[data-desk-detail]");
+    await detail.getByRole("heading", { name, exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches("[data-desk-detail] h3"));
+    assert.match(await detail.getByRole("link", {name: /Open original/}).getAttribute("href"), /^https:\/\/github\.com\/DotanVG\//);
+    assert.equal(page.context().pages().length, pages, "browsing the repository does not open another tab");
+    await page.getByRole("button", { name: "Back to list", exact: true }).press("Enter");
+    await repo.waitFor();
+    await page.waitForFunction((n) => document.activeElement?.textContent?.trim() === n, name);
+    await page.getByRole("tab", { name: "Projects", exact: true }).tap();
+    const project = page.getByRole("button", { name: "View project", exact: true }).first();
+    const projectAddress = await project.getAttribute("data-desk-source");
+    await project.press("Enter");
+    await detail.getByRole("link", {name: /Open original/}).waitFor();
+    assert.equal(page.context().pages().length, pages, "browsing an external project stays in the desk");
+    await page.waitForFunction(() => document.activeElement?.matches("[data-desk-detail] h3"));
+    await page.getByRole("button", { name: "Back to list", exact: true }).press("Enter");
+    await page.waitForFunction((url) => document.activeElement?.getAttribute("data-desk-source") === url, projectAddress);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+test("phone computer screen pivots and keeps its desktop tab on rotation", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Computer:/ }).tap();
+    const panel = page.locator('[data-room-panel="computer"]');
+    const selected = page.getByRole("tab", { name: "GitHub", exact: true });
+    await selected.tap();
+    async function check(orientation, width, height, dock) {
+      await page.waitForFunction(({ o, w, h, d }) => {
+        const el = document.querySelector('[data-room-panel="computer"]');
+        if (!el || el.dataset.deskOrientation !== o) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 100 && r.height > 100 && r.left >= 7 && r.right <= w - 7 &&
+          r.top >= 11 && r.bottom <= h - d + 1 && (o === "portrait" ? r.height > r.width : r.width > r.height);
+      }, { o: orientation, w: width, h: height, d: dock });
+      assert.equal(await selected.getAttribute("aria-selected"), "true");
+      assert.equal(await panel.getByRole("tabpanel", { name: "GitHub", exact: true }).count(), 1);
+    }
+    await check("portrait", 390, 844, 84);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await check("landscape", 844, 390, 60);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await check("portrait", 390, 844, 84);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+test("cabinet mirrors resolved controls from the active game frame and clears a lost release", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, touch: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const parentOrigin = JSON.stringify(new URL(BASE).origin);
+    await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><button id="hold">Move up and press B</button><script>
+        function controls(y,buttons){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons},${parentOrigin})}
+        document.getElementById("hold").addEventListener("click",()=>{controls(1,2);setTimeout(()=>controls(1,2),180);setTimeout(()=>controls(1,2),360);setTimeout(()=>controls(1,2),540);});
+      </script>`,
+    }));
+    await page.getByRole("button", { name: /^Arcade:/ }).tap();
+    await page.getByRole("button", { name: "Count Dawn", exact: true }).tap();
+    const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
+    await frame.getByRole("button", {name:"Move up and press B"}).tap();
+    await page.waitForFunction(() => window.__roomArcade().y === 1 && window.__roomArcade().buttons === 2);
+    await page.waitForFunction(() => window.__roomArcade().y === 0 && window.__roomArcade().buttons === 0);
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();

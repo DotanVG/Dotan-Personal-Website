@@ -13,7 +13,8 @@ import { createQualityGovernor, gpuTier, type Quality } from "./quality";
 import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
 import { initialTravel, roomTravel } from "./room-travel";
-import { FOV, STATIONS, STATION_LABEL, SURFACES, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, poseFor, type StationId } from "./stations";
+import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, surfaceFor, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, poseFor, type StationId } from "./stations";
+import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
 import { pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
@@ -217,7 +218,7 @@ function PanelTracker({ station, panel }: { station: StationId | null; panel: Re
   useFrame(() => {
     const el = panel.current;
     if (!el || !station) return;
-    const s = SURFACES[station];
+    const s = surfaceFor(station, size.width, size.height);
     const n = new THREE.Vector3(...s.normal);
     const up = new THREE.Vector3(...s.up);
     const right = up.clone().cross(n);
@@ -230,7 +231,12 @@ function PanelTracker({ station, panel }: { station: StationId | null; panel: Re
     }
     // Keep it usable on screens where the surface frames very small (tall phones).
     const raw = panelRect(x0, y0, x1, y1, size.width, size.height, station === "arcade");
-    const r = station === "arcade" ? fitGameFrame(raw, size.width, size.height) : raw;
+    const r = station === "arcade"
+      ? fitGameFrame(raw, size.width, size.height)
+      : station === "computer"
+        ? computerPanelRect(x0, y0, x1, y1, size.width, size.height)
+        : raw;
+    if (station === "computer") el.dataset.deskOrientation = computerPortrait(size.width, size.height) ? "portrait" : "landscape";
     el.style.transform = `translate(${r.left}px, ${r.top}px)`;
     el.style.width = `${r.width}px`;
     el.style.height = `${r.height}px`;
@@ -440,6 +446,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   useEffect(() => {
     const root = roomRoot.current;
     if (!root || touch || !ready || lost) return;
+    let wheel: WheelSum = { sum: 0, at: -Infinity };
     const onWheel = (event: WheelEvent) => {
       // Real station content, dock buttons and nested frames retain native scrolling.
       // In particular, do not exit a panel just because its scroll offset is zero.
@@ -454,6 +461,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       if (!renderer || event.target !== renderer.canvas || event.defaultPrevented ||
         Math.abs(event.deltaY) <= Math.abs(event.deltaX) || document.fullscreenElement ||
         useRoom.getState().dragging || useRoom.getState().boardDrawing) return;
+      // Tiny deltas (a trackpad resting, noise) must not enter or leave: add them up first.
+      wheel = wheelStep(wheel, wheelPx(event.deltaY, event.deltaMode, innerHeight), now);
+      if (Math.abs(wheel.sum) < WHEEL_MIN) return;
+      wheel = { sum: 0, at: now };
       if (stationRef.current === null) {
         if (event.deltaY <= 0) return;
         // Wheel input can arrive without a preceding pointermove after the camera moves.
@@ -724,7 +735,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} />
           <PanelTracker station={deskActive ? "computer" : null} panel={deskPanel} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
-          <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={touch ? station ?? glow : glow} onHover={setHovered} onSelect={openStation} />
+          <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={touch ? (slide === null ? station ?? glow : STATIONS[slide]) : glow} onHover={setHovered} onSelect={openStation} />
           <DebugProbe />
           <Precompile onDone={onCompiled} />
         </Canvas>
