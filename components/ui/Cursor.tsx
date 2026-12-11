@@ -39,6 +39,7 @@ export function Cursor() {
   return (
     <motion.div
       ref={ref}
+      data-site-cursor
       aria-hidden
       style={{ x: sx, y: sy }}
       className="pointer-events-none fixed left-0 top-0 z-[100] hidden md:block"

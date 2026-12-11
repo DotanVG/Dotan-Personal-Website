@@ -4,13 +4,14 @@ import { create } from "zustand";
 import { IDLE, type ArcadeInput } from "./arcadeInput";
 
 export type BoardPoint = readonly [number, number];
-export type BoardStroke = readonly BoardPoint[];
+export type BoardInk = "blue" | "black" | "red";
+export type BoardStroke = { readonly ink: BoardInk; readonly points: readonly BoardPoint[] };
 
 type RoomState = {
   boardStrokes: readonly BoardStroke[];
   boardDrawing: boolean;
   setBoardDrawing: (drawing: boolean) => void;
-  beginBoardStroke: (point: BoardPoint) => void;
+  beginBoardStroke: (point: BoardPoint, ink: BoardInk) => void;
   extendBoardStroke: (point: BoardPoint) => void;
   /** Objects that differ from the initial room (moved props, torn or swinging lamps). */
   changed: Record<string, true>;
@@ -40,18 +41,18 @@ export const useRoom = create<RoomState>((set, get) => ({
   boardStrokes: [],
   boardDrawing: false,
   setBoardDrawing: (boardDrawing) => set({ boardDrawing }),
-  beginBoardStroke: (point) => set((state) => ({
+  beginBoardStroke: (point, ink) => set((state) => ({
     boardDrawing: true,
-    boardStrokes: [...state.boardStrokes.slice(-127), [point]],
+    boardStrokes: [...state.boardStrokes.slice(-127), { ink, points: [point] }],
     changed: { ...state.changed, whiteboardInk: true },
   })),
   extendBoardStroke: (point) => {
     const { boardDrawing, boardStrokes } = get();
     const stroke = boardStrokes.at(-1);
-    const last = stroke?.at(-1);
-    if (!boardDrawing || !stroke || !last || stroke.length >= 1200 ||
+    const last = stroke?.points.at(-1);
+    if (!boardDrawing || !stroke || !last || stroke.points.length >= 1200 ||
       (point[0] === last[0] && point[1] === last[1])) return;
-    set({ boardStrokes: [...boardStrokes.slice(0, -1), [...stroke, point]] });
+    set({ boardStrokes: [...boardStrokes.slice(0, -1), { ...stroke, points: [...stroke.points, point] }] });
   },
   reset: () => set((state) => {
     const changed = { ...state.changed };

@@ -12,10 +12,12 @@ import dynamic from "next/dynamic";
 import { createQualityGovernor, gpuTier, type Quality } from "./quality";
 import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
+import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
 import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, surfaceFor, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, poseFor, type StationId } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
+import { pickerControls } from "./arcadePicker";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
 import { pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
 import { frameUrl } from "@/content/room-embed";
@@ -149,6 +151,7 @@ type Pan = { yaw: number; active: boolean };
 
 type RigProps = {
   station: StationId | null;
+  scrubStation: StationId | null;
   generation: number;
   reduced: boolean;
   pan: React.RefObject<Pan>;
@@ -159,13 +162,23 @@ const UP = new THREE.Vector3(0, 1, 0);
 const look = new THREE.Vector3();
 
 /** Flies (or, with reduced motion, cuts) the camera to the station's framing. */
-function CameraRig({ station, generation, reduced, pan, onArrive }: RigProps) {
+function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }: RigProps) {
   const camera = useThree((s) => s.camera as THREE.PerspectiveCamera);
+  const invalidate = useThree((s) => s.invalidate);
   const size = useThree((s) => s.size);
   const goal = useMemo(() => {
     const p = poseFor(station, size.width, size.height, FOV);
-    return { position: new THREE.Vector3(...p.position), target: new THREE.Vector3(...p.target) };
-  }, [station, size.width, size.height]);
+    const position = new THREE.Vector3(...p.position);
+    const target = new THREE.Vector3(...p.target);
+    if (scrubStation && scrubStation !== station) {
+      const preview = poseFor(scrubStation, size.width, size.height);
+      // A glance before release, not the panel's close-up or a change to committed navigation.
+      position.lerp(new THREE.Vector3(...preview.position), 0.68);
+      target.set(...preview.target);
+      target.y += 0.18; // include the pendant above the station while previewing
+    }
+    return { position, target };
+  }, [station, scrubStation, size.width, size.height]);
   const yawLimit = useMemo(() => overviewYawLimit(size.width, size.height), [size.width, size.height]);
   const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; yaw: number; reported: number } | null>(null);
   const parallax = useRef(new THREE.Vector2());
@@ -179,30 +192,32 @@ function CameraRig({ station, generation, reduced, pan, onArrive }: RigProps) {
     }
     // Wall-clock damping: a slow GPU (few frames per second) still arrives in about a second and a half.
     const dt = Math.min(delta, 1);
-    const k = reduced ? 1 : 1 - Math.exp(-dt * 3.4);
+    const k = reduced ? 1 : 1 - Math.exp(-dt * (scrubStation ? 9 : 3.4));
     s.base.lerp(goal.position, k);
     s.look.lerp(goal.target, k);
     // A station faces its surface; a rotation or resize keeps the overview's turn inside the room.
     const p = pan.current;
     p.yaw = station ? 0 : Math.min(yawLimit, Math.max(-yawLimit, p.yaw));
-    s.yaw += (p.yaw - s.yaw) * (reduced ? 1 : 1 - Math.exp(-dt * (p.active ? 14 : 3.4)));
+    const yaw = scrubStation ? 0 : p.yaw;
+    s.yaw += (yaw - s.yaw) * (reduced ? 1 : 1 - Math.exp(-dt * (p.active || scrubStation ? 14 : 3.4)));
     const near = s.base.distanceToSquared(goal.position) < 1e-4 && s.look.distanceToSquared(goal.target) < 1e-4 &&
-      Math.abs(s.yaw - p.yaw) < 1e-3;
+      Math.abs(s.yaw - yaw) < 1e-3;
     if (near) {
       s.base.copy(goal.position);
       s.look.copy(goal.target);
-      s.yaw = p.yaw;
+      s.yaw = yaw;
     }
     camera.position.copy(s.base);
     // Overview only: a slow breathing drift and a little pointer parallax. Never with reduced motion.
-    if (!station && !reduced) {
+    if (!station && !scrubStation && !reduced) {
       const t = ambientTime.current;
       camera.position.x += Math.sin(t * 0.21) * 0.06 + parallax.current.x * 0.18;
       camera.position.y += Math.sin(t * 0.17) * 0.03 + parallax.current.y * 0.08;
     }
     // The pan turns the view about the camera, so the room stays framed from where it stands.
     camera.lookAt(look.copy(s.look).sub(camera.position).applyAxisAngle(UP, s.yaw).add(camera.position));
-    if (near && s.reported !== generation) {
+    if (!near) invalidate(); // also settle a cancelled preview in demand mode with a game open
+    if (near && !scrubStation && s.reported !== generation) {
       s.reported = generation;
       onArrive(generation);
     }
@@ -212,7 +227,7 @@ function CameraRig({ station, generation, reduced, pan, onArrive }: RigProps) {
 
 const corner = new THREE.Vector3();
 /** Pins the open panel to the station surface's on-screen rectangle. */
-function PanelTracker({ station, panel }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null> }) {
+function PanelTracker({ station, panel, picker = false }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null>; picker?: boolean }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   useFrame(() => {
@@ -240,6 +255,22 @@ function PanelTracker({ station, panel }: { station: StationId | null; panel: Re
     el.style.transform = `translate(${r.left}px, ${r.top}px)`;
     el.style.width = `${r.width}px`;
     el.style.height = `${r.height}px`;
+    if (picker) {
+      // Native touch targets move with the cabinet hardware, rather than floating in the CRT.
+      let previousX = 0;
+      let minGap = 44;
+      for (let i = 0; i < pickerControls.length; i++) {
+        corner.set(...pickerControls[i]).project(camera);
+        const x = ((corner.x + 1) / 2) * size.width - r.left;
+        const y = ((1 - corner.y) / 2) * size.height - r.top;
+        if (i > 1) minGap = Math.min(minGap, Math.abs(x - previousX));
+        previousX = x;
+        el.style.setProperty(`--cabinet-x-${i}`, `${x}px`);
+        el.style.setProperty(`--cabinet-y-${i}`, `${y}px`);
+      }
+      el.style.setProperty("--cabinet-button-size", `${minGap}px`);
+      el.style.setProperty("--cabinet-controls-visible", "visible");
+    }
   });
   return null;
 }
@@ -392,7 +423,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     lens.current?.style.setProperty("--x", `${Math.min(r.width - w, Math.max(0, e.clientX - r.left - w / 2))}px`);
     const i = dockSegment(e.clientX, r.left, r.width);
     setSlide(i);
-    setHovered(STATIONS[i]); // the scene lights the station under the finger, without flying there
+    setHovered(STATIONS[i]);
     return i;
   };
   const endSlide = useCallback(() => {
@@ -672,9 +703,11 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     return () => clearTimeout(id);
   }, [ready]);
 
-  const paused = !!game || hidden;
+  const scrubStation = slide === null ? null : STATIONS[slide];
+  const paused = (!!game && !scrubStation) || hidden;
+  const dragging = useRoom((s) => s.dragging);
   // Outline glow on hover or keyboard focus, but not around a station that is already open.
-  const glow = hovered && !(open && station === hovered) ? hovered : null;
+  const glow = !dragging && hovered && !(open && station === hovered) ? hovered : null;
 
   return (
     <div
@@ -730,12 +763,12 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           onPointerMissed={() => setHovered(null)}
           aria-label="A 3D room with an arcade cabinet, a computer desk and a whiteboard. Use the station buttons below to visit each one."
         >
-          <CameraRig station={station} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
+          <CameraRig station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
-          <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} />
+          <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} />
           <PanelTracker station={deskActive ? "computer" : null} panel={deskPanel} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
-          <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={touch ? (slide === null ? station ?? glow : STATIONS[slide]) : glow} onHover={setHovered} onSelect={openStation} />
+          <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={scrubStation ?? (touch ? station ?? glow : glow)} onHover={setHovered} onSelect={openStation} />
           <DebugProbe />
           <Precompile onDone={onCompiled} />
         </Canvas>
@@ -751,7 +784,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           role="region"
           aria-label={STATION_LABEL[station]}
           tabIndex={-1}
-          className={cn("absolute left-0 top-0 z-20 outline-none", !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
+          inert={!!scrubStation}
+          className={cn("absolute left-0 top-0 z-20 outline-none", scrubStation && "invisible", !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
           style={{ width: 0, height: 0 }}
         >
           <WhiteboardPanel className={hand.className} />
@@ -761,8 +795,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       {(arcadeActive || arcadeGame) && (
         <div ref={arcadePanel} data-room-panel={arcadeActive ? "arcade" : undefined}
           role="region" aria-label={STATION_LABEL.arcade} tabIndex={-1}
-          hidden={!arcadeActive} inert={!arcadeActive}
-          className={cn("absolute left-0 top-0 z-20 outline-none", arcadeActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
+          hidden={!arcadeActive} inert={!arcadeActive || !!scrubStation}
+          className={cn("absolute left-0 top-0 z-20 outline-none", scrubStation && "invisible", arcadeActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
           style={{ width: 0, height: 0 }}>
           {arcadeGame ? (
             <EmbedPlayer item={arcadeGame} isGame onClose={stopArcade} onFrameLoad={bindArcade} />
@@ -781,8 +815,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           aria-label={STATION_LABEL.computer}
           tabIndex={-1}
           hidden={!deskActive}
-          inert={!deskActive}
-          className={cn("absolute left-0 top-0 z-20 outline-none", deskActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
+          inert={!deskActive || !!scrubStation}
+          className={cn("absolute left-0 top-0 z-20 outline-none", scrubStation && "invisible", deskActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
           style={{ width: 0, height: 0 }}
         >
           <div data-desk-view hidden={!!deskProject} inert={!!deskProject} className="h-full w-full">
@@ -932,7 +966,11 @@ function DebugProbe() {
     w.__roomLighting = (id) => {
       const pool = scene.getObjectByName("lamp-pool-" + id) as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | undefined;
       const rim = scene.getObjectByName("station-rim-" + id);
-      return pool && { scale: pool.scale.x, opacity: pool.material.opacity, exposure: gl.toneMappingExposure, rim: rim?.visible };
+      const beam = scene.getObjectByName("lamp-beam-" + id) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | undefined;
+      const anchor = scene.getObjectByName("lamp-anchor-" + id);
+      const fixture = scene.getObjectByName(LAMPS.find((lamp) => lamp.station === id)?.id ?? "");
+      return pool && { scale: pool.scale.x, opacity: pool.material.opacity, exposure: gl.toneMappingExposure, rim: rim?.visible,
+        beam: beam?.visible ? beam.material.uniforms.strength.value : 0, anchor: anchor?.getWorldPosition(v).toArray(), fixture: fixture?.getWorldPosition(v).toArray() };
     };
     return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomLighting; };
   }, [camera, gl, scene, size]);

@@ -8,12 +8,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "rea
 import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { body, nudge, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Rope, type V3 } from "./physics";
-import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, lampAnchor, lampLength, type PropDef } from "./layout";
-import { ARCADE, STATIONS, SURFACES, WHITEBOARD, arcadeToWorld, type StationId } from "./stations";
+import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, type PropDef } from "./layout";
+import { ARCADE, SURFACES, WHITEBOARD, type StationId } from "./stations";
 import { claimPointer, clickSuppressed, suppressClick, useRoom } from "./roomStore";
 import { glowSprite } from "./textures";
-import type { Quality } from "./quality";
-import { SPOTLIGHT_SECONDS, spotlightStep } from "./spotlight";
+import { spotlightStep } from "./spotlight";
 
 /** Live objects render on layer 1: lit, pickable and shadowed, but left out of the contact shadows baked once at load. */
 export const LIVE_LAYER = 1;
@@ -516,7 +515,8 @@ type LampSim = {
   hoverAt: number;
 };
 
-const lampSim = (i: number, anchor: V3, length: number): LampSim => {
+const lampSim = (i: number): LampSim => {
+  const { anchor, length } = LAMPS[i];
   const r = rope(anchor, length, SEGMENTS);
   return {
     rope: r, acc: 0, tear: tearState(), grab: null, offset: [0, 0, 0], lastDist: length, pull: 0, torn: false, fixture: null,
@@ -524,17 +524,13 @@ const lampSim = (i: number, anchor: V3, length: number): LampSim => {
   };
 };
 
-export function PendantLamps({ reduced, touch, spot, onTorn }: {
-  reduced: boolean; touch: boolean; spot: StationId | null;
+export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
+  reduced: boolean; touch: boolean; spot: StationId | null; high: boolean;
   onTorn: (station: StationId, torn: boolean) => void;
 }) {
   const root = useRef<THREE.Group>(null);
   useLiveLayer(root);
-  const size = useThree((s) => s.size);
-  const place = LAMPS.map((lamp) => ({ anchor: lampAnchor(lamp, size.width, size.height), length: lampLength(lamp, size.width, size.height) }));
-  const placeRef = useRef(place);
-  placeRef.current = place;
-  const sims = useMemo(() => LAMPS.map((_, i) => lampSim(i, placeRef.current[i].anchor, placeRef.current[i].length)), []);
+  const sims = useMemo(() => LAMPS.map((_, i) => lampSim(i)), []);
   const drag = useDrag();
   const setChanged = useRoom((s) => s.setChanged);
   const setDragging = useRoom((s) => s.setDragging);
@@ -543,31 +539,13 @@ export function PendantLamps({ reduced, touch, spot, onTorn }: {
   const strength = useRef(LAMPS.map(() => 0));
   const dim = useRef(0);
 
-  // No real-time light per lamp: bulb, glow and floor pool carry the look at a fraction of the cost.
-  const parts = useRef<{ fixture: THREE.Group | null; glass: THREE.Mesh | null; glow: THREE.Sprite | null; pool: THREE.Mesh | null; shards: THREE.InstancedMesh | null; cable: THREE.InstancedMesh | null; canopy: THREE.Mesh | null }[]>(
-    LAMPS.map(() => ({ fixture: null, glass: null, glow: null, pool: null, shards: null, cable: null, canopy: null })),
+  // One actual spot shared across the room, plus a cheap cone per fixture for the visible beam.
+  const light = useRef<THREE.SpotLight>(null);
+  const lightTarget = useMemo(() => new THREE.Object3D(), []);
+  const coneDirection = useMemo(() => new THREE.Vector3(), []);
+  const parts = useRef<{ fixture: THREE.Group | null; glass: THREE.Mesh | null; glow: THREE.Sprite | null; pool: THREE.Mesh | null; beam: THREE.Mesh | null; shards: THREE.InstancedMesh | null; cable: THREE.InstancedMesh | null }[]>(
+    LAMPS.map(() => ({ fixture: null, glass: null, glow: null, pool: null, beam: null, shards: null, cable: null })),
   );
-  // Rotation changes the hang: short landscape drops the cable, narrow viewports pull the
-  // anchors inward and shorten it. A lamp at rest moves on the next frame. One being swung, held or torn
-  // keeps its cable until it is at rest again (or reset), then follows.
-  const refit = (i: number) => {
-    const s = sims[i];
-    const r = s.rope;
-    const { anchor, length } = placeRef.current[i];
-    if (s.torn || s.grab || s.hang !== null || !r.asleep) return;
-    const moved = Math.abs(r.anchor[0] - anchor[0]) + Math.abs(r.anchor[1] - anchor[1]) + Math.abs(r.anchor[2] - anchor[2]) > 1e-4;
-    if (!moved && Math.abs(ropeLength(r) - length) < 1e-4) return;
-    s.rope = rope(anchor, length, SEGMENTS);
-    s.lastDist = length;
-    s.fq.identity();
-    const f = s.rope.p[SEGMENTS];
-    const part = parts.current[i];
-    part.canopy?.position.set(anchor[0], anchor[1] - 0.012, anchor[2]);
-    part.fixture?.position.set(f[0], f[1], f[2]);
-    part.fixture?.quaternion.identity();
-    part.pool?.position.set(f[0], 0.004, f[2]);
-    if (part.cable) drawCable(part.cable, s.rope);
-  };
   const m = useMemo(() => {
     const shade = new THREE.LatheGeometry(
       [[0.012, 0], [0.02, -0.004], [0.06, -0.03], [0.1, -0.075], [0.125, -0.115], [0.128, -0.12]].map(([x, y]) => new THREE.Vector2(x, y)),
@@ -581,6 +559,19 @@ export function PendantLamps({ reduced, touch, spot, onTorn }: {
       shade,
       shardGeo,
       glow,
+      beamGeo: new THREE.CylinderGeometry(0.57, 0.034, 1, 32, 1, true),
+      beam: LAMPS.map(() => new THREE.ShaderMaterial({
+        uniforms: { strength: { value: 0 }, tint: { value: new THREE.Color(WARM) } },
+        vertexShader: `varying float t; varying vec3 viewNormal; varying vec3 viewPosition;
+          void main() { t = position.y + 0.5; viewNormal = normalize(normalMatrix * normal);
+            vec4 p = modelViewMatrix * vec4(position, 1.0); viewPosition = -p.xyz; gl_Position = projectionMatrix * p; }`,
+        fragmentShader: `uniform float strength; uniform vec3 tint; varying float t; varying vec3 viewNormal; varying vec3 viewPosition;
+          void main() { float angle = abs(dot(normalize(viewNormal), normalize(viewPosition)));
+            float soft = smoothstep(0.04, 0.42, angle) * smoothstep(0.0, 0.10, t) * (1.0 - smoothstep(0.42, 1.0, t));
+            gl_FragColor = vec4(tint, strength * soft * (0.28 - 0.12 * t)); }`,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+        side: THREE.DoubleSide, forceSinglePass: true,
+      })),
       metal: new THREE.MeshStandardMaterial({ color: "#1b1b1e", roughness: 0.35, metalness: 0.85, side: THREE.DoubleSide }),
       brass: new THREE.MeshStandardMaterial({ color: "#b98a4b", roughness: 0.3, metalness: 1 }),
       cord: new THREE.MeshStandardMaterial({ color: "#121212", roughness: 0.8 }),
@@ -596,7 +587,8 @@ export function PendantLamps({ reduced, touch, spot, onTorn }: {
       m.shade.dispose();
       m.shardGeo.dispose();
       m.glow.dispose();
-      for (const x of [m.metal, m.brass, m.cord, ...m.glass, ...m.shard, ...m.glowMat, ...m.poolMat]) x.dispose();
+      m.beamGeo.dispose();
+      for (const x of [...m.beam, m.metal, m.brass, m.cord, ...m.glass, ...m.shard, ...m.glowMat, ...m.poolMat]) x.dispose();
     },
     [m],
   );
@@ -604,7 +596,7 @@ export function PendantLamps({ reduced, touch, spot, onTorn }: {
   const tear = (s: LampSim) => {
     if (s.torn) return;
     s.torn = true;
-    onTorn(STATIONS[sims.indexOf(s)], true);
+    onTorn(LAMPS[sims.indexOf(s)].station, true);
     s.grab = null;
     s.rope.attached = false;
     s.rope.asleep = false;
@@ -644,8 +636,8 @@ export function PendantLamps({ reduced, touch, spot, onTorn }: {
   useOnReset(() => {
     for (const [i, s] of sims.entries()) {
       if (!s.changed && !s.shards && s.rope.asleep) continue;
-      const fresh = lampSim(i, placeRef.current[i].anchor, placeRef.current[i].length);
-      if (s.torn) onTorn(STATIONS[i], false);
+      const fresh = lampSim(i);
+      if (s.torn) onTorn(LAMPS[i].station, false);
       fresh.hang = 0;
       if (s.torn) fresh.power = 0; // re-hung: the cable lowers from the canopy, the light fades in
       else {
@@ -660,9 +652,6 @@ export function PendantLamps({ reduced, touch, spot, onTorn }: {
       fresh.glass = true;
       sims[i] = fresh;
       parts.current[i].glass!.visible = true;
-      // Re-hung where the current viewport wants it (it may have rotated while the lamp was down).
-      const a = fresh.rope.anchor;
-      parts.current[i].canopy?.position.set(a[0], a[1] - 0.012, a[2]);
     }
   });
 
@@ -672,7 +661,7 @@ export function PendantLamps({ reduced, touch, spot, onTorn }: {
     const pool = parts.current[i].pool;
     if (!fixture || !pool) return;
     const s = sims[i];
-    const station = STATIONS[i];
+    const station = LAMPS[i].station;
     const active = !s.torn && spot === station;
     const k = strength.current[i] = s.torn ? 0 : spotlightStep(strength.current[i], active, delta, reduced);
     const [x, , z] = SURFACES[station].center;
@@ -682,18 +671,39 @@ export function PendantLamps({ reduced, touch, spot, onTorn }: {
     m.poolMat[i].opacity = THREE.MathUtils.lerp(0.16 * (1 - 0.6 * dim.current), 0.55, k) * s.power;
     m.glass[i].emissiveIntensity = 0.05 + (1.6 + 1.2 * k) * s.power;
     m.glowMat[i].opacity = (0.55 + 0.35 * k) * s.power;
+    const beam = parts.current[i].beam;
+    if (!beam) return;
+    beam.visible = !s.torn && k * s.power > 0.001;
+    m.beam[i].uniforms.strength.value = beam.visible ? k * s.power : 0;
+    if (!beam.visible) return;
+    const [cx, cy, cz] = SURFACES[station].center;
+    v1.copy(fixture.position);
+    v1.y -= 0.15;
+    // The cone's narrow end sits in the shade; its wider end lands just in front of the station.
+    const end = v2.set(cx + nx * 0.09, cy + 0.08, cz + nz * 0.09);
+    const length = coneDirection.subVectors(end, v1).length();
+    beam.position.copy(v1).lerp(end, 0.5);
+    beam.quaternion.setFromUnitVectors(UP, coneDirection.normalize());
+    const width = station === "whiteboard" ? 1.22 : 1;
+    beam.scale.set(width, length, width);
+    if (active && light.current) {
+      light.current.position.copy(v1);
+      lightTarget.position.copy(end);
+      light.current.angle = Math.atan2(0.59 * width, length);
+      light.current.intensity = 22 * k * s.power;
+    }
   };
   useFrame((_, delta) => {
     const dt = Math.min(delta, 1 / 20);
     const previousDim = dim.current;
     dim.current = spotlightStep(previousDim, spot !== null, delta, reduced);
+    if (light.current) light.current.intensity = 0;
     for (const [i, s] of sims.entries()) {
       const r = s.rope;
       const part = parts.current[i];
       const busy = !r.asleep || s.grab || s.fixture?.asleep === false || s.shards || s.flicker > 0 || s.hang !== null || s.swingT > 0 || Math.abs(s.power - (s.torn ? 0 : 1)) > 0.001;
       if (!busy) {
-        refit(i);
-        if (spot === STATIONS[i] || strength.current[i] > 0 || dim.current !== previousDim) lightPool(i, delta);
+        if (spot === LAMPS[i].station || strength.current[i] > 0 || dim.current !== previousDim) lightPool(i, delta);
         continue;
       }
       const L = ropeLength(r);
@@ -822,19 +832,18 @@ export function PendantLamps({ reduced, touch, spot, onTorn }: {
 
   return (
     <group ref={root}>
+      {high && <spotLight ref={light} target={lightTarget} color={WARM} intensity={0} distance={5} penumbra={0.42} decay={2} />}
+      <primitive object={lightTarget} />
       {LAMPS.map((lamp, i) => {
         const s = () => sims[i];
-        // Placed from the sim, not the viewport: a re-render (a resize) never moves a lamp
-        // the sim holds elsewhere, e.g. one swinging or lying torn on the floor.
-        const { anchor, p } = sims[i].rope;
+        // The fixture follows its rope, never the viewport; the canopy stays fixed across orientation.
+        const { anchor } = lamp;
+        const { p } = sims[i].rope;
         const end = p[p.length - 1];
         return (
           <group key={lamp.id}>
             {/* Ceiling canopy */}
-            <mesh
-              ref={(mesh) => {
-                parts.current[i].canopy = mesh;
-              }}
+            <mesh name={`lamp-anchor-${lamp.station}`}
               position={[anchor[0], anchor[1] - 0.012, anchor[2]]}
               material={m.brass}
             >
@@ -932,7 +941,7 @@ export function PendantLamps({ reduced, touch, spot, onTorn }: {
               ref={(g) => {
                 parts.current[i].pool = g;
               }}
-              name={`lamp-pool-${STATIONS[i]}`}
+              name={`lamp-pool-${lamp.station}`}
               rotation-x={-Math.PI / 2}
               position={[end[0], 0.004, end[2]]}
               scale={1.7}
@@ -941,6 +950,8 @@ export function PendantLamps({ reduced, touch, spot, onTorn }: {
             >
               <planeGeometry />
             </mesh>
+            <mesh name={`lamp-beam-${lamp.station}`} ref={(beam) => { parts.current[i].beam = beam; }}
+              geometry={m.beamGeo} material={m.beam[i]} visible={false} raycast={() => null} />
             <instancedMesh
               ref={(c) => {
                 parts.current[i].shards = c;
@@ -995,7 +1006,7 @@ function roundedRect(w: number, h: number, r: number): THREE.Vector3[] {
   return pts;
 }
 
-type GlowDef = { id: StationId; paths: THREE.Vector3[][]; pos: V3; rotY: number; a: string; b: string; light: V3 };
+type GlowDef = { id: StationId; paths: THREE.Vector3[][]; pos: V3; rotY: number; a: string; b: string };
 const GLOWS: GlowDef[] = [
   {
     id: "arcade",
@@ -1004,7 +1015,6 @@ const GLOWS: GlowDef[] = [
     rotY: ARCADE.rotY,
     a: "#3ae8ff",
     b: "#ff4fa3",
-    light: arcadeToWorld([0, 1.55, 0.75]),
   },
   {
     id: "computer",
@@ -1013,7 +1023,6 @@ const GLOWS: GlowDef[] = [
     rotY: 0,
     a: "#7fb2ff",
     b: "#c58bff",
-    light: [0.25, 1.4, -1.95],
   },
   {
     id: "whiteboard",
@@ -1022,12 +1031,10 @@ const GLOWS: GlowDef[] = [
     rotY: WHITEBOARD.rotY,
     a: "#ffd9a8",
     b: "#7fb2ff",
-    light: [2.3 + Math.sin(WHITEBOARD.rotY) * 1.2, 2.1, -1.95 + Math.cos(WHITEBOARD.rotY) * 1.2],
   },
 ];
 
-export function StationGlow({ glow, spot, quality, reduced }: { glow: StationId | null; spot: StationId | null; quality: Quality; reduced: boolean }) {
-  const high = quality === "high";
+export function StationGlow({ glow, reduced }: { glow: StationId | null; reduced: boolean }) {
   const items = useMemo(
     () =>
       GLOWS.map((g) => {
@@ -1052,30 +1059,7 @@ export function StationGlow({ glow, spot, quality, reduced }: { glow: StationId 
     [items],
   );
   const groups = useRef<(THREE.Group | null)[]>([]);
-  // One light shared by the three stations (each extra light costs every material's shader).
-  // It fades out, moves to the newly hovered station, then fades in.
-  const light = useRef<THREE.PointLight>(null);
-  const lightAt = useRef<number>(-1);
   useFrame(({ clock }, delta) => {
-    const l = light.current;
-    if (l) {
-      const want = GLOWS.findIndex((g) => g.id === spot);
-      const changing = want >= 0 && lightAt.current >= 0 && want !== lightAt.current;
-      // The shared light fades before it moves; both halves fit in the pool's transition.
-      const fadeTime = changing && !reduced ? (l.intensity / 7) * SPOTLIGHT_SECONDS / 2 : 0;
-      if (fadeTime > delta) {
-        l.intensity = 7 * spotlightStep(l.intensity / 7, false, 2 * delta, false);
-      } else {
-        if (want >= 0 && want !== lightAt.current) {
-          l.intensity = 0;
-          lightAt.current = want;
-          l.position.set(...GLOWS[want].light);
-          l.color.set("#ffd9a8");
-        }
-        l.intensity = 7 * spotlightStep(l.intensity / 7, want >= 0, 2 * (delta - fadeTime), reduced);
-        if (want === -1 && l.intensity === 0) lightAt.current = -1;
-      }
-    }
     for (const [i, it] of items.entries()) {
       const want = glow === it.g.id ? 1 : 0;
       if (want === 0 && it.fade === 0) continue;
@@ -1111,7 +1095,6 @@ export function StationGlow({ glow, spot, quality, reduced }: { glow: StationId 
           </group>
         </group>
       ))}
-      {high && <pointLight ref={light} intensity={0} distance={2.6} decay={2} />}
     </>
   );
 }
