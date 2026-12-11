@@ -120,7 +120,12 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
 
   const btn = "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-2 text-[11px] font-semibold text-white/90 transition hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-white";
   return (
-    <div ref={shell} className="grid h-full w-full overflow-hidden rounded-md bg-black font-sans text-white" style={{ gridTemplateRows: `${EMBED_CHROME_PX}px minmax(0,1fr)` }} data-game={isGame ? item.title : undefined}>
+    <div ref={shell} className="grid h-full w-full overflow-hidden rounded-md bg-black font-sans text-white" style={{
+      gridTemplateRows: `${EMBED_CHROME_PX}px minmax(0,1fr)`,
+      // The game can paint before the browser resolves the outer size query;
+      // give its grid the projected height directly, including the toolbar.
+      height: isGame && !full ? "var(--arcade-game-height, 100%)" : undefined,
+    }} data-game={isGame ? item.title : undefined}>
       <iframe
         onLoad={onFrameLoad ? (event) => onFrameLoad(event.currentTarget) : undefined}
         src={roomPlayerUrl(item.url)}

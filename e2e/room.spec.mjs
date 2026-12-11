@@ -110,6 +110,11 @@ test("arcade picker shows every tile without scrolling at 844x390, and the game 
     const list = panel.locator("ul");
     const tiles = panel.locator("ul button");
     assert.equal(await tiles.count(), 4);
+    // A mounted picker is not yet laid out until its first projected frame.
+    await page.waitForFunction(() => {
+      const picker = document.querySelector('[data-room-panel="arcade"] ul');
+      return !!picker && picker.getBoundingClientRect().height > 100;
+    });
     const fit = await list.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight, scrollW: el.scrollWidth, clientW: el.clientWidth, ...el.getBoundingClientRect().toJSON() }));
     assert.ok(fit.scroll <= fit.client, `picker list clips (scrollHeight ${fit.scroll} > clientHeight ${fit.client})`);
     assert.ok(fit.scrollW <= fit.clientW, `picker list scrolls sideways (scrollWidth ${fit.scrollW} > clientWidth ${fit.clientW})`);
