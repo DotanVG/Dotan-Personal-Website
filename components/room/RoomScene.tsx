@@ -8,6 +8,7 @@ import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { LoadingScreen } from "./LoadingScreen";
+import { RoomAudio } from "./RoomAudio";
 import dynamic from "next/dynamic";
 import { createQualityGovernor, gpuTier, type Quality } from "./quality";
 import { Room, type Fonts } from "./Room";
@@ -1044,6 +1045,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           ))}
         </div>
       </nav>
+
+      <RoomAudio shown={station === null && ready} offset={changed && !showPanel} />
 
       {/* Reset (STEVE-SPEC §2): only once something in the room changed, never over a station panel. */}
       <button
