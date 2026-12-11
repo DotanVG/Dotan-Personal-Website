@@ -4,13 +4,12 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "
 import { cn } from "@/lib/cn";
 import { useRoom, type BoardPoint, type BoardStroke } from "./roomStore";
 
-const SIZE = 1000;
+/** CSS px inside the scrolling content, so ink keeps its size and place when the board resizes. */
 function point(event: PointerEvent<SVGSVGElement>): BoardPoint | null {
   const r = event.currentTarget.getBoundingClientRect();
-  if (!r.width || !r.height) return null;
-  const x = (event.clientX - r.left) / r.width;
-  const y = (event.clientY - r.top) / r.height;
-  return x < 0 || y < 0 || x > 1 || y > 1 ? null : [Math.round(x * SIZE), Math.round(y * SIZE)];
+  const x = event.clientX - r.left;
+  const y = event.clientY - r.top;
+  return !r.width || !r.height || x < 0 || y < 0 || x > r.width || y > r.height ? null : [Math.round(x), Math.round(y)];
 }
 
 function path(stroke: BoardStroke) {
@@ -59,15 +58,13 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
             aria-hidden="true"
             data-board-ink
             className={cn("absolute inset-0 h-full w-full overflow-hidden", armed ? "touch-none cursor-crosshair select-none" : "pointer-events-none")}
-            viewBox={["0", "0", SIZE, SIZE].join(" ")}
-            preserveAspectRatio="none"
             onPointerDown={down}
             onPointerMove={move}
             onPointerUp={(e) => stop(e.pointerId)}
             onPointerCancel={(e) => stop(e.pointerId)}
             onLostPointerCapture={(e) => stop(e.pointerId)}
           >
-            {armed && <rect width={SIZE} height={SIZE} fill="transparent" />}
+            {armed && <rect width="100%" height="100%" fill="transparent" />}
             {strokes.map((stroke, i) => (
               <path key={i} data-board-stroke d={path(stroke)} fill="none" stroke="#204ca0" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
             ))}
