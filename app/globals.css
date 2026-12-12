@@ -225,23 +225,47 @@
   .room-lens {
     position: absolute;
     inset: 2px auto 2px 0;
-    overflow: hidden;
-    border-radius: 9999px;
-    border: 1px solid rgb(226 247 255 / 0.63);
-    background: radial-gradient(ellipse at 50% 0%, rgb(255 255 255 / 0.55), transparent 44%),
-      linear-gradient(162deg, rgb(225 242 255 / 0.26), rgb(157 206 247 / 0.16) 45%, rgb(255 255 255 / 0.14));
-    box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.56), inset 0 -2px 4px rgb(152 216 255 / 0.33),
-      0 4px 13px rgb(1 12 30 / 0.44);
-    transform: translateX(calc(var(--i, 0) * 100%));
-    opacity: 0.68;
+    border-radius: inherit;
+    transform: translate3d(calc(var(--i, 0) * 100%), 0, 0);
+    opacity: 0.75;
     pointer-events: none;
-    transition: transform 250ms cubic-bezier(0.22, 0.75, 0.3, 1), opacity 160ms ease;
+    transition: transform 240ms cubic-bezier(0.18, 0.86, 0.32, 1.12), opacity 140ms ease;
+  }
+  .room-lens-skin {
+    position: absolute;
+    inset: 0 2px;
+    overflow: hidden;
+    border-radius: inherit;
+    border: 1px solid rgb(226 247 255 / 0.58);
+    background: linear-gradient(160deg, rgb(246 253 255 / 0.28), rgb(103 179 239 / 0.05) 49%, rgb(148 220 255 / 0.15));
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.66), inset 0 -2px 4px rgb(103 204 255 / 0.35),
+      inset 0 0 8px rgb(222 250 255 / 0.18), 0 4px 13px rgb(1 12 30 / 0.35);
+    transform-origin: var(--rim-origin, center);
+    transition: transform 200ms cubic-bezier(0.18, 0.86, 0.32, 1.12);
+  }
+  .room-lens-skin::before {
+    content: "";
+    position: absolute;
+    inset: 0 -20%;
+    border-radius: inherit;
+    background: radial-gradient(ellipse at 50% 0%, rgb(255 255 255 / 0.58), transparent 55%);
+    transform: translate3d(var(--glint-x, 0%), var(--glint-y, 0%), 0);
+    opacity: 0.82;
   }
   .room-lens[data-hidden] { opacity: 0; }
   .room-rail[data-sliding] .room-lens {
     opacity: 1;
-    transform: translateX(var(--x, 0px));
-    transition: opacity 90ms ease;
+    transform: translate3d(var(--x, 0px), 0, 0);
+    transition: opacity 70ms ease;
+  }
+  .room-rail[data-sliding] .room-lens-skin {
+    transform: scale(1.07, 0.94);
+  }
+  @media (hover: hover) {
+    .room-rail:hover:not([data-sliding]) .room-lens {
+      transform: translate3d(var(--x, calc(var(--i, 0) * 100%)), 0, 0);
+      opacity: 0.66;
+    }
   }
   .room-seg {
     position: relative;
@@ -261,7 +285,8 @@
   .room-seg:is(:hover, [data-hover], [aria-pressed="true"]) { color: #fff; }
   .room-seg:focus-visible { outline-offset: -3px; }
   @media (prefers-reduced-motion: reduce) {
-    .room-lens, .room-rail[data-sliding] .room-lens { transition: none; }
+    .room-lens, .room-rail[data-sliding] .room-lens, .room-lens-skin { transition: none; }
+    .room-rail[data-sliding] .room-lens-skin, .room-lens-skin::before { transform: none; }
   }
   .room-dock-btn:focus-visible,
   .room-chip:focus-visible,
