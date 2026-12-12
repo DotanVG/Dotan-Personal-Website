@@ -1269,52 +1269,74 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
   }
 });
 
-// Check painted pixels as well as styles: the canvas texture cannot cover HTML or an iframe.
-async function checkCrt(page, target) {
-  await target.waitFor();
-  const overlay = page.locator('[data-room-panel="arcade"] [data-arcade-crt]');
-  await overlay.waitFor({ timeout: 5000 });
-  const { effect, box } = await target.evaluate(async (screen) => {
-    await document.fonts.ready;
-    const el = screen.closest('[data-room-panel="arcade"]').querySelector('[data-arcade-crt]');
-    // Software-rendered WebKit can reproject between separate protocol reads.
-    // Settle both elements, then measure the actual iframe/picker in one DOM snapshot.
-    const deadline = performance.now() + 5000;
-    let previous;
-    for (let stable = 0; stable < 3;) {
-      if (performance.now() > deadline) throw new Error("CRT screen layout did not settle");
-      await new Promise(requestAnimationFrame);
-      const current = JSON.stringify([screen.getBoundingClientRect(), el.getBoundingClientRect()]);
-      stable = current === previous ? stable + 1 : 0;
-      previous = current;
-    }
+// The CRT is a DOM/CSS overlay, so it is asserted with cheap DOM reads instead of long
+// software-WebGL comparisons. Overlay and screen rectangles are read in ONE evaluation per
+// poll, so a reprojection of the arcade panel (picker and game chrome differ by 48px) cannot
+// land between two reads.
+async function crtSnapshot(target) {
+  return target.evaluate((screen) => {
+    const el = screen.closest('[data-room-panel="arcade"]')?.querySelector("[data-arcade-crt]");
+    if (!el) return null;
     const box = screen.getBoundingClientRect().toJSON();
-    const s = getComputedStyle(el);
     const rect = el.getBoundingClientRect().toJSON();
-    // Temporarily enable hit testing to prove the overlay paints above the iframe/tiles.
+    const s = getComputedStyle(el);
+    const points = [0.2, 0.5, 0.8].map((f) => [rect.x + rect.width * f, rect.y + rect.height * f]);
+    // pointer-events: none must let a tap reach the picker or the game iframe underneath.
+    const through = points.every(([x, y]) => {
+      const hit = document.elementFromPoint(x, y);
+      return !!hit && hit !== el && (hit === screen || screen.contains(hit));
+    });
+    // Temporarily enable hit testing to prove the overlay stacks above the picker or iframe.
     el.style.pointerEvents = "auto";
-    const above = [.2, .5, .8].every((f) => document.elementFromPoint(rect.x + rect.width * f, rect.y + rect.height * f) === el);
+    const above = points.every(([x, y]) => document.elementFromPoint(x, y) === el);
     el.style.removeProperty("pointer-events");
-    return { box, effect: { rect, above, pointer: s.pointerEvents, background: s.backgroundImage, shadow: s.boxShadow, opacity: s.opacity, display: s.display, visibility: s.visibility } };
+    return { box, rect, through, above, pointer: s.pointerEvents, background: s.backgroundImage, shadow: s.boxShadow, opacity: s.opacity, display: s.display, visibility: s.visibility };
   });
-  for (const key of ["x", "y", "width", "height"]) assert.ok(Math.abs(effect.rect[key] - box[key]) < 1, `${key}: ${JSON.stringify({effect, box})}`);
-  assert.equal(effect.pointer, "none");
-  assert.equal(effect.above, true, "CRT paints over the active screen");
-  assert.equal(effect.opacity, "1");
-  assert.equal(effect.visibility, "visible");
-  assert.notEqual(effect.display, "none");
-  assert.match(effect.background, /repeating-linear-gradient/);
-  assert.notEqual(effect.shadow, "none");
-  const on = await target.screenshot({ animations: "disabled" });
+}
+
+async function checkCrt(page, target, { pixels = false } = {}) {
+  await target.waitFor();
+  await page.locator('[data-room-panel="arcade"] [data-arcade-crt]').waitFor({ timeout: 10000 });
+  const keys = ["x", "y", "width", "height"];
+  // Settled means the overlay matches the screen and the screen has not moved for three polls (about 300 ms).
+  const deadline = Date.now() + 15000;
+  let snap, previous, stable = 0;
+  for (;;) {
+    snap = await crtSnapshot(target);
+    const matches = snap && keys.every((k) => Math.abs(snap.rect[k] - snap.box[k]) < 1);
+    const key = snap && JSON.stringify(snap.box);
+    stable = matches && key === previous ? stable + 1 : 0;
+    previous = key;
+    if (stable >= 3 || Date.now() > deadline) break;
+    await sleep(100);
+  }
+  assert.ok(snap, "CRT overlay exists in arcade mode");
+  for (const key of keys) assert.ok(Math.abs(snap.rect[key] - snap.box[key]) < 1, key + ": " + JSON.stringify(snap));
+  assert.equal(snap.pointer, "none");
+  assert.equal(snap.through, true, "taps pass through the overlay to the screen underneath");
+  assert.equal(snap.above, true, "CRT stacks above the picker or game iframe");
+  assert.equal(snap.opacity, "1");
+  assert.equal(snap.visibility, "visible");
+  assert.notEqual(snap.display, "none");
+  assert.match(snap.background, /repeating-linear-gradient/);
+  assert.notEqual(snap.shadow, "none");
+  if (!pixels) return;
+  // One small painted-pixel check: the canvas texture cannot cover HTML, so the overlay must change pixels.
+  const { box } = snap;
+  const width = Math.min(160, box.width), height = Math.min(120, box.height);
+  const clip = { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height };
+  const capture = () => page.screenshot({ animations: "disabled", clip });
+  const overlay = page.locator('[data-room-panel="arcade"] [data-arcade-crt]');
+  const on = await capture();
   await overlay.evaluate((el) => { el.style.visibility = "hidden"; });
   let off;
-  try { off = await target.screenshot({ animations: "disabled" }); }
+  try { off = await capture(); }
   finally { await overlay.evaluate((el) => el.style.removeProperty("visibility")); }
   const a = await sharp(on).removeAlpha().raw().toBuffer();
   const b = await sharp(off).removeAlpha().raw().toBuffer();
   assert.equal(a.length, b.length);
   const difference = a.reduce((sum, value, i) => sum + Math.abs(value - b[i]), 0) / a.length;
-  assert.ok(difference > 1, `CRT must visibly change screen pixels (mean difference ${difference})`);
+  assert.ok(difference > 1, "CRT must visibly change screen pixels (mean difference " + difference + ")");
 }
 
 for (const [browserName, width, height, mobile] of [
@@ -1323,7 +1345,7 @@ for (const [browserName, width, height, mobile] of [
   ["webkit", 390, 844, true], ["webkit", 844, 390, true],
 ]) {
   test("staging arcade screen comparison leaves the picker and game usable in " + browserName + " at " + width,
-    { skip: !["localhost", "127.0.0.1"].includes(new URL(BASE).hostname), timeout: 360000 }, async () => {
+    { skip: !["localhost", "127.0.0.1"].includes(new URL(BASE).hostname), timeout: 240000 }, async () => {
       const { browser, page, logs } = await launch({ width, height, mobile, device: mobile ? "iPhone 14" : undefined, browserName, reducedMotion: "reduce" });
       try {
         await openRoom(page);
@@ -1338,7 +1360,8 @@ for (const [browserName, width, height, mobile] of [
         const current = () => picker.getAttribute("data-arcade-treatment");
         const shadow = () => picker.evaluate((node) => getComputedStyle(node.querySelector("[data-arcade-crt]") ?? node).boxShadow);
         const textShadow = () => heading.evaluate((node) => getComputedStyle(node).textShadow);
-        await checkCrt(page, picker);
+        // A single small screenshot comparison, at the phone width only.
+        await checkCrt(page, picker, { pixels: browserName === "chromium" && width === 390 });
         assert.equal(await filter.getAttribute("aria-checked"), "true");
         assert.equal(await current(), "on");
         assert.notEqual(await shadow(), "none");
@@ -1349,7 +1372,6 @@ for (const [browserName, width, height, mobile] of [
         const tileBox = await gameTile.boundingBox();
         assert.ok(tileBox.y >= buttonBox.y + buttonBox.height - 1);
         assert.ok(await picker.locator("ul").evaluate((list) => list.scrollHeight <= list.clientHeight + 1), "picker does not scroll");
-        await shot(page, "arcade-treatment-on-" + width + "-" + browserName);
         await filter.click();
         assert.equal(await filter.getAttribute("aria-checked"), "false");
         assert.equal(await current(), "off");
@@ -1367,7 +1389,6 @@ for (const [browserName, width, height, mobile] of [
         await page.getByRole("button", { name: /^Close game/ }).click();
         await filter.waitFor();
         assert.equal(await current(), "off", "picker remount does not reset treatment");
-        await shot(page, "arcade-treatment-off-" + width + "-" + browserName);
         await filter.press("Space");
         assert.equal(await current(), "on", "keyboard can restore the treatment");
         await gameTile.click();
@@ -1375,8 +1396,14 @@ for (const [browserName, width, height, mobile] of [
         await frame.waitFor();
         await checkCrt(page, frame);
         const play = page.frameLocator('[data-room-panel="arcade"] iframe').getByRole("button", { name: "Play stub" });
-        if (mobile) await play.tap(); else await play.click();
-        await page.frameLocator('[data-room-panel="arcade"] iframe').getByRole("button", { name: "pressed" }).waitFor();
+        // The game iframe is out of process. Under software rendering Chromium can drop a mouse press that
+        // arrives before the iframe's first composited frame, so press again until the stub registers it.
+        const pressed = page.frameLocator('[data-room-panel="arcade"] iframe').getByRole("button", { name: "pressed" });
+        for (let attempt = 0; attempt < 4 && (await pressed.count()) === 0; attempt++) {
+          if (mobile) await play.tap(); else await play.click();
+          await pressed.waitFor({ timeout: 3000 }).catch(() => {});
+        }
+        await pressed.waitFor({ timeout: 5000 });
         assert.equal(await filter.count(), 0, "the comparison control stays in the picker");
         await page.getByRole("button", { name: /^Close game/ }).click();
         await checkCrt(page, picker);
