@@ -1267,3 +1267,51 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
     await browser.close();
   }
 });
+
+// The visual comparison is an accessory to the picker; gameplay stays untouched.
+for (const browserName of ["chromium", "webkit"]) for (const [width, height] of [[390, 844], [844, 390]]) {
+  test("staging arcade screen comparison leaves the picker and game usable in " + browserName + " at " + width,
+    { skip: !["localhost", "127.0.0.1"].includes(new URL(BASE).hostname), timeout: 240000 }, async () => {
+      const { browser, page, logs } = await launch({ width, height, mobile: true, browserName, reducedMotion: "reduce" });
+      try {
+        await openRoom(page);
+        await page.getByRole("button", { name: /^Arcade:/ }).tap();
+        const filter = page.getByRole("switch", { name: "Cabinet screen effects" });
+        const picker = page.locator("[data-arcade-treatment]");
+        const heading = picker.getByRole("heading", { name: "Select a game" });
+        const current = () => picker.getAttribute("data-arcade-treatment");
+        const shadow = () => picker.evaluate((node) => getComputedStyle(node).boxShadow);
+        const textShadow = () => heading.evaluate((node) => getComputedStyle(node).textShadow);
+        assert.equal(await filter.getAttribute("aria-checked"), "true");
+        assert.equal(await current(), "on");
+        assert.notEqual(await shadow(), "none");
+        assert.notEqual(await textShadow(), "none");
+        const buttonBox = await filter.boundingBox();
+        assert.ok(buttonBox.height >= 44 && buttonBox.width >= 44 && buttonBox.x >= 0 && buttonBox.x + buttonBox.width <= width);
+        const gameTile = picker.getByRole("button", { name: "Count Dawn", exact: true });
+        const tileBox = await gameTile.boundingBox();
+        assert.ok(tileBox.y >= buttonBox.y + buttonBox.height - 1);
+        assert.ok(await picker.locator("ul").evaluate((list) => list.scrollHeight <= list.clientHeight + 1), "picker does not scroll");
+        await shot(page, "arcade-treatment-on-" + width + "-" + browserName);
+        await filter.tap();
+        assert.equal(await filter.getAttribute("aria-checked"), "false");
+        assert.equal(await current(), "off");
+        await page.waitForFunction(() => {
+          const visiblePicker = document.querySelector("[data-arcade-treatment=off]");
+          return visiblePicker && getComputedStyle(visiblePicker).boxShadow === "none" &&
+            getComputedStyle(visiblePicker.querySelector("h2")).textShadow === "none";
+        });
+        assert.equal(await shadow(), "none");
+        assert.equal(await textShadow(), "none");
+        await shot(page, "arcade-treatment-off-" + width + "-" + browserName);
+        await filter.press("Space");
+        assert.equal(await current(), "on", "keyboard can restore the treatment");
+        await gameTile.tap();
+        await page.locator('[data-room-panel="arcade"] iframe').waitFor();
+        assert.equal(await filter.count(), 0, "the comparison does not apply inside the game");
+        assert.deepEqual(realErrors(logs), []);
+      } finally {
+        await browser.close();
+      }
+    });
+}

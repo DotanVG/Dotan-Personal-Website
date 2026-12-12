@@ -21,6 +21,7 @@ import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, embe
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { pickerControls } from "./arcadePicker";
+import { canCompareArcadeTreatment } from "./arcadeTreatment";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
 import { cancelPointerClaim, pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
 import { frameUrl } from "@/content/room-embed";
@@ -420,6 +421,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const open = travel.open;
   const settled = travel.phase === "overview" || travel.phase === "station";
   const [arcadeGame, setArcadeGame] = useState<Game | null>(null);
+  const [compareArcade] = useState(() => typeof window !== "undefined" && canCompareArcadeTreatment(window.location.hostname));
+  const [arcadeTreatment, setArcadeTreatment] = useState(true);
+  const arcadeTreatmentEnabled = !compareArcade || arcadeTreatment;
   const arcadeLifecycle = useRef<ReturnType<typeof createArcadeLifecycle> | null>(null);
   const [arcadeSuspended, setArcadeSuspended] = useState(false);
   const pendingArcadeExit = useRef<object | null>(null);
@@ -930,7 +934,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} roomClean={roomClean} />
           <DeskMonitorTracker active={deskInteractive} unlocked={deskUnlocked} panel={deskPanel} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
-          <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={scrubStation ?? (touch ? station ?? glow : glow)} onHover={setHovered} onSelect={openStation} />
+          <Room quality={quality} arcadeTreatment={arcadeTreatmentEnabled} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={scrubStation ?? (touch ? station ?? glow : glow)} onHover={setHovered} onSelect={openStation} />
           <DebugProbe />
           <Precompile onDone={onCompiled} />
         </Canvas>
@@ -963,7 +967,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           {arcadeGame ? (
             <EmbedPlayer item={arcadeGame} isGame onClose={stopArcade} onFrameLoad={bindArcade} />
           ) : (
-            <ArcadePanel onPick={(g) => { setArcadeGame(g); trackEvent("room_game", { game: g.title }); }} />
+            <ArcadePanel treatment={arcadeTreatmentEnabled} onToggleTreatment={compareArcade ? () => setArcadeTreatment((shown) => !shown) : undefined}
+              onPick={(g) => { setArcadeGame(g); trackEvent("room_game", { game: g.title }); }} />
           )}
         </div>
       )}
