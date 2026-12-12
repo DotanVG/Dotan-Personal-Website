@@ -1271,18 +1271,32 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
 
 // Check painted pixels as well as styles: the canvas texture cannot cover HTML or an iframe.
 async function checkCrt(page, target) {
+  await target.waitFor();
   const overlay = page.locator('[data-room-panel="arcade"] [data-arcade-crt]');
   await overlay.waitFor({ timeout: 5000 });
-  const effect = await overlay.evaluate((el) => {
+  const { effect, box } = await target.evaluate(async (screen) => {
+    await document.fonts.ready;
+    const el = screen.closest('[data-room-panel="arcade"]').querySelector('[data-arcade-crt]');
+    // Software-rendered WebKit can reproject between separate protocol reads.
+    // Settle both elements, then measure the actual iframe/picker in one DOM snapshot.
+    const deadline = performance.now() + 5000;
+    let previous;
+    for (let stable = 0; stable < 3;) {
+      if (performance.now() > deadline) throw new Error("CRT screen layout did not settle");
+      await new Promise(requestAnimationFrame);
+      const current = JSON.stringify([screen.getBoundingClientRect(), el.getBoundingClientRect()]);
+      stable = current === previous ? stable + 1 : 0;
+      previous = current;
+    }
+    const box = screen.getBoundingClientRect().toJSON();
     const s = getComputedStyle(el);
     const rect = el.getBoundingClientRect().toJSON();
     // Temporarily enable hit testing to prove the overlay paints above the iframe/tiles.
     el.style.pointerEvents = "auto";
     const above = [.2, .5, .8].every((f) => document.elementFromPoint(rect.x + rect.width * f, rect.y + rect.height * f) === el);
     el.style.removeProperty("pointer-events");
-    return { rect, above, pointer: s.pointerEvents, background: s.backgroundImage, shadow: s.boxShadow, opacity: s.opacity, display: s.display, visibility: s.visibility };
+    return { box, effect: { rect, above, pointer: s.pointerEvents, background: s.backgroundImage, shadow: s.boxShadow, opacity: s.opacity, display: s.display, visibility: s.visibility } };
   });
-  const box = await target.boundingBox();
   for (const key of ["x", "y", "width", "height"]) assert.ok(Math.abs(effect.rect[key] - box[key]) < 1, `${key}: ${JSON.stringify({effect, box})}`);
   assert.equal(effect.pointer, "none");
   assert.equal(effect.above, true, "CRT paints over the active screen");
