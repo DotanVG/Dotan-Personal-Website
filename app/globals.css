@@ -328,6 +328,17 @@
 .room-crt {
   box-shadow: inset 0 0 60px rgb(58 232 255 / 0.12);
 }
+/* The opaque picker/player covers the canvas texture. Paint glass above its HTML,
+   inside the player shell so fullscreen retains it too, without taking any input. */
+.room-arcade-crt {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  border-radius: inherit;
+  background: repeating-linear-gradient(to bottom, transparent 0 2px, rgb(0 0 0 / 0.22) 2px 3px);
+  box-shadow: inset 0 0 60px rgb(58 232 255 / 0.12);
+}
 
 /* The tip of the picked-up marker replaces the decorative desktop cursor on the board. */
 body:has([data-board-ink][data-cursor="marker"]:hover) [data-site-cursor] {

@@ -1,5 +1,5 @@
 // Browser harness: drives the real production build through real keyboard, mouse and (CDP) touch input.
-import { chromium, webkit } from "playwright-core";
+import { chromium, webkit, devices } from "playwright-core";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -10,7 +10,7 @@ mkdirSync(OUT, { recursive: true });
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Launch installed Chrome with GPU enabled (headless). */
-export async function launch({ width = 1440, height = 900, mobile = false, touch = mobile, reducedMotion = "no-preference", init, consent = "denied", browserName = "chromium" } = {}) {
+export async function launch({ width = 1440, height = 900, mobile = false, touch = mobile, device, reducedMotion = "no-preference", init, consent = "denied", browserName = "chromium" } = {}) {
   const browser = await (browserName === "webkit" ? webkit : chromium).launch(browserName === "webkit" ? { headless: true } : {
     channel: process.env.E2E_CHANNEL ?? "chrome",
     headless: process.env.E2E_HEADED ? false : true,
@@ -19,6 +19,7 @@ export async function launch({ width = 1440, height = 900, mobile = false, touch
     args: ["--enable-gpu", "--ignore-gpu-blocklist", `--use-angle=${process.env.E2E_GL ?? "d3d11"}`, "--enable-unsafe-swiftshader"],
   });
   const context = await browser.newContext({
+    ...devices[device],
     viewport: { width, height },
     deviceScaleFactor: mobile ? 3 : 1,
     hasTouch: touch,
