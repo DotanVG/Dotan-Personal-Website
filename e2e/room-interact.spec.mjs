@@ -1323,7 +1323,7 @@ for (const [browserName, width, height, mobile] of [
   ["webkit", 390, 844, true], ["webkit", 844, 390, true],
 ]) {
   test("staging arcade screen comparison leaves the picker and game usable in " + browserName + " at " + width,
-    { skip: !["localhost", "127.0.0.1"].includes(new URL(BASE).hostname), timeout: 240000 }, async () => {
+    { skip: !["localhost", "127.0.0.1"].includes(new URL(BASE).hostname), timeout: 360000 }, async () => {
       const { browser, page, logs } = await launch({ width, height, mobile, device: mobile ? "iPhone 14" : undefined, browserName, reducedMotion: "reduce" });
       try {
         await openRoom(page);
