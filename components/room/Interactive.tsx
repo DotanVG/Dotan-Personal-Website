@@ -7,12 +7,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { body, nudge, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Rope, type V3 } from "./physics";
+import { body, nudge, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type Rope, type V3 } from "./physics";
 import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, type PropDef } from "./layout";
 import { ARCADE, SURFACES, WHITEBOARD, type StationId } from "./stations";
 import { claimPointer, clickSuppressed, releaseClaim, suppressClick, useRoom } from "./roomStore";
 import { glowSprite } from "./textures";
 import { spotlightStep } from "./spotlight";
+import { roomAudio } from "./audioManager";
 import { lavaWax, stepWax } from "./lava";
 import { waxMaterial, updateWaxMaterial } from "./waxMaterial";
 
@@ -117,6 +118,7 @@ type PropSim = {
   target: V3;
   offset: V3;
   back: { t: number; p: V3; q: THREE.Quaternion } | null;
+  contact: Contact;
   changed: boolean;
 };
 
@@ -128,7 +130,7 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
     () =>
       PROPS.map((def) => {
         const home = new THREE.Quaternion().setFromAxisAngle(UP, def.yaw);
-        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], back: null, changed: false };
+        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], back: null, changed: false, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
       }),
     [],
   );
@@ -165,7 +167,7 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
         }
       } else {
         const steps = Math.ceil(dt / (1 / 240));
-        for (let n = 0; n < steps; n++) stepBody(b, dt / steps, COLLIDERS, KEEP_OUT, b.held ? s.target : undefined);
+        for (let n = 0; n < steps; n++) stepBody(b, dt / steps, COLLIDERS, KEEP_OUT, b.held ? s.target : undefined, s.contact);
         orient(s, dt);
       }
       const g = refs.current[i];
@@ -642,6 +644,7 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
   const tear = (s: LampSim) => {
     if (s.torn) return;
     s.torn = true;
+    roomAudio.breakage(LAMPS[sims.indexOf(s)].id, "snap");
     onTorn(LAMPS[sims.indexOf(s)].station, true);
     s.grab = null;
     s.rope.attached = false;
@@ -664,6 +667,7 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
 
   const shatter = (s: LampSim, at: THREE.Vector3) => {
     s.glass = false;
+    roomAudio.breakage(LAMPS[sims.indexOf(s)].id, "shatter");
     s.shardT = 0;
     s.shards = Array.from({ length: SHARDS }, () => {
       const a = Math.random() * Math.PI * 2;

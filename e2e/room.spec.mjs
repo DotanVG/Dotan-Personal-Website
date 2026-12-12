@@ -29,9 +29,9 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     const gameRequests = await openRoom(page);
     assert.equal(await attr(page, "station"), "overview");
 
+    // A real keypress schedules a React update; the Playwright key call can finish first.
     await page.keyboard.press("ArrowRight");
-    assert.equal(await attr(page, "station"), "arcade");
-    assert.equal(await attr(page, "settled"), "false", "the camera is flying, not cutting");
+    await room(page).and(page.locator('[data-station="arcade"][data-settled="false"]')).waitFor({ state: "attached", timeout: 5000 });
     assert.equal(await focusedText(page), "Arcade", "focus follows the station into the dock");
     await page.keyboard.press("Enter");
     await settled(page, "arcade");
@@ -63,7 +63,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     assert.equal(await focusedText(page), "Overview", "Esc returns focus to the dock");
 
     await page.keyboard.press("ArrowLeft");
-    assert.equal(await attr(page, "station"), "whiteboard", "left from the overview wraps to the last station");
+    await room(page).and(page.locator('[data-station="whiteboard"]')).waitFor({ state: "attached", timeout: 5000 }); // left wraps to last station
     await page.keyboard.press("Enter");
     const board = page.locator('[data-room-panel="whiteboard"]');
     await board.waitFor();
@@ -76,11 +76,11 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
 
     // Tab onto a station button previews it without opening.
     await page.keyboard.press("Tab");
+    await room(page).and(page.locator('[data-station="arcade"]')).waitFor({ state: "attached", timeout: 5000 });
     assert.equal(await focusedText(page), "Arcade");
-    assert.equal(await attr(page, "station"), "arcade");
     assert.equal(await attr(page, "open"), "false");
     await page.keyboard.press("Tab");
-    assert.equal(await attr(page, "station"), "computer");
+    await room(page).and(page.locator('[data-station="computer"]')).waitFor({ state: "attached", timeout: 5000 });
     await page.keyboard.press("Enter");
     const desk = page.locator('[data-room-panel="computer"]');
     await desk.waitFor();
@@ -363,4 +363,62 @@ test("lava moves in the desktop lamp without WebGL shader errors", { timeout: 15
       assert.deepEqual(realErrors(logs), [], browserName);
     } finally { await browser.close(); }
   }
+});
+
+test("room sound unlocks on gesture, plays contact audio, and respects mute", { timeout: 240000 }, async (t) => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+  try {
+    // This scenario drives several real-time physics interactions on software-rendered CI.
+    // Give the whole scenario room to run, but keep a missed signal bounded by phase.
+    page.setDefaultTimeout(30000);
+    await page.addInitScript(() => {
+      window.__testSound = [];
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        window.__testSound.push([this.buffer.duration, this.playbackRate.value]);
+        return start.apply(this, args);
+      };
+    });
+    t.diagnostic("audio phase: scene ready");
+    await openRoom(page);
+    await page.waitForFunction(() => typeof window.__roomScreenOf === "function");
+    assert.deepEqual(await page.evaluate(() => window.__testSound), []);
+    const ball = await page.evaluate(() => window.__roomScreenOf("ball"));
+    t.diagnostic("audio phase: gesture unlock and contact sounds");
+    await page.mouse.click(...ball);
+    await page.waitForFunction(() => window.__testSound.length >= 2, undefined, { timeout: 30000 });
+    const mix = await page.evaluate(() => window.__testSound);
+    assert.ok(mix.some(([duration]) => Math.abs(duration - .13) < .004));
+    assert.ok(mix.some(([duration]) => Math.abs(duration - .18) < .004));
+    t.diagnostic("audio phase: drag, cord snap, then bulb shatter");
+    const lamp = await page.evaluate(() => window.__roomScreenOf("lamp-mid"));
+    await page.mouse.move(lamp[0], lamp[1] + 8);
+    await page.mouse.down();
+    for (let i = 1; i <= 18; i++) {
+      await page.mouse.move(lamp[0], lamp[1] + 8 + i * 14);
+      await sleep(30);
+    }
+    await sleep(1900);
+    await page.mouse.up();
+    await page.waitForFunction(() => window.__testSound.some(([duration]) => Math.abs(duration - .43) < .004), undefined, { timeout: 30000 });
+    const breakage = await page.evaluate(() => window.__testSound);
+    const snap = breakage.findIndex(([duration]) => Math.abs(duration - .19) < .004);
+    const shatter = breakage.findIndex(([duration]) => Math.abs(duration - .43) < .004);
+    assert.ok(snap >= 0 && shatter > snap, "cord snaps before the bulb shatters");
+    t.diagnostic("audio phase: volume and mute controls");
+    const sound = page.getByRole("button", { name: "Room sound settings" });
+    await sound.click();
+    const slider = page.getByRole("slider", { name: "Volume" });
+    const before = Number(await slider.inputValue());
+    await slider.press("ArrowRight");
+    assert.equal(Number(await slider.inputValue()), before + 1);
+    assert.equal(await attr(page, "station"), "overview", "using the sound slider does not pan to another station");
+    await page.getByRole("checkbox", { name: "Mute room sounds" }).check();
+    await sound.click();
+    const mutedAt = await page.evaluate(() => window.__testSound.length);
+    await page.mouse.click(...ball);
+    await sleep(650);
+    assert.equal(await page.evaluate(() => window.__testSound.length), mutedAt);
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
 });
