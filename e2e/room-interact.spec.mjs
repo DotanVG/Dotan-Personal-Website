@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import sharp from "sharp";
 import { BASE, launch, realErrors, shot, sleep, touchSession } from "./lib.mjs";
 
 const BRIDGE = readFileSync(new URL("../public/arcade-bridge.js", import.meta.url), "utf8");
@@ -1268,20 +1269,76 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
   }
 });
 
-// The visual comparison is an accessory to the picker; gameplay stays untouched.
-for (const browserName of ["chromium", "webkit"]) for (const [width, height] of [[390, 844], [844, 390]]) {
+// Check painted pixels as well as styles: the canvas texture cannot cover HTML or an iframe.
+async function checkCrt(page, target) {
+  await target.waitFor();
+  const overlay = page.locator('[data-room-panel="arcade"] [data-arcade-crt]');
+  await overlay.waitFor({ timeout: 5000 });
+  const { effect, box } = await target.evaluate(async (screen) => {
+    await document.fonts.ready;
+    const el = screen.closest('[data-room-panel="arcade"]').querySelector('[data-arcade-crt]');
+    // Software-rendered WebKit can reproject between separate protocol reads.
+    // Settle both elements, then measure the actual iframe/picker in one DOM snapshot.
+    const deadline = performance.now() + 5000;
+    let previous;
+    for (let stable = 0; stable < 3;) {
+      if (performance.now() > deadline) throw new Error("CRT screen layout did not settle");
+      await new Promise(requestAnimationFrame);
+      const current = JSON.stringify([screen.getBoundingClientRect(), el.getBoundingClientRect()]);
+      stable = current === previous ? stable + 1 : 0;
+      previous = current;
+    }
+    const box = screen.getBoundingClientRect().toJSON();
+    const s = getComputedStyle(el);
+    const rect = el.getBoundingClientRect().toJSON();
+    // Temporarily enable hit testing to prove the overlay paints above the iframe/tiles.
+    el.style.pointerEvents = "auto";
+    const above = [.2, .5, .8].every((f) => document.elementFromPoint(rect.x + rect.width * f, rect.y + rect.height * f) === el);
+    el.style.removeProperty("pointer-events");
+    return { box, effect: { rect, above, pointer: s.pointerEvents, background: s.backgroundImage, shadow: s.boxShadow, opacity: s.opacity, display: s.display, visibility: s.visibility } };
+  });
+  for (const key of ["x", "y", "width", "height"]) assert.ok(Math.abs(effect.rect[key] - box[key]) < 1, `${key}: ${JSON.stringify({effect, box})}`);
+  assert.equal(effect.pointer, "none");
+  assert.equal(effect.above, true, "CRT paints over the active screen");
+  assert.equal(effect.opacity, "1");
+  assert.equal(effect.visibility, "visible");
+  assert.notEqual(effect.display, "none");
+  assert.match(effect.background, /repeating-linear-gradient/);
+  assert.notEqual(effect.shadow, "none");
+  const on = await target.screenshot({ animations: "disabled" });
+  await overlay.evaluate((el) => { el.style.visibility = "hidden"; });
+  let off;
+  try { off = await target.screenshot({ animations: "disabled" }); }
+  finally { await overlay.evaluate((el) => el.style.removeProperty("visibility")); }
+  const a = await sharp(on).removeAlpha().raw().toBuffer();
+  const b = await sharp(off).removeAlpha().raw().toBuffer();
+  assert.equal(a.length, b.length);
+  const difference = a.reduce((sum, value, i) => sum + Math.abs(value - b[i]), 0) / a.length;
+  assert.ok(difference > 1, `CRT must visibly change screen pixels (mean difference ${difference})`);
+}
+
+for (const [browserName, width, height, mobile] of [
+  ["chromium", 1280, 800, false],
+  ["chromium", 390, 844, true], ["chromium", 844, 390, true],
+  ["webkit", 390, 844, true], ["webkit", 844, 390, true],
+]) {
   test("staging arcade screen comparison leaves the picker and game usable in " + browserName + " at " + width,
-    { skip: !["localhost", "127.0.0.1"].includes(new URL(BASE).hostname), timeout: 240000 }, async () => {
-      const { browser, page, logs } = await launch({ width, height, mobile: true, browserName, reducedMotion: "reduce" });
+    { skip: !["localhost", "127.0.0.1"].includes(new URL(BASE).hostname), timeout: 360000 }, async () => {
+      const { browser, page, logs } = await launch({ width, height, mobile, device: mobile ? "iPhone 14" : undefined, browserName, reducedMotion: "reduce" });
       try {
         await openRoom(page);
-        await page.getByRole("button", { name: /^Arcade:/ }).tap();
+        await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
+          contentType: "text/html",
+          body: '<!doctype html><body style="margin:0;background:#bcbcbc"><button style="width:100%;height:100vh" onclick="this.textContent=\'pressed\'">Play stub</button>',
+        }));
+        await page.getByRole("button", { name: /^Arcade:/ }).click();
         const filter = page.getByRole("switch", { name: "Cabinet screen effects" });
         const picker = page.locator("[data-arcade-treatment]");
         const heading = picker.getByRole("heading", { name: "Select a game" });
         const current = () => picker.getAttribute("data-arcade-treatment");
-        const shadow = () => picker.evaluate((node) => getComputedStyle(node).boxShadow);
+        const shadow = () => picker.evaluate((node) => getComputedStyle(node.querySelector("[data-arcade-crt]") ?? node).boxShadow);
         const textShadow = () => heading.evaluate((node) => getComputedStyle(node).textShadow);
+        await checkCrt(page, picker);
         assert.equal(await filter.getAttribute("aria-checked"), "true");
         assert.equal(await current(), "on");
         assert.notEqual(await shadow(), "none");
@@ -1293,7 +1350,7 @@ for (const browserName of ["chromium", "webkit"]) for (const [width, height] of 
         assert.ok(tileBox.y >= buttonBox.y + buttonBox.height - 1);
         assert.ok(await picker.locator("ul").evaluate((list) => list.scrollHeight <= list.clientHeight + 1), "picker does not scroll");
         await shot(page, "arcade-treatment-on-" + width + "-" + browserName);
-        await filter.tap();
+        await filter.click();
         assert.equal(await filter.getAttribute("aria-checked"), "false");
         assert.equal(await current(), "off");
         await page.waitForFunction(() => {
@@ -1303,12 +1360,30 @@ for (const browserName of ["chromium", "webkit"]) for (const [width, height] of 
         });
         assert.equal(await shadow(), "none");
         assert.equal(await textShadow(), "none");
+        assert.equal(await page.locator("[data-arcade-crt]").count(), 0);
+        await gameTile.click();
+        await page.locator('[data-room-panel="arcade"] iframe').waitFor();
+        assert.equal(await page.locator("[data-arcade-crt]").count(), 0, "off persists into the game");
+        await page.getByRole("button", { name: /^Close game/ }).click();
+        await filter.waitFor();
+        assert.equal(await current(), "off", "picker remount does not reset treatment");
         await shot(page, "arcade-treatment-off-" + width + "-" + browserName);
         await filter.press("Space");
         assert.equal(await current(), "on", "keyboard can restore the treatment");
-        await gameTile.tap();
-        await page.locator('[data-room-panel="arcade"] iframe').waitFor();
-        assert.equal(await filter.count(), 0, "the comparison does not apply inside the game");
+        await gameTile.click();
+        const frame = page.locator('[data-room-panel="arcade"] iframe');
+        await frame.waitFor();
+        await checkCrt(page, frame);
+        const play = page.frameLocator('[data-room-panel="arcade"] iframe').getByRole("button", { name: "Play stub" });
+        if (mobile) await play.tap(); else await play.click();
+        await page.frameLocator('[data-room-panel="arcade"] iframe').getByRole("button", { name: "pressed" }).waitFor();
+        assert.equal(await filter.count(), 0, "the comparison control stays in the picker");
+        await page.getByRole("button", { name: /^Close game/ }).click();
+        await checkCrt(page, picker);
+        await page.getByRole("button", { name: "Back", exact: true }).click();
+        await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+        await page.getByRole("button", { name: /^Arcade:/ }).click();
+        await checkCrt(page, picker);
         assert.deepEqual(realErrors(logs), []);
       } finally {
         await browser.close();
