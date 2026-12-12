@@ -13,4 +13,3 @@ test("cabinet A/B is available only on the canonical staging alias and loopback"
     assert.equal(canCompareArcadeTreatment(hostname), false, hostname);
   }
 });
-
