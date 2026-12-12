@@ -965,7 +965,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           className={cn("absolute left-0 top-0 z-20 outline-none", scrubStation && "invisible", arcadeActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
           style={{ width: 0, height: 0 }}>
           {arcadeGame ? (
-            <EmbedPlayer item={arcadeGame} isGame onClose={stopArcade} onFrameLoad={bindArcade} />
+            <EmbedPlayer item={arcadeGame} isGame arcadeTreatment={compareArcade && arcadeTreatment} onClose={stopArcade} onFrameLoad={bindArcade} />
           ) : (
             <ArcadePanel treatment={arcadeTreatmentEnabled} onToggleTreatment={compareArcade ? () => setArcadeTreatment((shown) => !shown) : undefined}
               onPick={(g) => { setArcadeGame(g); trackEvent("room_game", { game: g.title }); }} />

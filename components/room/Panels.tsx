@@ -46,14 +46,14 @@ export function ArcadePanel({ onPick, treatment = true, onToggleTreatment }: { o
   return (
     <>
     <div data-arcade-treatment={onToggleTreatment ? (treatment ? "on" : "off") : undefined}
-      className={cn("flex h-full w-full flex-col overflow-hidden rounded-[2.5%] bg-[#07060d] p-[3%] font-mono text-white", treatment && "room-crt")}>
+      className={cn("relative isolate flex h-full w-full flex-col overflow-hidden rounded-[2.5%] bg-[#07060d] p-[3%] font-mono text-white", treatment && !onToggleTreatment && "room-crt")}>
       <div className={onToggleTreatment ? "flex min-h-11 shrink-0 items-center justify-between gap-2" : "contents"}>
         <h2 className={cn("text-center text-[clamp(12px,2.4cqw,20px)] font-bold uppercase tracking-[0.3em] text-[#3ae8ff]", treatment && "[text-shadow:0_0_12px_#3ae8ff]")}>
           Select a game
         </h2>
         {onToggleTreatment && (
           <button type="button" role="switch" aria-label="Cabinet screen effects" aria-checked={treatment}
-            title="Compare the cabinet only; games are unchanged" onClick={onToggleTreatment}
+            title="Compare the cabinet screen effects" onClick={onToggleTreatment}
             className="min-h-11 min-w-11 shrink-0 rounded-md border border-white/20 px-2 text-[11px] text-white/85 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#3ae8ff]">
             CRT {treatment ? "on" : "off"}
           </button>
@@ -101,13 +101,14 @@ export function ArcadePanel({ onPick, treatment = true, onToggleTreatment }: { o
           </li>
         ))}
       </ul>
+      {onToggleTreatment && treatment && <div aria-hidden data-arcade-crt className="room-arcade-crt" />}
     </div>
     <ArcadePickerControls move={(direction) => setSelected((i) => movePicker(i, direction, games.length))} press={press} confirm={() => onPick(games[selected])} />
     </>
   );
 }
 
-export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick<Game, "title" | "url">; isGame: boolean; onClose: () => void; onFrameLoad?: (frame: HTMLIFrameElement) => void }) {
+export function EmbedPlayer({ item, isGame, onClose, onFrameLoad, arcadeTreatment = false }: { item: Pick<Game, "title" | "url">; isGame: boolean; onClose: () => void; onFrameLoad?: (frame: HTMLIFrameElement) => void; arcadeTreatment?: boolean }) {
   const shell = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   // WebKit rejects this sandbox token; only grant it where the browser recognizes it.
@@ -130,7 +131,7 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
 
   const btn = "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-2 text-[11px] font-semibold text-white/90 transition hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-white";
   return (
-    <div ref={shell} className="grid h-full w-full overflow-hidden rounded-md bg-black font-sans text-white" style={{
+    <div ref={shell} className="relative isolate grid h-full w-full overflow-hidden rounded-md bg-black font-sans text-white" style={{
       gridTemplateRows: `${EMBED_CHROME_PX}px minmax(0,1fr)`,
       // The game can paint before the browser resolves the outer size query;
       // give its grid the projected height directly, including the toolbar.
@@ -149,6 +150,7 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
           : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"}
         referrerPolicy="strict-origin-when-cross-origin"
       />
+      {isGame && arcadeTreatment && <div aria-hidden data-arcade-crt className="room-arcade-crt" style={{ top: EMBED_CHROME_PX }} />}
       <div data-embed-chrome className="row-start-1 flex min-w-0 items-center justify-end gap-0.5 border-b border-white/15 bg-[#10131e] px-1.5">
         <h2 className="sr-only mr-auto min-w-0 flex-1 truncate pl-1 text-sm font-semibold [@container(min-width:440px)]:not-sr-only">{item.title}</h2>
         <button type="button" onClick={toggleFullscreen} className={btn} data-autofocus>

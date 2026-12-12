@@ -79,7 +79,12 @@ jobs:
           for attempt in {1..60}; do
             if curl --fail --silent --show-error --max-time 15 --connect-timeout 5 --retry 2 --retry-max-time 50 "$E2E_BASE_URL" > /dev/null; then
               npm run smoke -- "$E2E_BASE_URL"
-              NODE_OPTIONS="--test-shard=${{ matrix.shard }}/2 --test-reporter=tap" npm run test:e2e:smoke
+              # room-interact dominates shard 1 on software GL. Keep the full CRT
+              # comparisons on shard 2, whose other tests finish substantially earlier.
+              NODE_OPTIONS="--test-shard=${{ matrix.shard }}/2 --test-reporter=tap --test-skip-pattern=\"staging arcade screen comparison\"" npm run test:e2e:smoke || exit $?
+              if [ "${{ matrix.shard }}" = "2" ]; then
+                node --test --test-name-pattern="staging arcade screen comparison" e2e/room-interact.spec.mjs
+              fi
               exit $?
             fi
             if ! kill -0 "$server_pid" 2>/dev/null; then
