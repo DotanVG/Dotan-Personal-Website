@@ -558,7 +558,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
       const origin = "https://react-node-url-mdata-fetch-dotanv.netlify.app";
       let visits = 0;
       await openRoom(page);
-      assert.equal(await page.locator("[data-desk-presentation]").count(), 0, "neither desk nor frame mounts before it is opened");
+      assert.equal(await page.locator("[data-desk-presentation] iframe").count(), 0, "no frame mounts before the workspace opens");
       // openRoom installs a generic game/project stub. Register the dedicated fixture last.
       await page.route(origin + "/**", (route) => {
         visits += 1;
@@ -913,6 +913,51 @@ test("liquid glass rail is clearer while hovered and transparent again on leave"
   }
 });
 
+test("liquid glass lens tracks the pointer and compresses without shifting hit targets", { timeout: 240000 }, async () => {
+  for (const browserName of ["chromium", "webkit"]) {
+    const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, browserName });
+    try {
+      await openRoom(page);
+      const rail = page.locator("[data-room-rail]");
+      for (const [width, height] of [[390, 844], [844, 390]]) {
+        await page.setViewportSize({ width, height });
+        const bounds = await rail.boundingBox();
+        const lens = rail.locator(".room-lens");
+        const skin = rail.locator(".room-lens-skin");
+        const y = bounds.y + bounds.height / 2;
+        const first = bounds.x + 1, last = bounds.x + bounds.width - 1;
+        await page.mouse.move(first, y);
+        await page.mouse.down();
+        await page.waitForSelector("[data-room-rail][data-sliding]");
+        const activeX = await lens.evaluate((el) => parseFloat(el.style.getPropertyValue("--x")));
+        assert.equal(activeX, 0);
+        await page.mouse.move(last, y - 8);
+        await page.waitForFunction(() => {
+          const el = document.querySelector(".room-lens-skin");
+          const stretch = new DOMMatrix(getComputedStyle(el).transform);
+          return stretch.a > 1.02 && stretch.d < 0.99;
+        });
+        const right = await lens.evaluate((el) => ({
+          x: parseFloat(el.style.getPropertyValue("--x")),
+          glint: parseFloat(el.style.getPropertyValue("--glint-x")),
+        }));
+        assert.ok(Math.abs(right.x - bounds.width * 2 / 3) < 1 && right.glint > 15);
+        assert.deepEqual(await rail.boundingBox(), bounds, "lens stretch never moves hit targets");
+        assert.equal(await attr(page, "station"), "overview", "the preview does not open a station early");
+        await page.mouse.up();
+        await page.waitForSelector('[data-room][data-station="whiteboard"][data-open="true"][data-settled="true"]');
+        await page.getByRole("button", { name: "Back", exact: true }).click();
+        await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+        await page.mouse.move(3, 100);
+        await skin.waitFor({ state: "attached" });
+      }
+      assert.deepEqual(realErrors(logs), []);
+    } finally {
+      await browser.close();
+    }
+  }
+});
+
 test("liquid glass dock is gapless and opens only the released station", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
@@ -1096,6 +1141,80 @@ test("GitHub profile fits the actual computer screen across orientation and desk
     }
   }
 });
+
+
+test("computer shows idle artwork and opens the workspace in one tap", { timeout: 240000 }, async () => {
+  for (const browserName of ["chromium", "webkit"]) {
+    const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce", browserName });
+    try {
+      await openRoom(page);
+      const desk = page.getByRole("button", { name: /^Computer:/ });
+      const overview = page.locator("[data-desk-presentation=preview][data-desk-position=preview]");
+      const panel = page.locator('[data-room-panel="computer"]');
+      const welcome = overview.locator("[data-desk-welcome]");
+      await welcome.waitFor();
+      assert.equal(await overview.getAttribute("inert"), "");
+      assert.equal(await welcome.locator("button,iframe,input,form").count(), 0, "the idle monitor mounts local artwork, not a login");
+      assert.equal(await welcome.locator("h2").textContent(), "Dotan Veretzky");
+      const avatar = welcome.locator("img");
+      await avatar.evaluate((element) => element.decode());
+      assert.equal(await avatar.evaluate((el) => getComputedStyle(el).borderRadius), "50%");
+      assert.equal(await welcome.evaluate((el) => el.clientHeight > el.clientWidth), true);
+      await shot(page, `room-desk-welcome-${browserName}-portrait`);
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForFunction(() => {
+        const el = document.querySelector("[data-desk-welcome]");
+        const box = el?.getBoundingClientRect();
+        return !!el && el.clientWidth > el.clientHeight && !!box && box.bottom < innerHeight - 55;
+      });
+      await shot(page, `room-desk-welcome-${browserName}-landscape`);
+      await desk.tap();
+      const projects = page.getByRole("tab", { name: "Projects", exact: true });
+      await projects.waitFor();
+      await page.waitForFunction(() => document.activeElement?.id === "desk-tab-projects");
+      assert.equal(await panel.locator("[data-desk-welcome]").count(), 0);
+      // Focus is set in React; the projection marks orientation on the next render frame.
+      await page.waitForFunction(() => document.querySelector('[data-room-panel="computer"]')?.dataset.deskOrientation === "landscape");
+      assert.equal(await panel.getAttribute("data-desk-orientation"), "landscape");
+      const github = page.getByRole("tab", { name: "GitHub", exact: true });
+      await github.tap();
+      const back = page.getByRole("button", { name: "Back", exact: true });
+      await back.tap();
+      await overview.locator("#desk-tab-github").waitFor();
+      assert.equal(await overview.locator("#desk-tab-github").getAttribute("aria-selected"), "true");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await desk.tap();
+      await github.waitFor();
+      assert.equal(await github.getAttribute("aria-selected"), "true");
+      await page.waitForFunction(() => document.querySelector('[data-room-panel="computer"]')?.dataset.deskOrientation === "portrait");
+      assert.equal(await panel.locator("[data-desk-welcome]").count(), 0);
+      assert.deepEqual(realErrors(logs), []);
+    } finally {
+      await browser.close();
+    }
+  }
+});
+
+test("computer resets its workspace after Reset room", { timeout: 240000 }, async () => {
+  const { browser, page } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const desk = page.getByRole("button", { name: /^Computer:/ });
+    await desk.click();
+    await page.getByRole("tab", { name: "GitHub", exact: true }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+    await drag(page, await at(page, "ball"), [220, -40]);
+    await page.waitForSelector('[data-room-reset="shown"]');
+    await page.getByRole("button", { name: "Reset room", exact: true }).click();
+    await page.locator("[data-desk-presentation=preview] [data-desk-welcome]").waitFor();
+    await desk.click();
+    assert.equal(await page.getByRole("tab", { name: "Projects", exact: true }).getAttribute("aria-selected"), "true");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("phone computer screen pivots and keeps its desktop tab on rotation", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
   try {
@@ -1148,3 +1267,51 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
     await browser.close();
   }
 });
+
+// The visual comparison is an accessory to the picker; gameplay stays untouched.
+for (const browserName of ["chromium", "webkit"]) for (const [width, height] of [[390, 844], [844, 390]]) {
+  test("staging arcade screen comparison leaves the picker and game usable in " + browserName + " at " + width,
+    { skip: !["localhost", "127.0.0.1"].includes(new URL(BASE).hostname), timeout: 240000 }, async () => {
+      const { browser, page, logs } = await launch({ width, height, mobile: true, browserName, reducedMotion: "reduce" });
+      try {
+        await openRoom(page);
+        await page.getByRole("button", { name: /^Arcade:/ }).tap();
+        const filter = page.getByRole("switch", { name: "Cabinet screen effects" });
+        const picker = page.locator("[data-arcade-treatment]");
+        const heading = picker.getByRole("heading", { name: "Select a game" });
+        const current = () => picker.getAttribute("data-arcade-treatment");
+        const shadow = () => picker.evaluate((node) => getComputedStyle(node).boxShadow);
+        const textShadow = () => heading.evaluate((node) => getComputedStyle(node).textShadow);
+        assert.equal(await filter.getAttribute("aria-checked"), "true");
+        assert.equal(await current(), "on");
+        assert.notEqual(await shadow(), "none");
+        assert.notEqual(await textShadow(), "none");
+        const buttonBox = await filter.boundingBox();
+        assert.ok(buttonBox.height >= 44 && buttonBox.width >= 44 && buttonBox.x >= 0 && buttonBox.x + buttonBox.width <= width);
+        const gameTile = picker.getByRole("button", { name: "Count Dawn", exact: true });
+        const tileBox = await gameTile.boundingBox();
+        assert.ok(tileBox.y >= buttonBox.y + buttonBox.height - 1);
+        assert.ok(await picker.locator("ul").evaluate((list) => list.scrollHeight <= list.clientHeight + 1), "picker does not scroll");
+        await shot(page, "arcade-treatment-on-" + width + "-" + browserName);
+        await filter.tap();
+        assert.equal(await filter.getAttribute("aria-checked"), "false");
+        assert.equal(await current(), "off");
+        await page.waitForFunction(() => {
+          const visiblePicker = document.querySelector("[data-arcade-treatment=off]");
+          return visiblePicker && getComputedStyle(visiblePicker).boxShadow === "none" &&
+            getComputedStyle(visiblePicker.querySelector("h2")).textShadow === "none";
+        });
+        assert.equal(await shadow(), "none");
+        assert.equal(await textShadow(), "none");
+        await shot(page, "arcade-treatment-off-" + width + "-" + browserName);
+        await filter.press("Space");
+        assert.equal(await current(), "on", "keyboard can restore the treatment");
+        await gameTile.tap();
+        await page.locator('[data-room-panel="arcade"] iframe').waitFor();
+        assert.equal(await filter.count(), 0, "the comparison does not apply inside the game");
+        assert.deepEqual(realErrors(logs), []);
+      } finally {
+        await browser.close();
+      }
+    });
+}

@@ -23,7 +23,7 @@ const RepoReadme = dynamic(() => import("./RepoReadme"));
 
 const years = (start: string, end: string) => (start === end ? start : `${start} – ${end}`);
 
-export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
+export function ArcadePanel({ onPick, treatment = true, onToggleTreatment }: { onPick: (g: Game) => void; treatment?: boolean; onToggleTreatment?: () => void }) {
   const [selected, setSelected] = useState(0);
   const list = useRef<HTMLUListElement>(null);
   const setArcade = useRoom((st) => st.setArcade);
@@ -45,10 +45,20 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
   };
   return (
     <>
-    <div className="room-crt flex h-full w-full flex-col overflow-hidden rounded-[2.5%] bg-[#07060d] p-[3%] font-mono text-white">
-      <h2 className="text-center text-[clamp(12px,2.4cqw,20px)] font-bold uppercase tracking-[0.3em] text-[#3ae8ff] [text-shadow:0_0_12px_#3ae8ff]">
-        Select a game
-      </h2>
+    <div data-arcade-treatment={onToggleTreatment ? (treatment ? "on" : "off") : undefined}
+      className={cn("flex h-full w-full flex-col overflow-hidden rounded-[2.5%] bg-[#07060d] p-[3%] font-mono text-white", treatment && "room-crt")}>
+      <div className={onToggleTreatment ? "flex min-h-11 shrink-0 items-center justify-between gap-2" : "contents"}>
+        <h2 className={cn("text-center text-[clamp(12px,2.4cqw,20px)] font-bold uppercase tracking-[0.3em] text-[#3ae8ff]", treatment && "[text-shadow:0_0_12px_#3ae8ff]")}>
+          Select a game
+        </h2>
+        {onToggleTreatment && (
+          <button type="button" role="switch" aria-label="Cabinet screen effects" aria-checked={treatment}
+            title="Compare the cabinet only; games are unchanged" onClick={onToggleTreatment}
+            className="min-h-11 min-w-11 shrink-0 rounded-md border border-white/20 px-2 text-[11px] text-white/85 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#3ae8ff]">
+            CRT {treatment ? "on" : "off"}
+          </button>
+        )}
+      </div>
       {/* The list is a size container: tiles stay 16:9 and shrink to its height when it is
           short (landscape phones), so all four fit without a scroll or a crop. Sized from the
           panel's own box, not a viewport media query, so it holds through any rotation.
