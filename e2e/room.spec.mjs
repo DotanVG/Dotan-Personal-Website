@@ -365,9 +365,12 @@ test("lava moves in the desktop lamp without WebGL shader errors", { timeout: 15
   }
 });
 
-test("room sound unlocks on gesture, plays contact audio, and respects mute", { timeout: 90000 }, async () => {
+test("room sound unlocks on gesture, plays contact audio, and respects mute", { timeout: 240000 }, async (t) => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {
+    // This scenario drives several real-time physics interactions on software-rendered CI.
+    // Give the whole scenario room to run, but keep a missed signal bounded by phase.
+    page.setDefaultTimeout(30000);
     await page.addInitScript(() => {
       window.__testSound = [];
       const start = AudioBufferSourceNode.prototype.start;
@@ -376,15 +379,18 @@ test("room sound unlocks on gesture, plays contact audio, and respects mute", { 
         return start.apply(this, args);
       };
     });
+    t.diagnostic("audio phase: scene ready");
     await openRoom(page);
     await page.waitForFunction(() => typeof window.__roomScreenOf === "function");
     assert.deepEqual(await page.evaluate(() => window.__testSound), []);
     const ball = await page.evaluate(() => window.__roomScreenOf("ball"));
+    t.diagnostic("audio phase: gesture unlock and contact sounds");
     await page.mouse.click(...ball);
-    await page.waitForFunction(() => window.__testSound.length >= 2);
+    await page.waitForFunction(() => window.__testSound.length >= 2, undefined, { timeout: 30000 });
     const mix = await page.evaluate(() => window.__testSound);
     assert.ok(mix.some(([duration]) => Math.abs(duration - .13) < .004));
     assert.ok(mix.some(([duration]) => Math.abs(duration - .18) < .004));
+    t.diagnostic("audio phase: drag, cord snap, then bulb shatter");
     const lamp = await page.evaluate(() => window.__roomScreenOf("lamp-mid"));
     await page.mouse.move(lamp[0], lamp[1] + 8);
     await page.mouse.down();
@@ -394,11 +400,12 @@ test("room sound unlocks on gesture, plays contact audio, and respects mute", { 
     }
     await sleep(1900);
     await page.mouse.up();
-    await page.waitForFunction(() => window.__testSound.some(([duration]) => Math.abs(duration - .43) < .004));
+    await page.waitForFunction(() => window.__testSound.some(([duration]) => Math.abs(duration - .43) < .004), undefined, { timeout: 30000 });
     const breakage = await page.evaluate(() => window.__testSound);
     const snap = breakage.findIndex(([duration]) => Math.abs(duration - .19) < .004);
     const shatter = breakage.findIndex(([duration]) => Math.abs(duration - .43) < .004);
     assert.ok(snap >= 0 && shatter > snap, "cord snaps before the bulb shatters");
+    t.diagnostic("audio phase: volume and mute controls");
     const sound = page.getByRole("button", { name: "Room sound settings" });
     await sound.click();
     const slider = page.getByRole("slider", { name: "Volume" });
