@@ -245,9 +245,6 @@ export function arcadeScreen(mono: string) {
     g.textAlign = "center";
     g.fillText("PRESS START", 320, 448);
     g.textAlign = "left";
-    // Scanlines.
-    g.fillStyle = "rgba(0,0,0,0.22)";
-    for (let y = 0; y < 480; y += 3) g.fillRect(0, y, 640, 1);
     t.needsUpdate = true;
   };
   draw([]);

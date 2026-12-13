@@ -45,7 +45,7 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
   };
   return (
     <>
-    <div className="room-crt flex h-full w-full flex-col overflow-hidden rounded-[2.5%] bg-[#07060d] p-[3%] font-mono text-white">
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-[2.5%] bg-[#07060d] p-[3%] font-mono text-white">
       <h2 className="text-center text-[clamp(12px,2.4cqw,20px)] font-bold uppercase tracking-[0.3em] text-[#3ae8ff] [text-shadow:0_0_12px_#3ae8ff]">
         Select a game
       </h2>
