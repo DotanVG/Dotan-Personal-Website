@@ -18,7 +18,6 @@ export type Fonts = { hand: string; sans: string; mono: string };
 
 type Props = {
   quality: Quality;
-  arcadeTreatment: boolean;
   fonts: Fonts;
   reduced: boolean;
   /** Coarse pointer: lamps need a harder pull to tear (STEVE-SPEC §3). */
@@ -86,7 +85,7 @@ function useStationEvents(id: StationId, onHover: Props["onHover"], onSelect: Pr
   };
 }
 
-export function Room({ quality, arcadeTreatment, fonts, reduced, touch, hovered, focus, onHover, onSelect }: Props) {
+export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, onSelect }: Props) {
   const [torn, setTorn] = useState<Partial<Record<StationId, boolean>>>({});
   const dragging = useRoom((s) => s.dragging);
   const spot = !dragging && focus && !torn[focus] ? focus : null;
@@ -102,10 +101,6 @@ export function Room({ quality, arcadeTreatment, fonts, reduced, touch, hovered,
       if (document.body.style.cursor === "pointer") document.body.style.cursor = "";
     };
   }, [hovered, dragging]);
-
-  useEffect(() => {
-    m.arcadeScreen.emissiveMap?.userData.setScanlines(arcadeTreatment);
-  }, [arcadeTreatment, m]);
 
   // Hover lifts the station's screen a touch.
   useEffect(() => {
