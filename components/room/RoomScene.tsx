@@ -298,7 +298,7 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
       el.style.height = `${r.height}px`;
     }
     if (picker) {
-      // Native touch targets move with the cabinet hardware, rather than floating over the screen.
+      // Native touch targets move with the cabinet hardware, rather than floating in the screen.
       let previousX = 0;
       let minGap = 44;
       for (let i = 0; i < pickerControls.length; i++) {
