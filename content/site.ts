@@ -1,6 +1,7 @@
 import type { SiteConfig } from "@/types";
 import { education } from "./education";
 import { experience } from "./experience";
+import { selectedProjects } from "./selected-projects";
 
 // Bump only when the visible portfolio content changes significantly.
 export const lastContentChange = "2026-11-10";
@@ -69,5 +70,24 @@ export const profileJsonLd = {
       mainEntity: { "@id": `${site.url}/#person` },
       dateModified: lastContentChange,
     },
+    {
+      "@type": "WebSite",
+      "@id": `${site.url}/#website`,
+      url: site.url,
+      name: site.fullName,
+      inLanguage: "en",
+      author: { "@id": `${site.url}/#person` },
+    },
+    // The portfolio's own featured work, credited to the person so engines can connect them.
+    ...selectedProjects.map((p) => ({
+      "@type": p.schemaType,
+      name: p.title,
+      description: p.description,
+      url: p.url,
+      sameAs: [p.sourceUrl],
+      author: { "@id": `${site.url}/#person` },
+      ...(p.schemaType === "VideoGame" && { gamePlatform: "Web browser", isAccessibleForFree: true }),
+      ...(p.schemaType === "WebApplication" && { applicationCategory: "DeveloperApplication", operatingSystem: "Web browser" }),
+    })),
   ],
 };

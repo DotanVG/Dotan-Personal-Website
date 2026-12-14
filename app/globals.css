@@ -325,7 +325,6 @@
     column-gap: 3em;
   }
 }
-
 /* The tip of the picked-up marker replaces the decorative desktop cursor on the board. */
 body:has([data-board-ink][data-cursor="marker"]:hover) [data-site-cursor] {
   visibility: hidden;
