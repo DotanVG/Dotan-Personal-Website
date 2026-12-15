@@ -17,6 +17,7 @@ export const site: SiteConfig = {
   ],
   tagline: "Software Engineer & Indie Game Developer",
   bio: [
+    "I'm Dotan Veretzky, a full-stack software engineer and indie game developer based in Israel. I build browser games with Phaser, Three.js and TypeScript, including Count Dawn, BeatEmPie and Orbital Breach.",
     "I am passionate about software. A full-stack developer with a deep grounding in computers and electronics, plus rich experience across low-voltage systems, networks, communications and tutoring.",
     "I am a quick learner and a team player who gets things done. I adapt easily to new environments and challenges and care about building software that feels effortless to use.",
   ],
