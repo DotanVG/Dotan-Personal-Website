@@ -33,7 +33,7 @@ test("profile graph credits only the featured projects to the person", () => {
   assert.deepEqual(works.map((w) => w.url), selectedProjects.map((p) => p.url));
   for (const w of works) assert.deepEqual(w.author, { "@id": `${site.url}/#person` });
   const person = graph.find((node) => node["@type"] === "Person");
-  assert.match(String(person?.jobTitle), /AI Engineer/);
+  assert.match(String(person?.jobTitle), /AI Builder/);
   assert.ok((person?.knowsAbout as string[]).includes("AI agents"));
   for (const project of aiProjects) {
     const node = graph.find((n) => n["@id"] === `${site.url}/#${project.slug}`);
