@@ -21,7 +21,6 @@ import {
   lookPose,
   scrollGesture,
   startWalk,
-  visualViewportAnchor,
   walkFrame,
   walkStep,
   type PetState,
@@ -286,8 +285,6 @@ export function MiniDotan() {
     if (!dragging) placeBubbleNow.current(true);
     const to = button.current?.getBoundingClientRect();
     if (!from || !to || reduced) return;
-    // A zoom anchor is already on the transform. The glide's WAAPI override would drop it.
-    if ((window.visualViewport?.scale ?? 1) > 1) return;
     const dialog = shell.current?.hasAttribute("data-closed") ? null : bubble.current?.getBoundingClientRect();
     const viewport = window.visualViewport;
     const dx = from.left - to.left;
@@ -378,72 +375,6 @@ export function MiniDotan() {
       document.removeEventListener("focusin", update);
     };
   }, [ready]);
-
-  // Pinch zoom pins position:fixed to the layout viewport, which can leave him
-  // outside the visible area. Track the visual viewport directly. Scale 1 writes nothing.
-  useEffect(() => {
-    if (!ready) return;
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    let frame = 0;
-    // scrollbar-gutter shifts the fixed containing block. Read it on resize only;
-    // a pinch pan (scroll) must not measure layout.
-    let layoutWidth = 0;
-    let layoutHeight = 0;
-    let layoutDirty = true;
-    const apply = () => {
-      frame = 0;
-      const node = dock.current;
-      if (!node) return;
-      if (!(viewport.scale > 1)) {
-        if (!node.hasAttribute("data-vv-anchor")) return;
-        node.removeAttribute("data-vv-anchor");
-        node.style.removeProperty("--vv-x");
-        node.style.removeProperty("--vv-y");
-        node.style.removeProperty("--vv-scale");
-        node.style.removeProperty("--vv-origin");
-        return;
-      }
-      if (layoutDirty) {
-        layoutWidth = document.documentElement.offsetWidth;
-        layoutHeight = window.innerHeight;
-        layoutDirty = false;
-      }
-      const anchor = visualViewportAnchor({
-        scale: viewport.scale,
-        offsetLeft: viewport.offsetLeft,
-        offsetTop: viewport.offsetTop,
-        width: viewport.width,
-        height: viewport.height,
-        layoutWidth,
-        layoutHeight,
-        side,
-        edge,
-      });
-      if (!anchor) return;
-      node.style.setProperty("--vv-x", `${anchor.x}px`);
-      node.style.setProperty("--vv-y", `${anchor.y}px`);
-      node.style.setProperty("--vv-scale", String(anchor.scale));
-      node.style.setProperty("--vv-origin", anchor.origin);
-      node.setAttribute("data-vv-anchor", "");
-    };
-    const schedule = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(apply);
-    };
-    const onResize = () => {
-      layoutDirty = true;
-      schedule();
-    };
-    schedule();
-    viewport.addEventListener("resize", onResize);
-    viewport.addEventListener("scroll", schedule, { passive: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      viewport.removeEventListener("resize", onResize);
-      viewport.removeEventListener("scroll", schedule);
-    };
-  }, [ready, side, edge]);
 
   function paint(row = 0, col = 0, pose = "original") {
     // Keep the familiar atlas visible until a special strip is fully decoded.
