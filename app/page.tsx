@@ -2,6 +2,7 @@ import { Nav } from "@/components/clean/Nav";
 import { Hero } from "@/components/clean/Hero";
 import { About } from "@/components/clean/About";
 import { Projects } from "@/components/clean/Projects";
+import { AiWork } from "@/components/clean/AiWork";
 import { ExperienceTimeline } from "@/components/clean/ExperienceTimeline";
 import { EducationTimeline } from "@/components/clean/EducationTimeline";
 import { Contact } from "@/components/clean/Contact";
@@ -26,6 +27,7 @@ export default function Page() {
                 <Hero />
                 <About />
                 <Projects />
+                <AiWork />
                 <ExperienceTimeline />
                 <EducationTimeline />
                 <Contact />
