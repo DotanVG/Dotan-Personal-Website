@@ -30,10 +30,10 @@ export const metadata: Metadata = {
     default: `${site.fullName} | ${site.tagline}`,
     template: `%s · ${site.fullName}`,
   },
-  description: `${site.fullName} is a software engineer, AI engineer and indie game developer in ${site.location}. Browser games (Phaser, Three.js), full-stack TypeScript and AI agent tooling. Read the portfolio, or step into a 3D room with his games and projects.`,
+  description: `${site.fullName} is a software engineer, AI builder and indie game developer in ${site.location}. Browser games (Phaser, Three.js), full-stack TypeScript and AI agent tooling. Read the portfolio, or step into a 3D room with his games and projects.`,
   keywords: [
     "Dotan Veretzky",
-    "AI Engineer",
+    "AI Builder",
     "Software Engineer",
     "Indie Game Developer",
     "AI Agents",
@@ -57,13 +57,13 @@ export const metadata: Metadata = {
     type: "website",
     url: site.url,
     title: `${site.fullName} | ${site.tagline}`,
-    description: `${site.fullName} is a software engineer, AI engineer and indie game developer. Portfolio, browser games and AI agent projects.`,
+    description: `${site.fullName} is a software engineer, AI builder and indie game developer. Portfolio, browser games and AI agent projects.`,
     siteName: site.fullName,
   },
   twitter: {
     card: "summary_large_image",
     title: `${site.fullName} | ${site.tagline}`,
-    description: `${site.fullName} is a software engineer, AI engineer and indie game developer.`,
+    description: `${site.fullName} is a software engineer, AI builder and indie game developer.`,
   },
   // ?v=2: Mini Dotan's face replaced the "D" icons; browsers cache icons hard.
   manifest: "/site.webmanifest?v=2",
