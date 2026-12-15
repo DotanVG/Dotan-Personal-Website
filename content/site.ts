@@ -12,14 +12,14 @@ export const site: SiteConfig = {
   fullName: "Dotan Veretzky",
   roles: [
     "Software Engineer",
-    "AI Engineer",
+    "AI Builder",
     "Indie Game Developer",
     "Electronics Practical Engineer",
     "Always building, always learning.",
   ],
-  tagline: "Software Engineer, AI Engineer & Indie Game Developer",
+  tagline: "Software Engineer, AI Builder & Indie Game Developer",
   bio: [
-    "I'm Dotan Veretzky, a full-stack software engineer, AI engineer and indie game developer based in Israel. I build browser games with Phaser, Three.js and TypeScript, including Count Dawn, BeatEmPie and Orbital Breach, and AI tooling with Claude Code, Codex and the OpenAI API.",
+    "I'm Dotan Veretzky, a full-stack software engineer, AI builder and indie game developer based in Israel. I build browser games with Phaser, Three.js and TypeScript, including Count Dawn, BeatEmPie and Orbital Breach, and AI tooling with Claude Code, Codex and the OpenAI API.",
     "On the AI side I build practical agent tooling: DocuMind AI, a document-analysis app on OpenAI models, the Video Director skill, a Claude Code skill that directs and edits videos, and a multi-agent workflow where Codex and Claude Code agents ship my side projects through pull requests, QA gates and staged releases.",
     "I am passionate about software. A full-stack developer with a deep grounding in computers and electronics, plus rich experience across low-voltage systems, networks, communications and tutoring.",
     "I am a quick learner and a team player who gets things done. I adapt easily to new environments and challenges and care about building software that feels effortless to use.",
@@ -60,9 +60,9 @@ export const profileJsonLd = {
       telephone: site.phone,
       url: site.url,
       image: `${site.url}/images/avatar.jpg`,
-      jobTitle: "AI Engineer and Software Engineer",
+      jobTitle: "AI Builder and Software Engineer",
       description:
-        "Software engineer, AI engineer and indie game developer in Israel. Builds browser games (Phaser, Three.js), full-stack TypeScript apps and AI agent tooling.",
+        "Software engineer, AI builder and indie game developer in Israel. Builds browser games (Phaser, Three.js), full-stack TypeScript apps and AI agent tooling.",
       address: { "@type": "PostalAddress", addressCountry: "IL" },
       knowsAbout: [
         "AI agents",

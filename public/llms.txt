@@ -1,10 +1,10 @@
 # Dotan Veretzky
 
-> Dotan Veretzky is a software engineer, AI engineer and indie game developer based in Israel. He builds browser games with Phaser, Three.js and TypeScript, full-stack web apps with React, Next.js and Node.js, and AI agent tooling with Claude Code, Codex and the OpenAI API. This site is his portfolio: a clean page, plus an optional 3D room version.
+> Dotan Veretzky is a software engineer, AI builder and indie game developer based in Israel. He builds browser games with Phaser, Three.js and TypeScript, full-stack web apps with React, Next.js and Node.js, and AI agent tooling with Claude Code, Codex and the OpenAI API. This site is his portfolio: a clean page, plus an optional 3D room version.
 
 ## About
 
-- [Dotan Veretzky](https://dotanv.vercel.app/): software engineer, AI engineer, indie game developer in Israel.
+- [Dotan Veretzky](https://dotanv.vercel.app/): software engineer, AI builder, indie game developer in Israel.
 - [LinkedIn](https://www.linkedin.com/in/dotan-v/)
 - [GitHub](https://github.com/DotanVG)
 - [itch.io](https://dotanv.itch.io/)
