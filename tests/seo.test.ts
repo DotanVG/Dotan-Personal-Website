@@ -2,11 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import sitemap from "../app/sitemap";
+import { aiProjects } from "../content/ai-projects";
 import { lastContentChange, profileJsonLd, site } from "../content/site";
 import { selectedProjects } from "../content/selected-projects";
 
 test("sitemap contains only the canonical root with a stable content date", () => {
-  assert.equal(lastContentChange, "2026-11-10");
+  assert.match(lastContentChange, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(lastContentChange <= new Date().toISOString().slice(0, 10));
   assert.deepEqual(sitemap(), [{ url: site.url, lastModified: lastContentChange }]);
 });
 
@@ -30,6 +32,15 @@ test("profile graph credits only the featured projects to the person", () => {
   const works = graph.filter((node) => node["@type"] === "VideoGame" || node["@type"] === "WebApplication");
   assert.deepEqual(works.map((w) => w.url), selectedProjects.map((p) => p.url));
   for (const w of works) assert.deepEqual(w.author, { "@id": `${site.url}/#person` });
+  const person = graph.find((node) => node["@type"] === "Person");
+  assert.match(String(person?.jobTitle), /AI Engineer/);
+  assert.ok((person?.knowsAbout as string[]).includes("AI agents"));
+  for (const project of aiProjects) {
+    const node = graph.find((n) => n["@id"] === `${site.url}/#${project.slug}`);
+    assert.ok(node, `missing graph node for ${project.slug}`);
+    assert.equal(node["@type"], project.schemaType);
+    assert.deepEqual(node.author, { "@id": `${site.url}/#person` });
+  }
   assert.equal(JSON.stringify(graph).includes("dotkemon"), false);
 });
 

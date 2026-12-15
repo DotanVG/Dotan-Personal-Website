@@ -61,6 +61,8 @@ export type RoomProject = Pick<Project, "title" | "description" | "tags"> & {
   sourceUrl?: string;
   /** Crop wide key art to the 16:9 tile instead of letterboxing it. */
   cover?: boolean;
+  /** Stay in the 3D room, but stay out of llms.txt and llms-full.txt. */
+  noIndex?: boolean;
 };
 
 export const roomProjects: RoomProject[] = [
@@ -70,6 +72,7 @@ export const roomProjects: RoomProject[] = [
     tags: ["Godot", "Multiplayer"],
     url: "https://dotkemon.vercel.app/",
     cover: true,
+    noIndex: true,
   },
   {
     title: "KalMag Mixer",

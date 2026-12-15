@@ -9,6 +9,7 @@ import { ModeToggle } from "@/components/mode/ModeToggle";
 const links = [
   { href: "#about", label: "About" },
   { href: "#projects", label: "Projects" },
+  { href: "#ai", label: "AI" },
   { href: "#experience", label: "Experience" },
   { href: "#education", label: "Education" },
   { href: "#contact", label: "Contact" },
