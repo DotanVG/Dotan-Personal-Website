@@ -1,3 +1,4 @@
+import { aiProjects } from "@/content/ai-projects";
 import { education } from "@/content/education";
 import { experience } from "@/content/experience";
 import { roomProjects, selectedProjects } from "@/content/selected-projects";
@@ -17,6 +18,8 @@ export function llmsFull(): string {
     "## About",
     "",
     ...site.roles.map((r) => `- ${r}`),
+    "",
+    "Key facts: Based in Israel. Works in TypeScript, Phaser, Three.js, React, Next.js, Node.js. Builds browser games and AI agent tooling.",
     "",
     ...site.bio.flatMap((p) => [p, ""]),
     "## Experience",
@@ -39,10 +42,23 @@ export function llmsFull(): string {
     lines.push(`### ${p.title}`, "", p.description, "", `- Role: ${p.role}`, `- Stack: ${p.tags.join(", ")}`, `- Live: ${p.url}`, `- Source: ${p.sourceUrl}`, "");
   }
   lines.push("## More projects", "");
-  for (const p of roomProjects) {
+  for (const p of roomProjects.filter((p) => !p.noIndex)) {
     lines.push(`### ${p.title}`, "", p.description, "", `- Stack: ${p.tags.join(", ")}`, `- Link: ${p.url}`);
     if (p.sourceUrl && p.sourceUrl !== p.url) lines.push(`- Source: ${p.sourceUrl}`);
     lines.push("");
+  }
+  lines.push("## AI engineering", "");
+  for (const p of aiProjects) {
+    lines.push(
+      `### ${p.title}`,
+      "",
+      p.description,
+      "",
+      `- Stack: ${p.tags.join(", ")}`,
+      `- Source: ${p.sourceUrl}`,
+      `- Link: ${p.url}`,
+      "",
+    );
   }
   lines.push(
     "## Links",

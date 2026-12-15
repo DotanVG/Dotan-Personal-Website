@@ -3,7 +3,7 @@ import { Inter, Inter_Tight, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { themeBootScript } from "@/lib/theme";
 import { AnalyticsProvider } from "@/components/providers/AnalyticsProvider";
-import { profileJsonLd, site } from "@/content/site";
+import { lastContentChange, profileJsonLd, site } from "@/content/site";
 import "./globals.css";
 
 const sans = Inter({
@@ -30,35 +30,40 @@ export const metadata: Metadata = {
     default: `${site.fullName} | ${site.tagline}`,
     template: `%s · ${site.fullName}`,
   },
-  description: `${site.fullName} is a software engineer, game developer, web and AI developer based in ${site.location}. Read the portfolio, or step into a 3D room with his games, projects and career timeline.`,
+  description: `${site.fullName} is a software engineer, AI engineer and indie game developer in ${site.location}. Browser games (Phaser, Three.js), full-stack TypeScript and AI agent tooling. Read the portfolio, or step into a 3D room with his games and projects.`,
   keywords: [
     "Dotan Veretzky",
+    "AI Engineer",
     "Software Engineer",
     "Indie Game Developer",
-    "Web Developer",
-    "AI",
+    "AI Agents",
+    "Multi-agent systems",
+    "Claude Code",
     "Full Stack Developer",
+    "Web Developer",
     "Israel",
+    "Phaser",
     "Three.js",
     "React",
     "Next.js",
+    "TypeScript",
   ],
   authors: [{ name: site.fullName, url: site.url }],
   creator: site.fullName,
   other: {
-    date: "2026-12-15T01:40:00+02:00",
+    date: lastContentChange,
   },
   openGraph: {
     type: "website",
     url: site.url,
     title: `${site.fullName} | ${site.tagline}`,
-    description: `${site.fullName} is a software engineer, game developer, web and AI developer. A portfolio you can read, or a 3D room you can explore.`,
+    description: `${site.fullName} is a software engineer, AI engineer and indie game developer. Portfolio, browser games and AI agent projects.`,
     siteName: site.fullName,
   },
   twitter: {
     card: "summary_large_image",
     title: `${site.fullName} | ${site.tagline}`,
-    description: `${site.fullName} is a software engineer, game developer, web and AI developer.`,
+    description: `${site.fullName} is a software engineer, AI engineer and indie game developer.`,
   },
   // ?v=2: Mini Dotan's face replaced the "D" icons; browsers cache icons hard.
   manifest: "/site.webmanifest?v=2",

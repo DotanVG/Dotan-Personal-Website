@@ -1,41 +1,47 @@
 # Dotan Veretzky
 
-> Personal portfolio of Dotan Veretzky, a software engineer, game developer, web and AI developer based in Israel. The site can be read as a clean portfolio or explored as a 3D room with an arcade cabinet of his games, a desk computer with his other projects and GitHub and LinkedIn profiles, and a whiteboard career timeline.
+> Dotan Veretzky is a software engineer, AI engineer and indie game developer based in Israel. He builds browser games with Phaser, Three.js and TypeScript, full-stack web apps with React, Next.js and Node.js, and AI agent tooling with Claude Code, Codex and the OpenAI API. This site is his portfolio: a clean page, plus an optional 3D room version.
 
 ## About
 
-- [Dotan Veretzky](https://dotanv.vercel.app/): software engineer, game developer, web and AI developer.
+- [Dotan Veretzky](https://dotanv.vercel.app/): software engineer, AI engineer, indie game developer in Israel.
 - [LinkedIn](https://www.linkedin.com/in/dotan-v/)
 - [GitHub](https://github.com/DotanVG)
-- [Personal site](https://dotanv.vercel.app/)
 - [itch.io](https://dotanv.itch.io/)
 
 ## Site
 
-- [Portfolio](https://dotanv.vercel.app/): about, selected projects, experience, education, and contact.
+- [Portfolio](https://dotanv.vercel.app/): about, selected projects, AI engineering, experience, education, contact.
 - [About](https://dotanv.vercel.app/#about)
 - [Projects](https://dotanv.vercel.app/#projects)
+- [AI engineering](https://dotanv.vercel.app/#ai)
 - [Experience](https://dotanv.vercel.app/#experience)
 - [Education](https://dotanv.vercel.app/#education)
 - [Contact](https://dotanv.vercel.app/#contact)
 - [Explore mode](https://dotanv.vercel.app/?mode=explore): 3D room version of the same portfolio.
-- [Full text](https://dotanv.vercel.app/llms-full.txt): the whole portfolio (about, experience, education, projects) as plain text.
+- [Full text](https://dotanv.vercel.app/llms-full.txt): the whole portfolio as plain text.
 
-## Selected projects
+## Browser games
 
-- [BeatEmPie](https://beat-em-pie.vercel.app/): browser beat 'em up.
-- [Orbital Breach](https://orbital-breach.vercel.app/): zero-gravity multiplayer shooter.
-- [Count Dawn](https://count-dawn.vercel.app/): reverse horde survival game.
-- [Dotkemon](https://dotkemon.vercel.app/): 2.5D platform fighter, online with friends, phones as controllers.
-- [URL Metadata Fetcher](https://react-node-url-mdata-fetch-dotanv.netlify.app/): inspect Open Graph, Twitter Card, JSON-LD, and HTML metadata.
+- [Count Dawn](https://count-dawn.vercel.app/): reverse horde survival game where a vampire hunts the hunters. Phaser 4, TypeScript. Source: https://github.com/DotanVG/Count-Dawn
+- [BeatEmPie](https://beat-em-pie.vercel.app/): browser beat 'em up. Phaser 4, TypeScript. Source: https://github.com/DotanVG/BeatEmPie-Phaser
+- [Orbital Breach](https://orbital-breach.vercel.app/): zero-gravity multiplayer team shooter. Three.js, TypeScript, Colyseus. Source: https://github.com/DotanVG/Orbital-Breach
+
+## AI engineering
+
+- [DocuMind AI](https://github.com/DotanVG/documind-ai): document analysis app (PDF, DOCX, TXT) with OpenAI models. React, Node.js, Express.
+- [Video Director skill](https://github.com/DotanVG/video-director-skill): open-source Claude Code skill that directs and edits videos on HyperFrames.
+
+## Web apps
+
+- [URL Metadata Fetcher](https://react-node-url-mdata-fetch-dotanv.netlify.app/): inspect Open Graph, Twitter Card, JSON-LD and HTML metadata. Source: https://github.com/DotanVG/react-node-url-metadata-fetcher
 
 ## More projects
 
 - [KalMag Mixer](https://dotanv.itch.io/kalmagmixer): musical puzzle loop-platformer, Unity, GMTK Game Jam 2025.
 - [Whack-A-Meteor](https://dotanv.itch.io/whack-a-meteor): Unity 2D space shooter.
 - [Poseidon's Bubble Jam](https://dotanv.itch.io/poseidons-bubble-jam): PICO-8 game, Global Game Jam 2025.
-- [Video Director skill](https://github.com/DotanVG/video-director-skill): Claude Code skill for directing and editing videos on HyperFrames.
 
 ## Source
 
-- [GitHub repository](https://github.com/DotanVG/Dotan-Personal-Website)
+- [GitHub repository of this site](https://github.com/DotanVG/Dotan-Personal-Website)

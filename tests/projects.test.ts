@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { aiProjects } from "@/content/ai-projects";
 import { selectedProjects } from "@/content/selected-projects";
 import { featuredDesktopColumns } from "@/lib/featuredGrid";
 
@@ -26,7 +27,7 @@ test("the clean page mounts projects and its Hero CTA and navigation reach them"
   const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
   assert.match(source("../components/clean/Hero.tsx"), /<Button href="#projects"[^>]*>\s*See my work/);
   assert.match(source("../components/clean/Nav.tsx"), /href: "#projects", label: "Projects"/);
-  assert.match(source("../app/page.tsx"), /<About\s*\/>\s*<Projects\s*\/>\s*<ExperienceTimeline\s*\/>/);
+  assert.match(source("../app/page.tsx"), /<About\s*\/>\s*<Projects\s*\/>\s*<AiWork\s*\/>\s*<ExperienceTimeline\s*\/>/);
   const section = source("../components/clean/Projects.tsx");
   assert.doesNotMatch(section, /["']use client["']/);
   assert.match(section, /<section\s+id="projects"/);
@@ -47,6 +48,16 @@ test("featured project cards are image-forward links to the live project, with l
   assert.match(section, /desktopColumns === 2/);
   assert.match(section, /\(min-width: 768px\) 45vw, 100vw/);
   assert.match(section, /\(min-width: 1024px\) 30vw, \(min-width: 768px\) 45vw, 100vw/);
+});
+
+test("AI project URLs are HTTPS and sources are DotanVG GitHub repos", () => {
+  assert.ok(aiProjects.length > 0);
+  for (const project of aiProjects) {
+    assert.equal(new URL(project.url).protocol, "https:");
+    assert.match(project.sourceUrl, /^https:\/\/github\.com\/DotanVG\/[^/]+$/);
+    assert.equal(project.demoUrl, undefined);
+    assert.notEqual(project.slug, "agent-team-playbook");
+  }
 });
 
 test("featuredDesktopColumns uses two desktop columns for four projects, three when divisible by three", () => {
