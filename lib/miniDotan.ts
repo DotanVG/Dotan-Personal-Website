@@ -507,3 +507,40 @@ export function scrollGesture(
     hop,
   };
 }
+
+export type DockSide = "left" | "right";
+export type DockEdge = "top" | "bottom";
+
+/**
+ * Move a corner-fixed element onto the visual viewport while pinch-zoomed.
+ * Scale 1 returns null: callers must not apply any offset, so the resting
+ * layout viewport position stays exactly as authored.
+ *
+ * Translation is the gap between the anchored layout corner and the same
+ * corner of the visual viewport. Counter-scale keeps his on-screen size.
+ */
+export function visualViewportAnchor(input: {
+  scale: number;
+  offsetLeft: number;
+  offsetTop: number;
+  width: number;
+  height: number;
+  layoutWidth: number;
+  layoutHeight: number;
+  side: DockSide;
+  edge: DockEdge;
+}): { x: number; y: number; scale: number; origin: string } | null {
+  if (!(input.scale > 1)) return null;
+  return {
+    x:
+      input.side === "left"
+        ? input.offsetLeft
+        : input.offsetLeft + input.width - input.layoutWidth,
+    y:
+      input.edge === "top"
+        ? input.offsetTop
+        : input.offsetTop + input.height - input.layoutHeight,
+    scale: 1 / input.scale,
+    origin: `${input.side} ${input.edge}`,
+  };
+}

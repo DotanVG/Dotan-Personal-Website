@@ -11,6 +11,7 @@ import {
   tailTip,
   clampPetDrag,
   cycles,
+  visualViewportAnchor,
   liftTarget,
   lookPose,
   scrollGesture,
@@ -277,4 +278,40 @@ test("only documented animation cells and timings", () => {
     assert.ok(cycle.times.length <= 8);
     assert.ok(cycle.times.every((time) => time > 0));
   }
+});
+
+test("pinch zoom anchors the fixed corner; scale 1 adds no offset", () => {
+  const layout = { layoutWidth: 390, layoutHeight: 844, side: "right", edge: "bottom" };
+  assert.equal(
+    visualViewportAnchor({ scale: 1, offsetLeft: 0, offsetTop: 12, width: 390, height: 700, ...layout }),
+    null,
+  );
+  assert.equal(
+    visualViewportAnchor({ scale: 0.8, offsetLeft: 0, offsetTop: 0, width: 400, height: 900, ...layout }),
+    null,
+  );
+  // Zoomed into the top-left: the layout's bottom-right is off screen.
+  assert.deepEqual(
+    visualViewportAnchor({ scale: 2, offsetLeft: 0, offsetTop: 0, width: 195, height: 422, ...layout }),
+    { x: -195, y: -422, scale: 0.5, origin: "right bottom" },
+  );
+  // Panned onto the layout corner: no translation, but he still counter-scales.
+  assert.deepEqual(
+    visualViewportAnchor({ scale: 2, offsetLeft: 195, offsetTop: 422, width: 195, height: 422, ...layout }),
+    { x: 0, y: 0, scale: 0.5, origin: "right bottom" },
+  );
+  assert.deepEqual(
+    visualViewportAnchor({
+      scale: 2,
+      offsetLeft: 40,
+      offsetTop: 80,
+      width: 195,
+      height: 422,
+      layoutWidth: 390,
+      layoutHeight: 844,
+      side: "left",
+      edge: "top",
+    }),
+    { x: 40, y: 80, scale: 0.5, origin: "left top" },
+  );
 });
