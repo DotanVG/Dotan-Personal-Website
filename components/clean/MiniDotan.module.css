@@ -10,14 +10,6 @@
   color: rgb(var(--ink));
   transform: translate(var(--drag-x, 0px), var(--drag-y, 0px));
 }
-/* Pinch-zoom only. The attribute is absent at scale 1, so the rule above is unchanged. No transition: the correction tracks the visual viewport without sliding. */
-.dock[data-vv-anchor] {
-  transform-origin: var(--vv-origin, right bottom);
-  transform:
-    translate(var(--drag-x, 0px), var(--drag-y, 0px))
-    translate(var(--vv-x, 0px), var(--vv-y, 0px))
-    scale(calc(var(--vv-scale, 1)));
-}
 .dock[data-side="left"] {
   left: max(12px, env(safe-area-inset-left));
   right: auto;
