@@ -17,6 +17,7 @@ import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
 import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
+import { RoomGlass, RoomGlassLive } from "./RoomGlass";
 import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
@@ -904,7 +905,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           key={canvasKey}
           shadows={quality === "high" ? "soft" : false}
           dpr={quality === "high" ? [1, 2] : quality === "low" ? [1, 1.5] : 1}
-          gl={{ antialias: quality !== "minimal", powerPreference: "high-performance", stencil: false }}
+          // preserveDrawingBuffer: the liquid glass controls read this canvas (RoomGlass) on their own frames.
+          gl={{ antialias: quality !== "minimal", powerPreference: "high-performance", stencil: false, preserveDrawingBuffer: true }}
           camera={{ fov: FOV, near: 0.05, far: 40, position: [0, 2, 4] }}
           data-room-canvas
           // The room owns overview gestures; an open station leaves native page pinch alone.
@@ -1014,6 +1016,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         )}
       </div>
 
+      <RoomGlassLive.Provider value={compiled && !paused}>
       <nav
         aria-label="Room stations"
         className="absolute inset-x-0 bottom-0 z-30 flex min-h-[84px] items-center justify-center gap-2 pb-[max(12px,env(safe-area-inset-bottom))] pl-[max(12px,env(safe-area-inset-left))] pr-[max(12px,env(safe-area-inset-right))] pt-2 [@media(max-height:499px)]:min-h-[60px] [@media(max-height:499px)]:pb-2"
@@ -1023,8 +1026,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           type="button"
           ref={roomClean}
           onClick={() => window.location.assign(cleanUrl())}
+          data-glass-host=""
           className="room-chip room-glass max-sm:fixed max-sm:left-[max(12px,env(safe-area-inset-left))] max-sm:top-[max(12px,env(safe-area-inset-top))] sm:absolute sm:left-[max(16px,env(safe-area-inset-left))]"
         >
+          <RoomGlass />
           Clean view
         </button>
         <button
@@ -1034,8 +1039,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           type="button"
           aria-pressed={station === null}
           onClick={overview}
+          data-glass-host=""
           className="room-dock-btn room-glass"
         >
+          <RoomGlass />
           {station !== null && (
             <svg aria-hidden viewBox="0 0 16 16" className="-ml-1 mr-0.5 size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M10 3 5 8l5 5" />
@@ -1045,7 +1052,11 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         </button>
         {/* One gapless rail: every pixel of it belongs to a station (see dockSegment). */}
         <div className="room-rail" data-room-rail data-sliding={slide !== null || undefined} data-slide-off={slideOff || undefined} {...railEvents}>
+          {/* CSS glass until the liquid glass draws (and for good without WebGL2): it then fades out. */}
           <span aria-hidden className="room-glass pointer-events-none absolute inset-0 rounded-full" />
+          <span aria-hidden data-glass-host="" className="room-rail-glass pointer-events-none absolute inset-0 rounded-full">
+            <RoomGlass kind="track" trigger="[data-room-rail]" />
+          </span>
           <span
             ref={lens}
             aria-hidden
@@ -1053,7 +1064,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
             data-hidden={(slide === null && station === null) || undefined}
             style={{ width: `${100 / STATIONS.length}%`, "--i": lensAt } as React.CSSProperties}
           >
-            <span className="room-lens-skin" />
+            <span className="room-lens-skin" data-glass-host="">
+              <RoomGlass kind="lens" />
+            </span>
           </span>
           {STATIONS.map((s, i) => (
             <button
@@ -1097,16 +1110,19 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         tabIndex={changed && !showPanel ? 0 : -1}
         aria-hidden={!(changed && !showPanel)}
         data-room-reset={changed && !showPanel ? "shown" : "hidden"}
+        data-glass-host=""
         className={cn(
           "absolute right-[max(12px,env(safe-area-inset-right))] top-[max(12px,env(safe-area-inset-top))] z-30 grid size-11 place-items-center rounded-full border border-white/15 bg-black/45 text-white/85 shadow-2xl backdrop-blur-xl transition-[opacity,transform] duration-200 hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
           changed && !showPanel ? "opacity-100" : "pointer-events-none scale-90 opacity-0",
         )}
       >
+        <RoomGlass />
         <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M3 12a9 9 0 1 0 3-6.7" />
           <path d="M3 4v5h5" />
         </svg>
       </button>
+      </RoomGlassLive.Provider>
 
       {station === null && ready && (
         <p data-room-hint className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/70 max-sm:top-[calc(max(12px,env(safe-area-inset-top))+52px)] max-sm:px-3 [@media(max-height:420px)]:hidden">

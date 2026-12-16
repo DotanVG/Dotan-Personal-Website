@@ -201,6 +201,25 @@
     background: linear-gradient(180deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0));
     pointer-events: none;
   }
+  /* Once the liquid glass draws (RoomGlass, components/liquid-glass), it is the material and the
+     CSS stand-in steps aside: the host's own fill goes (the kit's rule), and so do the sheens. */
+  .room-glass[data-glass-ready]::after,
+  .room-lens-skin[data-glass-ready]::before {
+    display: none;
+  }
+  .room-lens-skin[data-glass-ready] {
+    overflow: visible;
+  }
+  .room-rail > .room-glass {
+    transition: opacity 200ms ease;
+  }
+  .room-rail:has(> [data-glass-ready]) > .room-glass {
+    opacity: 0;
+  }
+  .room-dock-btn,
+  .room-chip {
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.55);
+  }
   .room-dock-btn.room-glass {
     display: inline-flex;
     flex: 0 0 auto;

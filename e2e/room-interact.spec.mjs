@@ -1019,6 +1019,36 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
     await browser.close();
   }
 });
+test("room controls are Liquid Glass UI glass that reads the 3D room behind it", { timeout: 240000 }, async () => {
+  for (const browserName of ["chromium", "webkit"]) {
+    const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, browserName });
+    try {
+      await openRoom(page);
+      // The glass reads the room's canvas on its own frames, so that canvas keeps its picture.
+      assert.equal(await page.evaluate(() => {
+        const c = document.querySelector("[data-room-canvas] canvas");
+        return (c.getContext("webgl2") ?? c.getContext("webgl"))?.getContextAttributes()?.preserveDrawingBuffer;
+      }), true);
+      const hosts = ["Clean view", "Overview", "Room sound settings"].map((name) => page.getByRole("button", { name, exact: true }));
+      for (const host of hosts) assert.equal(await host.getAttribute("data-glass-host"), "");
+      const glass = await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"));
+      if (glass) {
+        // WebGL2: every control draws as glass, and the CSS stand-in on the rail steps aside.
+        await page.waitForFunction(() => ["[data-room-rail] .room-rail-glass", "[data-room-rail] .room-lens-skin", "nav [aria-pressed]:not(.room-seg)"]
+          .every((sel) => document.querySelector(sel)?.hasAttribute("data-glass-ready")), null, { timeout: 30000 });
+        for (const host of hosts) await host.and(page.locator("[data-glass-ready]")).waitFor({ timeout: 30000 });
+        await page.waitForFunction(() => getComputedStyle(document.querySelector("[data-room-rail] > .room-glass")).opacity === "0");
+      } else {
+        // Without WebGL2 the CSS glass stays.
+        assert.notEqual(await page.locator("[data-room-rail] > .room-glass").evaluate((el) => getComputedStyle(el).opacity), "0");
+      }
+      assert.deepEqual(realErrors(logs), []);
+    } finally {
+      await browser.close();
+    }
+  }
+});
+
 test("a dock slide follows the finger off the rail and is called off only in the top half", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
