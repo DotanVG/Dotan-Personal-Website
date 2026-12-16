@@ -42,12 +42,12 @@ for (const vp of VIEWPORTS) {
     await page.keyboard.press("Escape");
     await page.locator('[data-room] nav button[aria-label^="Arcade"]').click();
     await settle(page);
-    await page.getByRole("button", { name: /Dotkemon/ }).click();
+    await page.getByRole("option", { name: /Dotkemon/ }).click();
     await page.locator("iframe").waitFor();
     await sleep(6000);
     await shot("game-dotkemon");
     await page.getByRole("button", { name: /Close game/ }).click();
-    await page.getByRole("button", { name: /Count Dawn/ }).click();
+    await page.getByRole("option", { name: /Count Dawn/ }).click();
     await sleep(800);
     await shot("game-count-dawn");
     console.log(vp.name, "errors:", realErrors(logs));
