@@ -19,6 +19,7 @@ const eslintConfig = [
       "scripts/**", // Preserve the existing tooling exclusion.
       "js/**", // Legacy site scripts, removed before this migration.
       "css/**", // Legacy vendored styles, removed before this migration.
+      "components/liquid-glass/**", // Vendored Liquid Glass UI (MIT), kept verbatim as its author asks.
     ],
   },
   { files: ["**/*.{js,jsx,mjs,cjs,ts,tsx}"] },

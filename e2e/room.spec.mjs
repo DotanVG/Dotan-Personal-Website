@@ -270,7 +270,7 @@ test("tabletop controller and lava lamp stay above the dock and the lamp can be 
     // The viewport can report portrait before Fiber updates the projection used by the probe.
     // Wait for both projected props, not just one x coordinate that can match during resize.
     await page.waitForFunction(() => {
-      const canvas = document.querySelector("[data-room] canvas");
+      const canvas = document.querySelector("[data-room-canvas] canvas");
       const rect = canvas?.getBoundingClientRect();
       if (innerWidth !== 390 || innerHeight !== 844 || !rect || rect.width >= rect.height) return false;
       return ["controller", "desk-lava-lamp"].every((name) => {
