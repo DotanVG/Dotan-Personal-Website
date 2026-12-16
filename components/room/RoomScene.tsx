@@ -17,7 +17,7 @@ import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
 import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
-import { RoomGlass, RoomGlassLive } from "./RoomGlass";
+import { RoomGlass, RoomGlassFollow } from "./RoomGlass";
 import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
@@ -951,6 +951,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           <DeskMonitorTracker active={deskInteractive} unlocked={deskUnlocked} panel={deskPanel} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
           <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={scrubStation ?? (touch ? station ?? glow : glow)} onHover={setHovered} onSelect={openStation} />
+          <RoomGlassFollow busy={dragging} />
           <DebugProbe />
           <Precompile onDone={onCompiled} />
         </Canvas>
@@ -1016,7 +1017,6 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         )}
       </div>
 
-      <RoomGlassLive.Provider value={compiled && !paused}>
       <nav
         aria-label="Room stations"
         className="absolute inset-x-0 bottom-0 z-30 flex min-h-[84px] items-center justify-center gap-2 pb-[max(12px,env(safe-area-inset-bottom))] pl-[max(12px,env(safe-area-inset-left))] pr-[max(12px,env(safe-area-inset-right))] pt-2 [@media(max-height:499px)]:min-h-[60px] [@media(max-height:499px)]:pb-2"
@@ -1122,7 +1122,6 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           <path d="M3 4v5h5" />
         </svg>
       </button>
-      </RoomGlassLive.Provider>
 
       {station === null && ready && (
         <p data-room-hint className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/70 max-sm:top-[calc(max(12px,env(safe-area-inset-top))+52px)] max-sm:px-3 [@media(max-height:420px)]:hidden">
