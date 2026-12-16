@@ -4,6 +4,46 @@ import { chromium } from "playwright-core";
 import { BASE, OUT, report } from "./lib.mjs";
 import path from "node:path";
 
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+function utcDay(now, offsetDays) {
+  const date = new Date(now);
+  date.setUTCDate(date.getUTCDate() + offsetDays);
+  return date.toISOString().slice(0, 10);
+}
+
+// lastContentChange is frozen at `next build` (meta name="date", else sitemap lastmod).
+// A build before 00:00 UTC and a test after it are a calendar day apart.
+function assertLastmod(actual, buildStamp, now = new Date()) {
+  assert.match(actual, ISO_DAY);
+  if (typeof buildStamp === "string" && ISO_DAY.test(buildStamp)) {
+    assert.equal(actual, buildStamp);
+    return;
+  }
+  const accepted = [utcDay(now, -1), utcDay(now, 0)];
+  assert.ok(accepted.includes(actual), `dateModified ${actual} is not ${accepted.join(" or ")}`);
+}
+
+async function buildStampedDate(page) {
+  const meta = await page.evaluate(() => document.querySelector('meta[name="date"]')?.getAttribute("content") ?? "");
+  if (ISO_DAY.test(meta)) return meta;
+  const response = await page.request.get(new URL("/sitemap.xml", BASE).href).catch(() => null);
+  if (!response?.ok()) return null;
+  return (await response.text()).match(/<lastmod>(\d{4}-\d{2}-\d{2})/)?.[1] ?? null;
+}
+
+test("dateModified matches the build stamp, or today/yesterday UTC", () => {
+  const afterMidnight = new Date("2026-12-16T00:30:00.000Z");
+  assertLastmod("2026-12-15", "2026-12-15", afterMidnight);
+  assert.throws(() => assertLastmod("2026-12-16", "2026-12-15", afterMidnight));
+  assertLastmod("2026-12-15", null, afterMidnight);
+  assertLastmod("2026-12-16", undefined, afterMidnight);
+  assert.throws(() => assertLastmod("2026-12-14", "", afterMidnight));
+  assert.throws(() => assertLastmod("2026-12-15T00:00:00.000Z", "2026-12-15", afterMidnight));
+  assertLastmod("2026-12-15", "not-a-date", afterMidnight);
+  assertLastmod("2025-12-31", null, new Date("2026-01-01T00:05:00.000Z"));
+});
+
 for (const width of [390, 1440]) {
   for (const javaScriptEnabled of [false, true]) {
     for (const reducedMotion of ["no-preference", "reduce"]) {
@@ -52,7 +92,7 @@ for (const width of [390, 1440]) {
           await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true });
           const schema = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
           assert.equal(schema["@graph"][0]["@id"], "https://dotanv.vercel.app/#person");
-          assert.equal(schema["@graph"][1].dateModified, new Date().toISOString().slice(0, 10));
+          assertLastmod(schema["@graph"][1].dateModified, await buildStampedDate(page));
           report(name, { width, javaScriptEnabled, reducedMotion, visible: results });
         } finally {
           await browser.close();
