@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { cabinetTileSelection, focusSelectedCabinetTile, movePicker, stickDirection } from "@/components/room/arcadePicker";
 
@@ -64,6 +65,22 @@ test("moving the selection pulls focus off a stuck tile and leaves every other t
     [tiles[1]],
   );
   window.close();
+});
+
+test("a hovered non-selected arcade tile has no cyan border", () => {
+  const panels = readFileSync("components/room/Panels.tsx", "utf8");
+  const css = readFileSync("app/globals.css", "utf8");
+  const className = panels.match(/className="(arcade-game-tile [^"]*)"/)?.[1];
+  assert.ok(className, "arcade tile class");
+  const tokens = className.split(/\s+/);
+  // Hover may still restyle the art. It must not paint a second border, outline, or ring.
+  const hoverFrame = tokens.filter((token) => /hover:(border|outline|ring)/.test(token) || (/hover:/.test(token) && token.includes("#3ae8ff")));
+  assert.deepEqual(hoverFrame, []);
+  const hoverRules = css.match(/[^{}]*\.arcade-game-tile[^{]*:hover[^{]*\{[^}]*\}/g) ?? [];
+  for (const rule of hoverRules) {
+    if (/data-cabinet-selected/.test(rule)) continue;
+    assert.doesNotMatch(rule, /border|outline|box-shadow|#3ae8ff/, rule);
+  }
 });
 
 test("the joystick recognizes four directions and ignores small movements near its center", () => {
