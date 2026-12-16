@@ -17,7 +17,7 @@ import { Room, type Fonts } from "./Room";
 import type { Game } from "./games";
 import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
-import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
+import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { pickerControls } from "./arcadePicker";
@@ -512,11 +512,15 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   }, [go]);
 
   // Station rail: a press shows the lens under the finger, a slide moves it, the release opens
-  // that one station (once). Keyboard and assistive clicks go through the buttons' onClick.
+  // that one station (once). The finger is tracked off the rail too: left/right keeps choosing,
+  // and only a release in the top half of the screen calls the slide off.
+  // Keyboard and assistive clicks go through the buttons' onClick.
   const lens = useRef<HTMLSpanElement>(null);
   const slidePointer = useRef<number | null>(null);
   const railReleased = useRef(-Infinity);
+  const lastSlide = useRef({ x: 0, t: 0, relax: 0 });
   const [slide, setSlide] = useState<number | null>(null);
+  const [slideOff, setSlideOff] = useState(false);
   // The lens rests on the current station; back at the overview it fades out where it was.
   const [lensAt, setLensAt] = useState(0);
   if (station && STATIONS.indexOf(station) !== lensAt) setLensAt(STATIONS.indexOf(station));
@@ -532,21 +536,35 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     style?.setProperty("--glint-x", Math.max(-36, Math.min(36, ((pointerX - x) / w - 0.5) * 70)) + "%");
     style?.setProperty("--glint-y", Math.max(-12, Math.min(12, ((e.clientY - r.top) / r.height - 0.5) * 24)) + "%");
     if (slidePointer.current !== e.pointerId) return;
+    // Liquid stretch: the faster the lens travels, the longer and flatter it gets; it settles once the finger rests.
+    const last = lastSlide.current;
+    const now = e.timeStamp;
+    const speed = now > last.t ? Math.abs(e.clientX - last.x) / (now - last.t) : 0;
+    lastSlide.current = { x: e.clientX, t: now, relax: last.relax };
+    style?.setProperty("--stretch", String(Math.min(1.2, 1 + speed * 0.08)));
+    window.clearTimeout(last.relax);
+    lastSlide.current.relax = window.setTimeout(() => style?.setProperty("--stretch", "1"), 90);
     const i = dockSegment(e.clientX, r.left, r.width);
+    const off = dockSlideCancelled(e.clientY, window.innerHeight);
     setSlide(i);
-    setHovered(STATIONS[i]);
+    setSlideOff(off);
+    setHovered(off ? null : STATIONS[i]);
     return i;
   };
   const endSlide = useCallback(() => {
     slidePointer.current = null;
     railReleased.current = performance.now();
+    window.clearTimeout(lastSlide.current.relax);
+    lens.current?.style.setProperty("--stretch", "1");
     setSlide(null);
+    setSlideOff(false);
     setHovered(null);
   }, []);
   const railEvents = {
     onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
       if (slidePointer.current !== null || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
       slidePointer.current = e.pointerId;
+      lastSlide.current = { x: e.clientX, t: e.timeStamp, relax: 0 };
       e.currentTarget.setPointerCapture(e.pointerId); // the slide keeps going across segments and off the rail
       railAt(e);
     },
@@ -558,8 +576,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       if (slidePointer.current !== e.pointerId) return;
       const r = e.currentTarget.getBoundingClientRect();
       endSlide();
-      // Released well above or below the rail: the slide is called off.
-      if (e.clientY >= r.top - r.height && e.clientY <= r.bottom + r.height) openStation(STATIONS[dockSegment(e.clientX, r.left, r.width)]);
+      // Released in the top half of the screen: the slide is called off. Anywhere lower opens the station under x.
+      if (!dockSlideCancelled(e.clientY, window.innerHeight)) openStation(STATIONS[dockSegment(e.clientX, r.left, r.width)]);
     },
     onPointerCancel: (e: React.PointerEvent<HTMLDivElement>) => slidePointer.current === e.pointerId && endSlide(),
     onLostPointerCapture: (e: React.PointerEvent<HTMLDivElement>) => slidePointer.current === e.pointerId && endSlide(),
@@ -1026,7 +1044,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           {station === null ? "Overview" : "Back"}
         </button>
         {/* One gapless rail: every pixel of it belongs to a station (see dockSegment). */}
-        <div className="room-rail" data-room-rail data-sliding={slide !== null || undefined} {...railEvents}>
+        <div className="room-rail" data-room-rail data-sliding={slide !== null || undefined} data-slide-off={slideOff || undefined} {...railEvents}>
           <span aria-hidden className="room-glass pointer-events-none absolute inset-0 rounded-full" />
           <span
             ref={lens}
@@ -1046,7 +1064,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
               type="button"
               aria-pressed={station === s}
               aria-label={`${STATION_LABEL[s]}: ${s === "arcade" ? "play Dotan's games" : s === "computer" ? "other projects" : "career timeline"}`}
-              data-hover={(slide === null ? hovered === s : slide === i) || undefined}
+              data-hover={(slide === null ? hovered === s : slide === i && !slideOff) || undefined}
               onFocus={(e) => {
                 if (!e.currentTarget.matches(":focus-visible")) return;
                 preview(s);
@@ -1062,7 +1080,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
               }}
               className="room-seg"
             >
-              {STATION_LABEL[s]}
+              <span className="room-seg-label">{STATION_LABEL[s]}</span>
             </button>
           ))}
         </div>

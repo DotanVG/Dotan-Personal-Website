@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EMBED_CHROME_PX, embedChromeRect, FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
+import { EMBED_CHROME_PX, embedChromeRect, FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, dockSlideCancelled, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
 import { frameUrl, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
@@ -13,6 +13,14 @@ test("arrow keys cycle the stations in order and wrap; the overview enters at ei
   assert.equal(cycleStation("arcade", 1), "computer");
   assert.equal(cycleStation("whiteboard", 1), "arcade");
   assert.equal(cycleStation("arcade", -1), "whiteboard");
+});
+
+test("a dock slide is called off only in the top half of the screen", () => {
+  assert.equal(dockSlideCancelled(800, 844), false, "on the rail");
+  assert.equal(dockSlideCancelled(423, 844), false, "just below the middle");
+  assert.equal(dockSlideCancelled(421, 844), true, "just above the middle");
+  assert.equal(dockSlideCancelled(-20, 844), true, "past the top");
+  assert.equal(dockSlideCancelled(900, 844), false, "below the screen edge");
 });
 
 test("fitDistance leaves the whole rectangle in view", () => {

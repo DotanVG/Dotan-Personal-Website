@@ -157,6 +157,14 @@ export function pinchZoom(startZoom: number, startDistance: number, distance: nu
   return Math.min(1.65, Math.max(0.72, startZoom * distance / Math.max(1, startDistance)));
 }
 
+/**
+ * A slide that started on the dock is called off only once the finger is in the top half of
+ * the screen. Anywhere lower, even well off the rail, the slide keeps choosing by x.
+ */
+export function dockSlideCancelled(y: number, viewportHeight: number) {
+  return y < viewportHeight / 2;
+}
+
 /** Dock segment under a point: the rail's whole width splits into equal, gapless slots. */
 export function dockSegment(x: number, left: number, width: number, count = STATIONS.length) {
   return Math.min(count - 1, Math.max(0, Math.floor(((x - left) / Math.max(1, width)) * count)));
