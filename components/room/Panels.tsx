@@ -14,7 +14,7 @@ import { deskLinks, deskProjects, games, type Game } from "./games";
 import { createMapper, isArcadeKey } from "./arcadeInput";
 import { ArcadePickerControls } from "./ArcadePickerControls";
 import { EMBED_CHROME_PX } from "./stations";
-import { movePicker, pickerStep, type PickerDirection } from "./arcadePicker";
+import { cabinetTileSelection, focusSelectedCabinetTile, movePicker, pickerStep, type PickerDirection } from "./arcadePicker";
 import { useRoom } from "./roomStore";
 import { WhiteboardMarker } from "./WhiteboardMarker";
 import githubCard from "./GitHubCard.module.css";
@@ -26,7 +26,13 @@ const years = (start: string, end: string) => (start === end ? start : `${start}
 export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
   const [selected, setSelected] = useState(0);
   const list = useRef<HTMLUListElement>(null);
+  const tiles = useRef<(HTMLButtonElement | null)[]>([]);
   const setArcade = useRoom((st) => st.setArcade);
+  // @property angle animation where the browser can register it; older WebKit pulses instead.
+  const selectionMotion = typeof CSS !== "undefined" && typeof CSS.registerProperty === "function" ? "spin" : "pulse";
+  useEffect(() => {
+    focusSelectedCabinetTile(tiles.current, selected, document.activeElement);
+  }, [selected]);
   // The cabinet's stick and buttons follow the picker's keys and taps too.
   const mapper = useMemo(() => createMapper("keys"), []);
   useEffect(() => () => setArcade(mapper.clear()), [mapper, setArcade]);
@@ -55,6 +61,10 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
           The font size sits on the list so titles still follow the panel's width. */}
       <ul
         ref={list}
+        role="listbox"
+        aria-label="Select a game"
+        tabIndex={-1}
+        data-cabinet-motion={selectionMotion}
         onKeyDown={(e) => onKeyChange(e, true)}
         onKeyUp={(e) => onKeyChange(e, false)}
         onBlur={(e) => {
@@ -62,34 +72,41 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
         }}
         className="mt-[2.5%] grid min-h-0 flex-1 grid-cols-2 content-center gap-[2.5%] overflow-y-auto text-[clamp(11px,1.9cqw,17px)] [container-type:size]"
       >
-        {games.map((g, i) => (
+        {games.map((g, i) => {
+          const tile = cabinetTileSelection(i, selected);
           // At most 85cqh wide: two 16:9 rows plus the 2.5% gap fill 2 × 85 × 9/16 + 2.5 ≈ 98% of the height.
-          <li key={g.url} className="w-full max-w-[85cqh] odd:justify-self-end even:justify-self-start">
-            <button
-              type="button"
-              data-autofocus={i === 0 || undefined}
-              data-cabinet-selected={i === selected || undefined}
-              onFocus={() => setSelected(i)}
-              onClick={() => onPick(g)}
-              onPointerDown={() => press("Space", true)}
-              onPointerUp={() => press("Space", false)}
-              onPointerLeave={() => press("Space", false)}
-              onPointerCancel={() => press("Space", false)}
-              className="group relative block aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#2b1055] to-[#0b6e78] text-left outline-none transition hover:border-[#3ae8ff] focus-visible:border-[#3ae8ff] focus-visible:ring-2 focus-visible:ring-[#3ae8ff]/70 data-[cabinet-selected=true]:border-[#3ae8ff] data-[cabinet-selected=true]:ring-2 data-[cabinet-selected=true]:ring-inset data-[cabinet-selected=true]:ring-[#3ae8ff]/80"
-            >
-              {g.image ? (
-                <Image src={g.image.src} alt="" fill sizes="(min-width: 1024px) 32vw, 45vw" className="object-cover opacity-90 transition group-hover:scale-[1.03] group-hover:opacity-100 group-focus-visible:opacity-100" />
-              ) : (
-                <span aria-hidden className="absolute inset-0 grid place-items-center text-[clamp(16px,4cqw,40px)] font-bold tracking-wide text-white/90 [text-shadow:0_0_18px_#3ae8ff]">
+          return (
+            <li key={g.url} role="presentation" className="w-full max-w-[85cqh] odd:justify-self-end even:justify-self-start">
+              <button
+                ref={(node) => { tiles.current[i] = node; }}
+                type="button"
+                role="option"
+                data-autofocus={i === 0 || undefined}
+                data-cabinet-selected={tile["data-cabinet-selected"]}
+                aria-selected={tile["aria-selected"]}
+                tabIndex={tile.tabIndex}
+                onFocus={() => setSelected(i)}
+                onClick={() => onPick(g)}
+                onPointerDown={() => press("Space", true)}
+                onPointerUp={() => press("Space", false)}
+                onPointerLeave={() => press("Space", false)}
+                onPointerCancel={() => press("Space", false)}
+                className="arcade-game-tile group relative block aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#2b1055] to-[#0b6e78] text-left outline-none"
+              >
+                {g.image ? (
+                  <Image src={g.image.src} alt="" fill sizes="(min-width: 1024px) 32vw, 45vw" className="object-cover opacity-90 transition group-hover:scale-[1.03] group-hover:opacity-100 group-focus-visible:opacity-100" />
+                ) : (
+                  <span aria-hidden className="absolute inset-0 grid place-items-center text-[clamp(16px,4cqw,40px)] font-bold tracking-wide text-white/90 [text-shadow:0_0_18px_#3ae8ff]">
+                    {g.title}
+                  </span>
+                )}
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pb-2 pt-6 font-bold">
                   {g.title}
                 </span>
-              )}
-              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pb-2 pt-6 font-bold">
-                {g.title}
-              </span>
-            </button>
-          </li>
-        ))}
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </div>
     <ArcadePickerControls move={(direction) => setSelected((i) => movePicker(i, direction, games.length))} press={press} confirm={() => onPick(games[selected])} />

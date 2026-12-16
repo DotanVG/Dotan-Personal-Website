@@ -42,18 +42,18 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     assert.equal(await page.locator("iframe").count(), 0, "no iframe before a game is chosen");
     assert.deepEqual(gameRequests, [], "no game is fetched before it is chosen");
 
-    await panel.getByRole("button", { name: /Dotkemon/ }).click();
+    await panel.getByRole("option", { name: /Dotkemon/ }).click();
     const frame = page.locator('iframe[title^="Dotkemon"]');
     await frame.waitFor();
     assert.equal(await frame.getAttribute("src"), "https://dotkemon.vercel.app/");
     assert.match(await frame.getAttribute("sandbox"), /allow-scripts/);
     await page.getByRole("button", { name: "Fullscreen" }).waitFor();
     await page.keyboard.press("Escape");
-    await panel.getByRole("button", { name: /Count Dawn/ }).waitFor();
+    await panel.getByRole("option", { name: /Count Dawn/ }).waitFor();
     assert.equal(await page.locator("iframe").count(), 0, "Esc closes the game, back to the picker");
 
     // A second game loads in the same player and keeps the fallback link.
-    await panel.getByRole("button", { name: /Count Dawn/ }).click();
+    await panel.getByRole("option", { name: /Count Dawn/ }).click();
     assert.equal(await page.getByRole("link", { name: /Open in new tab/ }).getAttribute("href"), "https://count-dawn.vercel.app/");
     assert.equal(await panel.locator('iframe[title^="Count Dawn"]').getAttribute("src"), "https://count-dawn.vercel.app/");
     await page.keyboard.press("Escape");
@@ -295,7 +295,7 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
       }));
       for (const kind of ["computer", "arcade"]) {
         await page.getByRole("button", {name: new RegExp("^" + kind + ":", "i")}).tap();
-        await page.getByRole("button", {name: kind === "arcade" ? "Count Dawn" : "Open project", exact: true}).tap();
+        await page.getByRole(kind === "arcade" ? "option" : "button", {name: kind === "arcade" ? "Count Dawn" : "Open project", exact: true}).tap();
         const station = page.locator('[data-room-panel="'+kind+'"]');
         const chrome = station.locator("[data-embed-chrome]");
         const iframe = station.locator("iframe");

@@ -357,3 +357,106 @@ body:has([data-board-ink][data-cursor="marker"]:hover) [data-site-cursor] {
   --arcade-active-top: var(--arcade-game-top, 0px);
   --arcade-active-height: var(--arcade-game-height, 0px);
 }
+
+/* Game-select frame. The thick cyan edge belongs only to the selected tile.
+   A focus ring on the autofocused first tile used to stay put on iOS after the
+   stick moved the highlight. */
+@property --arcade-select-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes arcade-select-spin {
+  to { --arcade-select-angle: 360deg; }
+}
+
+@keyframes arcade-select-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(58, 232, 255, 0.7); }
+  50% { box-shadow: 0 0 0 3px #3ae8ff, 0 0 16px 2px rgba(58, 232, 255, 0.85); }
+}
+
+[data-room] button.arcade-game-tile:focus,
+[data-room] button.arcade-game-tile:focus-visible {
+  outline: none;
+  outline-offset: 0;
+}
+
+.arcade-game-tile {
+  -webkit-tap-highlight-color: transparent;
+  /* Deselect is a style change, not a fade. A border-color transition kept the
+     1px cyan edge as the used color until the main thread could tick it. */
+  transition: none;
+  box-shadow: none;
+  animation: none;
+}
+
+.arcade-game-tile::before {
+  content: none;
+  opacity: 0;
+  animation: none;
+  transition: none;
+  background: none;
+  box-shadow: none;
+}
+
+.arcade-game-tile:not([data-cabinet-selected="true"]) {
+  border-color: rgb(255 255 255 / 0.1);
+  outline-color: transparent;
+}
+
+.arcade-game-tile[data-cabinet-selected="true"] {
+  border-color: #3ae8ff;
+  box-shadow: 0 0 0 3px #3ae8ff;
+  animation: arcade-select-pulse 2.5s ease-in-out infinite;
+}
+
+.arcade-game-tile[data-cabinet-selected="true"]::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  padding: 3px;
+  border-radius: inherit;
+  pointer-events: none;
+  inset: 0;
+  opacity: 0;
+  background: conic-gradient(
+    from var(--arcade-select-angle, 0deg),
+    rgba(58, 232, 255, 0.2) 0deg,
+    #3ae8ff 36deg,
+    #f4feff 72deg,
+    #3ae8ff 120deg,
+    rgba(58, 232, 255, 0.25) 180deg,
+    rgba(58, 232, 255, 0.2) 360deg
+  );
+}
+
+@supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+  [data-cabinet-motion="spin"] .arcade-game-tile[data-cabinet-selected="true"] {
+    animation: none;
+  }
+
+  [data-cabinet-motion="spin"] .arcade-game-tile[data-cabinet-selected="true"]::before {
+    opacity: 1;
+    animation: arcade-select-spin 2.5s linear infinite;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arcade-game-tile[data-cabinet-selected="true"],
+  .arcade-game-tile[data-cabinet-selected="true"]::before {
+    animation: none !important;
+  }
+
+  .arcade-game-tile[data-cabinet-selected="true"] {
+    box-shadow: 0 0 0 3px #3ae8ff !important;
+  }
+
+  .arcade-game-tile[data-cabinet-selected="true"]::before {
+    opacity: 0 !important;
+  }
+}
