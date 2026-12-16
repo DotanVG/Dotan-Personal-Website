@@ -23,7 +23,7 @@ type Props = {
   /** Coarse pointer: lamps need a harder pull to tear (STEVE-SPEC §3). */
   touch: boolean;
   hovered: StationId | null;
-  /** Hover/keyboard or touch focus; a torn lamp falls back to a rim. */
+  /** Hover/keyboard or touch focus: its lamp spotlights it (unless torn) and its rim glows. */
   focus: StationId | null;
   onHover: (s: StationId | null) => void;
   onSelect: (s: StationId) => void;
@@ -89,7 +89,7 @@ export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, 
   const [torn, setTorn] = useState<Partial<Record<StationId, boolean>>>({});
   const dragging = useRoom((s) => s.dragging);
   const spot = !dragging && focus && !torn[focus] ? focus : null;
-  const rim = !dragging && focus && torn[focus] ? focus : null;
+  const rim = dragging ? null : focus;
   const m = useMaterials(fonts);
   const propMats = usePropMats();
   const high = quality === "high";

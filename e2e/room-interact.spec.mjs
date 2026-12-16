@@ -132,13 +132,13 @@ test("station spotlight narrows and brightens on hover or focus, then restores",
     await page.waitForFunction(() => {
       const light = window.__roomLighting("computer");
       const rest = window.__roomLighting("arcade");
-      return light?.scale < 0.87 && light.opacity > 0.53 && light.exposure < 0.46 && light.beam > 0.9 && !light.rim && rest?.beam === 0 && rest.opacity < 0.07;
+      return light?.scale < 0.87 && light.opacity > 0.53 && light.exposure < 0.46 && light.beam > 0.9 && light.rim === true && rest?.beam === 0 && rest.opacity < 0.07;
     });
     await page.mouse.move(640, 30); // empty ceiling
     await page.waitForSelector('[data-room][data-glow="none"]');
     await page.waitForFunction(() => {
       const light = window.__roomLighting("computer");
-      return light?.scale === 1.7 && light.opacity === 0.16 && light.exposure > 1 && light.beam === 0;
+      return light?.scale === 1.7 && light.opacity === 0.16 && light.exposure > 1 && light.beam === 0 && !light.rim;
     });
     await page.keyboard.press("ArrowRight"); // focus (and the camera) move to the Arcade button
     await page.waitForSelector('[data-room][data-glow="arcade"]');
@@ -278,7 +278,7 @@ test("touch focus spotlights the station under reduced motion", { timeout: 24000
     await page.getByRole("button", { name: /^Arcade/ }).tap();
     await page.waitForFunction(() => {
       const light = window.__roomLighting("arcade");
-      return light?.scale < 0.87 && !light.rim;
+      return light?.scale < 0.87 && light.rim === true;
     });
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => window.__roomLighting("arcade")?.scale === 1.7);
