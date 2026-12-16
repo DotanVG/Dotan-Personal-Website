@@ -246,7 +246,7 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
       // Return the fixture to React before switching panels.
       await content.evaluate((element) => { element.querySelector("[data-wheel-fixture]")?.remove(); element.style.removeProperty("display"); element.style.removeProperty("overflow-anchor"); delete element.dataset.wheelFinished; });
       if (station === "arcade") {
-        await page.getByRole("button", { name: "Count Dawn" }).click();
+        await page.getByRole("option", { name: "Count Dawn" }).click();
         const frame = page.frameLocator('[data-room-panel] iframe');
         const stub = frame.getByRole("heading", { name: "game stub" });
         await stub.hover();
@@ -300,7 +300,7 @@ test("arcade: the picker and the running game move the cabinet's stick and butto
     assert.equal((await arcade()).y, -1, "arrow down in the picker pulls the stick back");
     await page.keyboard.up("ArrowDown");
     assert.equal((await arcade()).y, 0);
-    await panel.getByRole("button", { name: /Dotkemon/ }).click();
+    await panel.getByRole("option", { name: /Dotkemon/ }).click();
     const frame = page.frameLocator('iframe[title^="Dotkemon"]');
     // Key events inside the game's page (dispatched there, so the check never depends on
     // which window the test harness has focused).
@@ -537,7 +537,7 @@ test("desk tab and scroll survive a trip; an unbridged arcade game unloads on Ba
     assert.equal(await contents.evaluate((node) => node.scrollTop), scrollTop);
     await back.click();
     await arcade.click();
-    await page.getByRole("button", { name: "Count Dawn", exact: true }).click();
+    await page.getByRole("option", { name: "Count Dawn", exact: true }).click();
     const game = page.locator('[data-room-panel="arcade"] iframe');
     await game.waitFor();
     await back.click();
@@ -1257,7 +1257,7 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
       </script>`,
     }));
     await page.getByRole("button", { name: /^Arcade:/ }).tap();
-    await page.getByRole("button", { name: "Count Dawn", exact: true }).tap();
+    await page.getByRole("option", { name: "Count Dawn", exact: true }).tap();
     const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
     await frame.getByRole("button", {name:"Move up and press B"}).tap();
     await page.waitForFunction(() => window.__roomArcade().y === 1 && window.__roomArcade().buttons === 2);
