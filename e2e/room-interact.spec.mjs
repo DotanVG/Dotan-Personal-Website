@@ -169,18 +169,18 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     await atScene(660, 330);
     await page.waitForSelector('[data-room][data-glow="computer"]');
     // Directly inspect cancellation of a ctrl-wheel without zooming the test browser.
-    const uncancelled = await page.locator("[data-room] canvas").evaluate((canvas) =>
+    const uncancelled = await page.locator("[data-room-canvas] canvas").evaluate((canvas) =>
       canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, ctrlKey: true, deltaY: 120, clientX: 660, clientY: 330 })),
     );
     assert.equal(uncancelled, true);
     assert.equal(await attr(page, "station"), "overview");
     // A tiny delta over a station is not a deliberate scroll: it neither enters nor is cancelled.
-    const tinyUncancelled = await page.locator("[data-room] canvas").evaluate((canvas) =>
+    const tinyUncancelled = await page.locator("[data-room-canvas] canvas").evaluate((canvas) =>
       canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 6, clientX: 660, clientY: 330 })),
     );
     assert.equal(tinyUncancelled, true, "a tiny wheel delta is left alone");
     assert.equal(await attr(page, "station"), "overview", "a tiny wheel delta does not enter");
-    const canvas = page.locator("[data-room] canvas");
+    const canvas = page.locator("[data-room-canvas] canvas");
     const t0 = await page.evaluate(() => performance.now() - 440);
     const timedWheel = (offset, deltaY, deltaX = 0) => canvas.evaluate((element, input) => {
       // Override only the synchronous event's clock, not animation frames or page timers.
@@ -259,7 +259,7 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     await waitStation("overview");
     await sleep(440);
     // Deliver the next wheel location without any pointer-move/hover event.
-    await page.locator("[data-room] canvas").evaluate((canvas) => {
+    await page.locator("[data-room-canvas] canvas").evaluate((canvas) => {
       canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 150, clientX: 660, clientY: 330 }));
     });
     await waitStation("computer");
@@ -413,7 +413,7 @@ async function lampsFramed(page, width, height, edge) {
   const args = [width, height, edge, LAMP_IDS];
   await page.waitForFunction(async ([w, h, e, ids]) => {
     const sample = () => {
-      const canvas = document.querySelector("[data-room] canvas")?.getBoundingClientRect();
+      const canvas = document.querySelector("[data-room-canvas] canvas")?.getBoundingClientRect();
       if (innerWidth !== w || innerHeight !== h || !canvas ||
           Math.abs(canvas.width - w) > 1 || Math.abs(canvas.height - h) > 1) return null;
       const points = ids.map((id) => window.__roomScreenOf(id));
