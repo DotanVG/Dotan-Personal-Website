@@ -11,6 +11,43 @@ export function movePicker(index: number, direction: PickerDirection, count: num
   return (index + pickerStep[direction] + count) % count;
 }
 
+export type CabinetTileSelection = {
+  "data-cabinet-selected": true | undefined;
+  "aria-selected": boolean;
+  tabIndex: 0 | -1;
+};
+
+/** Exactly one tile is selected. Others stay out of the tab order (roving tabindex). */
+export function cabinetTileSelection(index: number, selected: number): CabinetTileSelection {
+  const on = index === selected;
+  return {
+    "data-cabinet-selected": on ? true : undefined,
+    "aria-selected": on,
+    tabIndex: on ? 0 : -1,
+  };
+}
+
+/**
+ * iOS keeps focus on the tile that was autofocused when the stick moves the
+ * highlight. If focus is sitting on a tile, move it with the selection so the
+ * focused element and the frame are the same tile. A focused joystick is left
+ * alone: blurring it would drop the stick.
+ */
+export function focusSelectedCabinetTile(
+  tiles: readonly ({ focus(options?: { preventScroll?: boolean }): void } | null)[],
+  selected: number,
+  active: unknown,
+) {
+  const next = tiles[selected];
+  if (!next || active === next) return;
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i] && tiles[i] === active) {
+      next.focus({ preventScroll: true });
+      return;
+    }
+  }
+}
+
 export function stickDirection(dx: number, dy: number, previous: PickerDirection | null): PickerDirection | null {
   // Hysteresis near center keeps a small bounce from triggering a second move.
   if (Math.hypot(dx, dy) < (previous ? 9 : 17)) return null;
