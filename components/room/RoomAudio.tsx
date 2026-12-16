@@ -53,7 +53,7 @@ export function RoomAudio({ shown, offset }: { shown: boolean; offset: boolean }
         Sound
       </button>
       {open && (
-        <div className="flex w-48 flex-col rounded-xl border border-white/20 bg-[#151923] px-3 py-2 text-xs text-white shadow-xl">
+        <div className="room-glass flex w-48 flex-col rounded-2xl px-3 py-2 text-xs text-white">
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={settings.muted} onChange={(e) => change({ ...settings, muted: e.target.checked })} />
             Mute room sounds

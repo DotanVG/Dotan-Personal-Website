@@ -1019,6 +1019,55 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
     await browser.close();
   }
 });
+test("a dock slide follows the finger off the rail and is called off only in the top half", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const rail = page.locator("[data-room-rail]");
+    assert.equal(await rail.evaluate((el) => getComputedStyle(el).touchAction), "none", "the browser never takes the slide over");
+    const box = await rail.boundingBox();
+    const x = [0, 1, 2].map((i) => Math.round(box.x + box.width * (i + 0.5) / 3));
+    const y = Math.round(box.y + box.height / 2);
+    const lower = Math.round(844 * 0.62);
+    const upper = Math.round(844 * 0.4);
+    const t = await touchSession(page);
+
+    // Up and away from the rail, still in the lower half: the slide keeps choosing by x.
+    await t.down(1, x[0], y);
+    await page.waitForSelector("[data-room-rail][data-sliding]");
+    await t.move(1, x[0], Math.round((y + lower) / 2));
+    await t.move(1, x[2], lower);
+    await page.waitForSelector('[data-room-rail][data-sliding]:not([data-slide-off]) .room-seg[data-hover]:has-text("Whiteboard")');
+    await t.up(1);
+    await page.waitForSelector('[data-room][data-station="whiteboard"][data-open="true"][data-settled="true"]');
+    await page.getByRole("button", { name: "Back", exact: true }).tap();
+    await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+
+    // Into the top half: marked as called off, and a release there opens nothing.
+    await t.down(2, x[1], y);
+    await t.move(2, x[1], lower);
+    await t.move(2, x[2], upper);
+    await page.waitForSelector("[data-room-rail][data-sliding][data-slide-off]");
+    assert.equal(await rail.locator(".room-seg[data-hover]").count(), 0);
+    await t.up(2);
+    await page.waitForSelector("[data-room-rail]:not([data-sliding])");
+    await sleep(300);
+    assert.equal(await attr(page, "station"), "overview");
+
+    // Back down below the middle before lifting: it counts again.
+    await t.down(3, x[2], y);
+    await t.move(3, x[2], upper);
+    await page.waitForSelector("[data-room-rail][data-slide-off]");
+    await t.move(3, x[1], lower);
+    await page.waitForSelector("[data-room-rail][data-sliding]:not([data-slide-off])");
+    await t.up(3);
+    await page.waitForSelector('[data-room][data-station="computer"][data-open="true"]');
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("computer opens a public GitHub repo and external project inside its screen first", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
   try {

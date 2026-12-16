@@ -174,21 +174,32 @@
     color: #0b0908;
     background-color: rgb(255 255 255 / 0.92);
   }
-  .room-chip {
-    border: 1px solid rgb(255 255 255 / 0.14);
-    background-color: rgb(0 0 0 / 0.45);
-    backdrop-filter: blur(16px);
-  }
   .room-chip:hover {
     color: #fff;
   }
-  /* The rail is one touch surface: its edges, dividers, and lens never steal input. */
+  /* Liquid glass: a thin, clear tint that lets the room through, a bright specular rim on top,
+     a refracted light line along the lower edge, and a soft lift off the scene.
+     The rail is one touch surface: its edges, dividers, and lens never steal input. */
   .room-glass {
-    border: 1px solid rgb(255 255 255 / 0.22);
-    background: linear-gradient(180deg, rgb(89 100 122 / 0.48), rgb(14 18 30 / 0.66) 57%, rgb(27 36 55 / 0.58));
-    box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.24), inset 0 -1px 3px rgb(137 188 235 / 0.14), 0 8px 24px rgb(0 0 0 / 0.4);
-    -webkit-backdrop-filter: blur(14px) saturate(145%);
-    backdrop-filter: blur(14px) saturate(145%);
+    position: relative;
+    isolation: isolate;
+    border: 1px solid rgb(255 255 255 / 0.2);
+    background: linear-gradient(180deg, rgb(160 178 205 / 0.3), rgb(22 28 44 / 0.42) 55%, rgb(52 66 94 / 0.38));
+    box-shadow: inset 0 1px 0.5px rgb(255 255 255 / 0.5), inset 1px 0 1px rgb(255 255 255 / 0.12),
+      inset -1px 0 1px rgb(255 255 255 / 0.08), inset 0 -1.5px 2px rgb(170 218 255 / 0.26),
+      inset 0 0 14px rgb(190 225 255 / 0.07), 0 10px 28px rgb(0 0 0 / 0.38), 0 1px 3px rgb(0 0 0 / 0.3);
+    -webkit-backdrop-filter: blur(12px) saturate(185%) brightness(1.08);
+    backdrop-filter: blur(12px) saturate(185%) brightness(1.08);
+  }
+  /* Specular sheen across the upper half, like light caught on the curve of the glass. */
+  .room-glass::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 1px 6% 48% 6%;
+    border-radius: inherit;
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0));
+    pointer-events: none;
   }
   .room-dock-btn.room-glass {
     display: inline-flex;
@@ -218,7 +229,9 @@
     min-width: 0;
     min-height: 44px;
     border-radius: 9999px;
-    touch-action: pan-y pinch-zoom;
+    /* No browser pan on the rail: a vertical drag used to hand the touch to the page and
+       cancel the slide the moment the finger left the rail. */
+    touch-action: none;
     -webkit-tap-highlight-color: transparent;
     user-select: none;
   }
@@ -236,10 +249,12 @@
     inset: 0 2px;
     overflow: hidden;
     border-radius: inherit;
-    border: 1px solid rgb(226 247 255 / 0.58);
-    background: linear-gradient(160deg, rgb(246 253 255 / 0.28), rgb(103 179 239 / 0.05) 49%, rgb(148 220 255 / 0.15));
-    box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.66), inset 0 -2px 4px rgb(103 204 255 / 0.35),
-      inset 0 0 8px rgb(222 250 255 / 0.18), 0 4px 13px rgb(1 12 30 / 0.35);
+    border: 1px solid rgb(236 250 255 / 0.62);
+    background: radial-gradient(120% 90% at 50% 120%, rgb(150 215 255 / 0.22), transparent 60%),
+      linear-gradient(160deg, rgb(250 254 255 / 0.3), rgb(103 179 239 / 0.04) 49%, rgb(148 220 255 / 0.16));
+    box-shadow: inset 0 1.5px 1px rgb(255 255 255 / 0.75), inset 0 -2px 4px rgb(103 204 255 / 0.4),
+      inset 2px 0 3px rgb(255 160 220 / 0.12), inset -2px 0 3px rgb(120 220 255 / 0.16),
+      inset 0 0 10px rgb(222 250 255 / 0.2), 0 6px 16px rgb(1 12 30 / 0.38);
     transform-origin: var(--rim-origin, center);
     transition: transform 200ms cubic-bezier(0.18, 0.86, 0.32, 1.12);
   }
@@ -259,7 +274,16 @@
     transition: opacity 70ms ease;
   }
   .room-rail[data-sliding] .room-lens-skin {
-    transform: scale(1.07, 0.94);
+    /* --stretch grows with the slide's speed (RoomScene railAt) and settles back to 1. */
+    transform: scale(calc(1.07 * var(--stretch, 1)), calc(0.94 / var(--stretch, 1)));
+    transition: transform 120ms cubic-bezier(0.18, 0.86, 0.32, 1.12);
+  }
+  /* Finger in the top half of the screen: releasing now calls the slide off. */
+  .room-rail[data-slide-off] .room-lens {
+    opacity: 0.35;
+  }
+  .room-rail[data-slide-off] .room-lens-skin {
+    transform: scale(0.92);
   }
   @media (hover: hover) {
     .room-rail:hover:not([data-sliding]) .room-lens {
@@ -283,10 +307,18 @@
     white-space: nowrap;
   }
   .room-seg:is(:hover, [data-hover], [aria-pressed="true"]) { color: #fff; }
+  /* The lens magnifies the label it sits on while sliding (the button box itself never moves). */
+  .room-seg-label {
+    display: inline-block;
+    transition: transform 160ms cubic-bezier(0.18, 0.86, 0.32, 1.12);
+  }
+  .room-rail[data-sliding] .room-seg[data-hover] .room-seg-label {
+    transform: scale(1.14);
+  }
   .room-seg:focus-visible { outline-offset: -3px; }
   @media (prefers-reduced-motion: reduce) {
-    .room-lens, .room-rail[data-sliding] .room-lens, .room-lens-skin { transition: none; }
-    .room-rail[data-sliding] .room-lens-skin, .room-lens-skin::before { transform: none; }
+    .room-lens, .room-rail[data-sliding] .room-lens, .room-lens-skin, .room-seg-label { transition: none; }
+    .room-rail[data-sliding] .room-lens-skin, .room-lens-skin::before, .room-rail[data-sliding] .room-seg[data-hover] .room-seg-label { transform: none; }
   }
   .room-dock-btn:focus-visible,
   .room-chip:focus-visible,
