@@ -178,3 +178,155 @@ test("webkit: only the selected game tile has a thick frame", { timeout: 180000 
     await browser.close();
   }
 });
+
+/** Used color of a tile that should not be showing the selection frame. */
+function deselectPaint(el) {
+  const cs = getComputedStyle(el);
+  const before = getComputedStyle(el, "::before");
+  const cyanIn = (value) => {
+    if (!value || value === "none") return false;
+    if (/#3ae8ff/i.test(value)) return true;
+    for (const match of value.matchAll(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?/g)) {
+      const r = Number(match[1]);
+      const g = Number(match[2]);
+      const b = Number(match[3]);
+      const a = match[4] === undefined ? 1 : Number(match[4]);
+      if (a >= 0.25 && b > 170 && g > 150 && r < 210 && b - r > 30) return true;
+    }
+    return false;
+  };
+  const beforeOn = before.content !== "none" && Number(before.opacity) > 0.05;
+  const outlineWidth = parseFloat(cs.outlineWidth) || 0;
+  const outlineOn = cs.outlineStyle !== "none" && outlineWidth > 0;
+  return {
+    selected: el.getAttribute("data-cabinet-selected"),
+    borderColor: cs.borderTopColor,
+    boxShadow: cs.boxShadow,
+    outline: `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor}`,
+    transitionProperty: cs.transitionProperty,
+    transitionDuration: cs.transitionDuration,
+    beforeContent: before.content,
+    beforeOpacity: before.opacity,
+    beforeAnimation: before.animationName,
+    cyan: cyanIn(cs.borderTopColor) || cyanIn(cs.boxShadow) || (outlineOn && cyanIn(cs.outlineColor)) || (beforeOn && (cyanIn(before.backgroundImage) || cyanIn(before.boxShadow) || /arcade-select/.test(before.animationName))),
+  };
+}
+
+test("chromium: hovered tile has no cyan border and keyboard deselect is immediate", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ browserName: "chromium", width: 1280, height: 800 });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Arcade/i }).click();
+    const panel = page.locator('[data-room-panel="arcade"]');
+    await panel.getByRole("heading", { name: "Select a game" }).waitFor();
+    const tiles = panel.locator("ul button");
+    assert.equal(await tiles.count(), 4);
+    await page.waitForFunction(() => {
+      const buttons = [...document.querySelectorAll('[data-room-panel="arcade"] ul button')];
+      return buttons[0]?.getAttribute("data-cabinet-selected") === "true";
+    });
+
+    await tiles.nth(1).hover();
+    const hovered = await tiles.nth(1).evaluate(deselectPaint);
+    const resting = await tiles.nth(3).evaluate(deselectPaint);
+    assert.equal(hovered.selected, null, JSON.stringify(hovered));
+    assert.equal(hovered.cyan, false, `hovered tile kept a cyan edge: ${JSON.stringify(hovered)}`);
+    assert.equal(hovered.borderColor, resting.borderColor, JSON.stringify({ hovered, resting }));
+    assert.equal(hovered.boxShadow, "none", JSON.stringify(hovered));
+    assert.equal(await tiles.nth(0).getAttribute("data-cabinet-selected"), "true");
+
+    await panel.getByRole("heading", { name: "Select a game" }).hover();
+    await tiles.nth(0).focus();
+    await page.waitForFunction(() => {
+      const buttons = [...document.querySelectorAll('[data-room-panel="arcade"] ul button')];
+      return document.activeElement === buttons[0] && buttons[0].getAttribute("data-cabinet-selected") === "true";
+    });
+
+    await page.evaluate(() => {
+      const list = document.querySelector('[data-room-panel="arcade"] ul');
+      const paint = (el) => {
+        const cs = getComputedStyle(el);
+        const before = getComputedStyle(el, "::before");
+        const cyanIn = (value) => {
+          if (!value || value === "none") return false;
+          if (/#3ae8ff/i.test(value)) return true;
+          for (const match of value.matchAll(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?/g)) {
+            const r = Number(match[1]);
+            const g = Number(match[2]);
+            const b = Number(match[3]);
+            const a = match[4] === undefined ? 1 : Number(match[4]);
+            if (a >= 0.25 && b > 170 && g > 150 && r < 210 && b - r > 30) return true;
+          }
+          return false;
+        };
+        const beforeOn = before.content !== "none" && Number(before.opacity) > 0.05;
+        const outlineWidth = parseFloat(cs.outlineWidth) || 0;
+        const outlineOn = cs.outlineStyle !== "none" && outlineWidth > 0;
+        return {
+          selected: el.getAttribute("data-cabinet-selected"),
+          borderColor: cs.borderTopColor,
+          boxShadow: cs.boxShadow,
+          outline: `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor}`,
+          transitionProperty: cs.transitionProperty,
+          transitionDuration: cs.transitionDuration,
+          beforeContent: before.content,
+          beforeOpacity: before.opacity,
+          beforeAnimation: before.animationName,
+          cyan: cyanIn(cs.borderTopColor) || cyanIn(cs.boxShadow) || (outlineOn && cyanIn(cs.outlineColor)) || (beforeOn && (cyanIn(before.backgroundImage) || cyanIn(before.boxShadow) || /arcade-select/.test(before.animationName))),
+        };
+      };
+      // Capture remembers the tile that still has focus. Window bubble runs after
+      // React's root listener has committed the new selection.
+      list.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowRight" || !window.__armDeselect) return;
+        window.__deselectIndex = [...list.querySelectorAll("button")].indexOf(document.activeElement);
+      }, true);
+      window.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowRight" || !window.__armDeselect) return;
+        window.__armDeselect = false;
+        const t0 = performance.now();
+        const index = window.__deselectIndex;
+        const buttons = () => [...list.querySelectorAll("button")];
+        const marks = [0, 50, 200, 500, 1200];
+        const samples = [];
+        const take = (ms) => {
+          samples.push({ ms, elapsed: Math.round(performance.now() - t0), index, ...paint(buttons()[index]) });
+          if (samples.length === marks.length) {
+            samples.sort((a, b) => a.ms - b.ms);
+            window.__deselectRun = samples;
+          }
+        };
+        take(0);
+        for (const ms of marks.slice(1)) setTimeout(() => take(ms), ms);
+      });
+    });
+
+    const runs = [];
+    for (let run = 0; run < 10; run++) {
+      await page.evaluate(() => { window.__armDeselect = true; window.__deselectRun = null; });
+      await page.keyboard.press("ArrowRight");
+      await page.waitForFunction(() => window.__deselectRun?.length === 5, null, { timeout: 8000 });
+      const samples = await page.evaluate(() => window.__deselectRun);
+      runs.push(samples);
+      for (const sample of samples) {
+        assert.equal(sample.index, 0, `run ${run} sampled the wrong tile`);
+        assert.equal(sample.selected, null, `run ${run} ${sample.ms}ms still selected: ${JSON.stringify(sample)}`);
+        assert.equal(sample.transitionProperty, "none", `run ${run} ${JSON.stringify(sample)}`);
+        assert.equal(sample.cyan, false, `run ${run} previous tile still cyan at ${sample.ms}ms (elapsed ${sample.elapsed}ms): ${JSON.stringify(sample)}`);
+        assert.ok(sample.elapsed + 25 >= sample.ms, `run ${run} timer early: ${JSON.stringify(sample)}`);
+      }
+      await page.keyboard.press("ArrowLeft");
+      await page.waitForFunction(() => {
+        const buttons = [...document.querySelectorAll('[data-room-panel="arcade"] ul button')];
+        return document.activeElement === buttons[0] && buttons[0].getAttribute("data-cabinet-selected") === "true";
+      });
+    }
+    console.log(JSON.stringify(runs.map((samples, run) => ({
+      run,
+      samples: samples.map((sample) => ({ ms: sample.ms, elapsed: sample.elapsed, borderColor: sample.borderColor, boxShadow: sample.boxShadow, beforeContent: sample.beforeContent, cyan: sample.cyan })),
+    }))));
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});

@@ -91,7 +91,7 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
                 onPointerUp={() => press("Space", false)}
                 onPointerLeave={() => press("Space", false)}
                 onPointerCancel={() => press("Space", false)}
-                className="arcade-game-tile group relative block aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#2b1055] to-[#0b6e78] text-left outline-none transition-colors"
+                className="arcade-game-tile group relative block aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#2b1055] to-[#0b6e78] text-left outline-none"
               >
                 {g.image ? (
                   <Image src={g.image.src} alt="" fill sizes="(min-width: 1024px) 32vw, 45vw" className="object-cover opacity-90 transition group-hover:scale-[1.03] group-hover:opacity-100 group-focus-visible:opacity-100" />

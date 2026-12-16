@@ -384,6 +384,25 @@ body:has([data-board-ink][data-cursor="marker"]:hover) [data-site-cursor] {
 
 .arcade-game-tile {
   -webkit-tap-highlight-color: transparent;
+  /* Deselect is a style change, not a fade. A border-color transition kept the
+     1px cyan edge as the used color until the main thread could tick it. */
+  transition: none;
+  box-shadow: none;
+  animation: none;
+}
+
+.arcade-game-tile::before {
+  content: none;
+  opacity: 0;
+  animation: none;
+  transition: none;
+  background: none;
+  box-shadow: none;
+}
+
+.arcade-game-tile:not([data-cabinet-selected="true"]) {
+  border-color: rgb(255 255 255 / 0.1);
+  outline-color: transparent;
 }
 
 .arcade-game-tile[data-cabinet-selected="true"] {
