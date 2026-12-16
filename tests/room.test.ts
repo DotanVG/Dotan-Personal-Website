@@ -5,6 +5,7 @@ import { EMBED_CHROME_PX, embedChromeRect, FOV, GAME_ASPECT, STATIONS, SURFACES,
 import { frameUrl, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
+import { deskRimPose } from "@/components/room/stations";
 
 test("arrow keys cycle the stations in order and wrap; the overview enters at either end", () => {
   assert.deepEqual(STATIONS, ["arcade", "computer", "whiteboard"]);
@@ -250,6 +251,18 @@ test("a portrait phone pivots the computer screen without lowering the bezel", (
   assert.ok(tall.h > tall.w && wide.w > wide.h);
   assert.ok(Math.abs((tall.center[1] - tall.h / 2) - (wide.center[1] - wide.h / 2)) < 1e-6);
   assert.equal(surfaceFor("computer", 768, 1024), SURFACES.computer);
+});
+
+test("the computer's hover rim turns with the pivot monitor", () => {
+  for (const [width, height] of [[390, 844], [844, 390], [768, 1024]]) {
+    const s = surfaceFor("computer", width, height);
+    const { pos, rotZ } = deskRimPose(width, height);
+    // The rim is drawn landscape (w x h); after its turn it must frame the screen it sits on.
+    const turned = Math.abs(Math.sin(rotZ)) > 0.5;
+    const [rw, rh] = turned ? [SURFACES.computer.h, SURFACES.computer.w] : [SURFACES.computer.w, SURFACES.computer.h];
+    assert.deepEqual([rw, rh], [s.w, s.h]);
+    assert.deepEqual(pos.slice(0, 2), s.center.slice(0, 2));
+  }
 });
 
 test("computer overlay clamps to the projection and never grows into the dock", () => {

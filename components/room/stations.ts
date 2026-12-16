@@ -76,6 +76,12 @@ export function surfaceFor(station: StationId, width: number, height: number): S
   return station === "computer" && computerPortrait(width, height) ? deskPortrait : SURFACES[station];
 }
 
+/** The computer's hover rim follows the pivot monitor: a quarter turn about the screen centre in portrait. */
+export function deskRimPose(width: number, height: number) {
+  const s = surfaceFor("computer", width, height);
+  return { pos: [s.center[0], s.center[1], s.center[2] + 0.004] as Vec3, rotZ: s.h > s.w ? Math.PI / 2 : 0 };
+}
+
 /** Unlike the arcade/whiteboard, the computer must not enlarge beyond its physical screen. */
 export function computerPanelRect(x0: number, y0: number, x1: number, y1: number, width: number, height: number) {
   const left = Math.min(Math.max(0, width - 8), Math.max(8, x0));

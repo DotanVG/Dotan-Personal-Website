@@ -9,7 +9,7 @@ import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-
 import * as THREE from "three";
 import { body, nudge, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type Rope, type V3 } from "./physics";
 import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, type PropDef } from "./layout";
-import { ARCADE, SURFACES, WHITEBOARD, type StationId } from "./stations";
+import { ARCADE, SURFACES, WHITEBOARD, deskRimPose, type StationId } from "./stations";
 import { claimPointer, clickSuppressed, releaseClaim, suppressClick, useRoom } from "./roomStore";
 import { glowSprite } from "./textures";
 import { spotlightStep } from "./spotlight";
@@ -1109,6 +1109,8 @@ export function StationGlow({ glow, reduced }: { glow: StationId | null; reduced
     [items],
   );
   const groups = useRef<(THREE.Group | null)[]>([]);
+  const size = useThree((state) => state.size);
+  const desk = deskRimPose(size.width, size.height);
   useFrame(({ clock }, delta) => {
     for (const [i, it] of items.entries()) {
       const want = glow === it.g.id ? 1 : 0;
@@ -1132,8 +1134,9 @@ export function StationGlow({ glow, reduced }: { glow: StationId | null; reduced
               groups.current[i] = g;
             }}
             name={`station-rim-${it.g.id}`}
-            position={it.g.pos}
+            position={it.g.id === "computer" ? desk.pos : it.g.pos}
             rotation-y={it.g.rotY}
+            rotation-z={it.g.id === "computer" ? desk.rotZ : 0}
             visible={false}
           >
             {it.coreGeo.map((geo, k) => (
