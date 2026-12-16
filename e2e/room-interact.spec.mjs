@@ -169,18 +169,18 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     await atScene(660, 330);
     await page.waitForSelector('[data-room][data-glow="computer"]');
     // Directly inspect cancellation of a ctrl-wheel without zooming the test browser.
-    const uncancelled = await page.locator("[data-room] canvas").evaluate((canvas) =>
+    const uncancelled = await page.locator("[data-room-canvas] canvas").evaluate((canvas) =>
       canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, ctrlKey: true, deltaY: 120, clientX: 660, clientY: 330 })),
     );
     assert.equal(uncancelled, true);
     assert.equal(await attr(page, "station"), "overview");
     // A tiny delta over a station is not a deliberate scroll: it neither enters nor is cancelled.
-    const tinyUncancelled = await page.locator("[data-room] canvas").evaluate((canvas) =>
+    const tinyUncancelled = await page.locator("[data-room-canvas] canvas").evaluate((canvas) =>
       canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 6, clientX: 660, clientY: 330 })),
     );
     assert.equal(tinyUncancelled, true, "a tiny wheel delta is left alone");
     assert.equal(await attr(page, "station"), "overview", "a tiny wheel delta does not enter");
-    const canvas = page.locator("[data-room] canvas");
+    const canvas = page.locator("[data-room-canvas] canvas");
     const t0 = await page.evaluate(() => performance.now() - 440);
     const timedWheel = (offset, deltaY, deltaX = 0) => canvas.evaluate((element, input) => {
       // Override only the synchronous event's clock, not animation frames or page timers.
@@ -259,7 +259,7 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     await waitStation("overview");
     await sleep(440);
     // Deliver the next wheel location without any pointer-move/hover event.
-    await page.locator("[data-room] canvas").evaluate((canvas) => {
+    await page.locator("[data-room-canvas] canvas").evaluate((canvas) => {
       canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 150, clientX: 660, clientY: 330 }));
     });
     await waitStation("computer");
@@ -413,7 +413,7 @@ async function lampsFramed(page, width, height, edge) {
   const args = [width, height, edge, LAMP_IDS];
   await page.waitForFunction(async ([w, h, e, ids]) => {
     const sample = () => {
-      const canvas = document.querySelector("[data-room] canvas")?.getBoundingClientRect();
+      const canvas = document.querySelector("[data-room-canvas] canvas")?.getBoundingClientRect();
       if (innerWidth !== w || innerHeight !== h || !canvas ||
           Math.abs(canvas.width - w) > 1 || Math.abs(canvas.height - h) > 1) return null;
       const points = ids.map((id) => window.__roomScreenOf(id));
@@ -1019,6 +1019,36 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
     await browser.close();
   }
 });
+test("room controls are Liquid Glass UI glass that reads the 3D room behind it", { timeout: 240000 }, async () => {
+  for (const browserName of ["chromium", "webkit"]) {
+    const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, browserName });
+    try {
+      await openRoom(page);
+      // The glass reads the room's canvas on its own frames, so that canvas keeps its picture.
+      assert.equal(await page.evaluate(() => {
+        const c = document.querySelector("[data-room-canvas] canvas");
+        return (c.getContext("webgl2") ?? c.getContext("webgl"))?.getContextAttributes()?.preserveDrawingBuffer;
+      }), true);
+      const hosts = ["Clean view", "Overview", "Room sound settings"].map((name) => page.getByRole("button", { name, exact: true }));
+      for (const host of hosts) assert.equal(await host.getAttribute("data-glass-host"), "");
+      const glass = await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"));
+      if (glass) {
+        // WebGL2: every control draws as glass, and the CSS stand-in on the rail steps aside.
+        await page.waitForFunction(() => ["[data-room-rail] .room-rail-glass", "[data-room-rail] .room-lens-skin", "nav [aria-pressed]:not(.room-seg)"]
+          .every((sel) => document.querySelector(sel)?.hasAttribute("data-glass-ready")), null, { timeout: 30000 });
+        for (const host of hosts) await host.and(page.locator("[data-glass-ready]")).waitFor({ timeout: 30000 });
+        await page.waitForFunction(() => getComputedStyle(document.querySelector("[data-room-rail] > .room-glass")).opacity === "0");
+      } else {
+        // Without WebGL2 the CSS glass stays.
+        assert.notEqual(await page.locator("[data-room-rail] > .room-glass").evaluate((el) => getComputedStyle(el).opacity), "0");
+      }
+      assert.deepEqual(realErrors(logs), []);
+    } finally {
+      await browser.close();
+    }
+  }
+});
+
 test("a dock slide follows the finger off the rail and is called off only in the top half", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {

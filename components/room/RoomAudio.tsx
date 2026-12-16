@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { roomAudio } from "./audioManager";
+import { RoomGlass } from "./RoomGlass";
 
 /** Only visible in Overview; audio state persists while visiting another station. */
 export function RoomAudio({ shown, offset }: { shown: boolean; offset: boolean }) {
@@ -45,7 +46,8 @@ export function RoomAudio({ shown, offset }: { shown: boolean; offset: boolean }
       }
     }} className="absolute top-[max(12px,env(safe-area-inset-top))] z-30 flex max-w-[min(15rem,90vw)] flex-col items-end gap-1.5"
       style={{ right: offset ? "calc(max(12px, env(safe-area-inset-right)) + 50px)" : "max(12px, env(safe-area-inset-right))" }}>
-      <button ref={trigger} type="button" className="room-chip room-glass min-h-11 gap-1.5" aria-label="Room sound settings" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button ref={trigger} type="button" data-glass-host="" className="room-chip room-glass min-h-11 gap-1.5" aria-label="Room sound settings" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <RoomGlass />
         <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 10v4h3l4 4V6L7 10H4z" />
           {settings.muted ? <path d="m15 10 5 5m0-5-5 5" /> : <path d="M15 9a4 4 0 0 1 0 6m3-8a7 7 0 0 1 0 10" />}
@@ -53,7 +55,8 @@ export function RoomAudio({ shown, offset }: { shown: boolean; offset: boolean }
         Sound
       </button>
       {open && (
-        <div className="room-glass flex w-48 flex-col rounded-2xl px-3 py-2 text-xs text-white">
+        <div data-glass-host="" className="room-glass flex w-48 flex-col rounded-2xl px-3 py-2 text-xs text-white">
+          <RoomGlass kind="panel" />
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={settings.muted} onChange={(e) => change({ ...settings, muted: e.target.checked })} />
             Mute room sounds
