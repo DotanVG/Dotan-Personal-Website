@@ -323,6 +323,22 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
           }, kind);
           assert.ok(c && f && n && cleanBounds);
           assert.ok(c.y + c.height <= f.y + 1 && f.y + f.height <= n.y + 1, JSON.stringify({browserName,kind,width,c,f,n}));
+          if (kind === "computer" && width === 844) {
+            // Simulate one stale tall frame while viewport CSS has already rotated.
+            // No iframe may paint on the dock while R3F waits for its resize frame.
+            const stale = await station.evaluate((el) => {
+              const height = el.style.height;
+              try {
+                el.style.height = "700px";
+                const f = el.querySelector("iframe").getBoundingClientRect();
+                const host = el.getBoundingClientRect();
+                const nav = document.querySelector('[aria-label="Room stations"]').getBoundingClientRect();
+                const i = document.elementFromPoint(f.x + 16, nav.top + 2);
+                return { bottom: f.bottom, host: host.bottom, dock: nav.top, coversDock: i === el.querySelector("iframe") };
+              } finally { el.style.height = height; }
+            });
+            assert.ok(stale.bottom <= stale.dock + 1 && stale.host <= stale.dock + 1 && !stale.coversDock, JSON.stringify(stale));
+          }
           if(width === 390) assert.ok(cleanBounds.y + cleanBounds.height < c.y, "portrait room controls clear the embed toolbar");
           if(kind === "arcade" && width === 844) assert.ok(f.width >= 400 && f.height >= 200, JSON.stringify(f));
           for(const btn of await chrome.locator("button,a").all()) {
@@ -330,12 +346,37 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
             assert.ok(b && b.width >= 44 && b.height >= 44);
             assert.equal(await btn.evaluate(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),true);
           }
+          // An OOP iframe's own button is stationary even while the outer projection
+          // is settling. Wait for the parent-space hit target, not just the child layout.
+          await page.evaluate(async (kind) => {
+            const panel = document.querySelector('[data-room-panel="'+kind+'"]');
+            let old = [], stable = 0;
+            const end = performance.now() + 3500;
+            while (performance.now() < end) {
+              await new Promise(requestAnimationFrame);
+              const box = panel.querySelector("iframe").getBoundingClientRect();
+              const next = [box.x, box.y, box.width, box.height];
+              stable = box.height > 0 && next.every((v,i) => Math.abs(v - old[i]) < 0.25) ? stable + 1 : 0;
+              if (stable >= 4) return;
+              old = next;
+            }
+            throw new Error("Embedded screen did not settle after rotation");
+          }, kind);
           const top=station.frameLocator("iframe").locator("button");
           const presses = Number(await top.textContent());
           await top.tap();
           // A touch click is dispatched asynchronously in the embedded document; wait for a new
           // activation on every orientation rather than reading the first orientation's result.
-          await station.frameLocator("iframe").getByRole("button", { name: String(presses + 1), exact: true }).waitFor({ timeout: 5000 });
+          await station.frameLocator("iframe").getByRole("button", { name: String(presses + 1), exact: true }).waitFor({ timeout: 5000 }).catch(async (error) => {
+            const b = await top.boundingBox();
+            const probe = await page.evaluate(({b, kind}) => {
+              const root = document.querySelector('[data-room-panel="'+kind+'"]');
+              const pt = b ? document.elementFromPoint(b.x + b.width/2,b.y + b.height/2) : null;
+              const f = root?.querySelector('iframe');
+              return { hit: pt?.outerHTML?.slice(0,280), iframe: f?.getBoundingClientRect().toJSON(), shell:f?.parentElement.getBoundingClientRect().toJSON(), host:root?.getBoundingClientRect().toJSON(), position:root?.style.cssText, grid:getComputedStyle(f?.parentElement).gridTemplateRows, inert:root?.inert };
+            }, {b,kind});
+            throw new Error(JSON.stringify({browserName,kind,width,height,b,probe,text:await top.textContent()}), {cause:error});
+          });
           await shot(page,"embed-chrome-"+browserName+"-"+kind+"-"+width);
         }
         await station.getByRole("button", {name:new RegExp("^Close "+(kind==="arcade"?"game":"project"))}).tap();
