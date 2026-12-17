@@ -1222,6 +1222,103 @@ test("GitHub profile fits the actual computer screen across orientation and desk
 });
 
 
+test("native screen content respects rendered depth on both stations", { timeout: 240000 }, async () => {
+  for (const browserName of ["chromium", "webkit"]) {
+    const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce", browserName });
+    try {
+      await openRoom(page);
+      await page.route("https://count-dawn.vercel.app/**", (r) => r.fulfill({
+        contentType: "text/html",
+        body: '<!doctype html><meta name="viewport" content="width=device-width"><body style="background:#15c450"><button onclick="this.textContent=1">0</button></body>',
+      }));
+      let deskLoads = 0;
+      await page.route("https://react-node-url-mdata-fetch-dotanv.netlify.app/**", (r) => {
+        deskLoads += 1;
+        return r.fulfill({ contentType: "text/html",
+          body: '<!doctype html><meta name="viewport" content="width=device-width"><body style="height:1800px"><button onclick="this.textContent=1">0</button></body>',
+        });
+      });
+      const place = (kind, placement) => page.evaluate(async ([kind, placement]) => {
+        window.__roomScreenDepth(kind, placement);
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }, [kind, placement]);
+      const canvasAlpha = (at) => page.evaluate((at) => {
+        const canvas = document.querySelector("[data-room-canvas] canvas");
+        const gl = canvas.getContext("webgl2");
+        const rgba = new Uint8Array(4);
+        gl.readPixels(Math.round(at[0] * canvas.width / canvas.clientWidth),
+          canvas.height - Math.round(at[1] * canvas.height / canvas.clientHeight) - 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+        return rgba[3];
+      }, at);
+      const deskFrame = page.locator("[data-desk-presentation] iframe");
+      let deskNode;
+      for (const kind of ["computer", "arcade"]) {
+        if (kind === "arcade") await page.setViewportSize({ width: 844, height: 390 });
+        await page.getByRole("button", { name: new RegExp("^" + kind + ":", "i") }).tap();
+        const panel = page.locator('[data-room-panel="' + kind + '"]');
+        let frame = panel;
+        let game;
+        if (kind === "arcade") {
+          await page.getByRole("option", { name: "Count Dawn", exact: true }).tap();
+          frame = panel.locator("iframe");
+          game = frame.contentFrame();
+          await game.getByRole("button", { name: "0", exact: true }).waitFor();
+        } else {
+          await panel.getByRole("tab", { name: "Projects", exact: true }).waitFor();
+        }
+        await frame.waitFor();
+        // Use the same world ray throughout: the ball projects at the same
+        // point and only its depth changes relative to opaque WebGL pixels.
+        await place(kind, "front");
+        const point = await at(page, "ball");
+        const front = await canvasAlpha(point);
+        if (kind === "computer" || browserName === "chromium") {
+          // Windows headless WebKit renders/readPixels correctly after a virtual rotation,
+          // but drops WebGL in screenshots (also reproduced on the unchanged baseline).
+          await shot(page, "screen-depth-front-" + kind + "-" + browserName);
+        }
+        if (game) {
+          await game.getByRole("button", { name: "0", exact: true }).tap();
+          await game.getByRole("button", { name: "1", exact: true }).waitFor();
+        } else {
+          const github = panel.getByRole("tab", { name: "GitHub", exact: true });
+          await github.tap();
+          assert.equal(await github.getAttribute("aria-selected"), "true");
+          await panel.getByRole("tab", { name: "Projects", exact: true }).tap();
+        }
+        await place(kind, "back");
+        const behind = await canvasAlpha(point);
+        await place(kind, "home");
+        assert.ok(front >= 245, browserName + " " + kind + " ball should obscure the live screen: " + front);
+        assert.ok(behind < 64, browserName + " " + kind + " ball behind the screen should not obscure it: " + behind);
+        if (game) {
+          const r = await frame.boundingBox();
+          assert.ok(r.width >= 400 && r.height >= 200);
+          for (const x of [0.03, 0.97]) {
+            assert.ok(await canvasAlpha([r.x + r.width * x, r.y + r.height * 0.9]) < 64,
+              browserName + " short-landscape game content must be visible up to its margins");
+          }
+          await page.getByRole("button", { name: "Back", exact: true }).tap(); // game → Overview
+          await page.locator("[data-desk-presentation=preview][data-desk-position=preview] iframe").waitFor();
+          await page.getByRole("button", { name: /^Computer:/ }).tap();
+          await deskFrame.contentFrame().getByRole("button", { name: "1", exact: true }).waitFor();
+          assert.equal(await deskFrame.evaluate((node, before) => node === before, deskNode), true);
+          assert.equal(deskLoads, 1, "visiting the Arcade never reloads the live project");
+        } else {
+          await panel.getByRole("button", { name: "Open project", exact: true }).tap();
+          const liveButton = deskFrame.contentFrame().getByRole("button", { name: "0", exact: true });
+          await liveButton.tap();
+          await deskFrame.contentFrame().getByRole("button", { name: "1", exact: true }).waitFor();
+          deskNode = await deskFrame.elementHandle();
+        }
+      }
+      assert.deepEqual(realErrors(logs), []);
+    } finally {
+      await browser.close();
+    }
+  }
+});
+
 test("computer shows idle artwork and opens the workspace in one tap", { timeout: 240000 }, async () => {
   for (const browserName of ["chromium", "webkit"]) {
     const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce", browserName });
