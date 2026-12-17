@@ -272,6 +272,9 @@
   .mode-glass-segment[aria-pressed="true"] { color: rgb(var(--ink)); }
   .mode-glass-segment:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
   .mode-glass-lens { opacity: 1; }
+  .mode-glass-rail[data-mode-pending] .mode-glass-lens {
+    transition: transform 170ms cubic-bezier(.18, .8, .35, 1);
+  }
   html:not(.dark) .mode-glass-track {
     background: linear-gradient(180deg, rgb(255 255 255 / .78), rgb(190 218 241 / .35));
     border-color: rgb(30 65 104 / .28);

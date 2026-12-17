@@ -59,9 +59,43 @@ test("Clean mode glass fits iPhone-style WebKit portrait and landscape; taps nav
       assert.ok(rail.x >= 0 && rail.x + rail.width <= menu.x && menu.x + menu.width <= width + 1);
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    const pet = page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']");
+    await pet.waitFor();
+    const started = Date.now();
+    const request = page.waitForRequest((req) => req.isNavigationRequest() && new URL(req.url()).searchParams.get("mode") === "explore").catch(() => null);
     await group.getByRole("button", { name: "Explore" }).tap();
+    await page.locator("[data-mode-pending=explore]").waitFor({ timeout: 1800 });
+    assert.equal(await group.getByRole("button", { name: "Explore" }).getAttribute("aria-pressed"), "true");
+    const animation = await pet.evaluate((el) => getComputedStyle(el, "::before").animationName);
+    assert.notEqual(animation, "none", "the vortex animation is playing");
+    assert.equal(new URL(page.url()).searchParams.has("mode"), false, "let the jump play before navigation");
+    assert.ok(await request);
+    assert.ok(Date.now() - started < 2000, "the intro cannot hold navigation for two seconds");
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
     await page.getByRole("button", { name: "Clean view", exact: true }).tap({ timeout: 25000 });
     await page.waitForURL((url) => !url.searchParams.has("mode"));
+  } finally { await browser.close(); }
+});
+
+test("releasing a fully dragged lens never returns it to Clean before the jump", async () => {
+  const { browser, page } = await launch({ width: 390, height: 844, mobile: true });
+  try {
+    await page.goto(BASE, { waitUntil: "networkidle" });
+    const group = page.getByRole("group", { name: "Site mode" });
+    await page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']").waitFor();
+    const bounds = await group.boundingBox();
+    const input = await touchSession(page);
+    await input.down(1, bounds.x + bounds.width / 4, bounds.y + bounds.height / 2);
+    await input.move(1, bounds.x + bounds.width - 2, 220);
+    const lens = group.locator(".mode-glass-lens");
+    const x = () => lens.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m41);
+    const end = await x();
+    assert.ok(end >= bounds.width / 2 - 1);
+    await input.up(1);
+    for (let i = 0; i < 4; i++) {
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok())));
+      assert.ok(await x() >= end - 1, "the lens must not snap or ease toward Clean during departure");
+    }
+    await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
   } finally { await browser.close(); }
 });

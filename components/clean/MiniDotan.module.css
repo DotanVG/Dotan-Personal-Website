@@ -498,3 +498,71 @@
 @media (min-width: 360px) and (max-width: 640px) {
   .message { width: 250px; }
 }
+
+/* Explore departure: stay at the current dock, arc inward, then fall through
+   a small portal. All effects use the existing sprite and compositor properties. */
+@media (prefers-reduced-motion: no-preference) {
+  :global(html[data-dv-entering-explore]) .dock .pet {
+    --exit-x: -23px;
+    --exit-y: -14px;
+    --exit-tilt: -16deg;
+    overflow: visible;
+    pointer-events: none;
+  }
+  :global(html[data-dv-entering-explore]) .dock[data-side="left"] .pet {
+    --exit-x: 23px;
+    --exit-tilt: 16deg;
+  }
+  :global(html[data-dv-entering-explore]) .dock[data-edge="top"] .pet {
+    --exit-y: 20px;
+  }
+  :global(html[data-dv-entering-explore]) .dock .pet::before,
+  :global(html[data-dv-entering-explore]) .dock .pet::after {
+    content: "";
+    position: absolute;
+    left: calc(50% + var(--exit-x) - 25px);
+    top: calc(57% + var(--exit-y) - 25px);
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  :global(html[data-dv-entering-explore]) .dock .pet::before {
+    background:
+      radial-gradient(circle, #101023 1% 28%, transparent 56%),
+      conic-gradient(from 30deg, #6df3ff, #152b68 19%, #b9a3ff 32%, #251940 60%, #f8bdff 77%, #6df3ff);
+    box-shadow: 0 0 18px #6f9effb0, inset 0 0 5px #e8faff;
+    animation: explore-vortex 790ms ease-in-out both;
+  }
+  :global(html[data-dv-entering-explore]) .dock .pet::after {
+    border: 1px solid #a5eeff;
+    box-shadow: 0 0 8px #a19cff, inset 0 0 8px #b0efff;
+    animation: explore-ripple 740ms 40ms ease-out both;
+  }
+  :global(html[data-dv-entering-explore]) .dock .sprite {
+    z-index: 1;
+    transform-origin: center 58%;
+    animation: explore-jump 690ms cubic-bezier(.35, 0, .25, 1) both;
+  }
+  :global(html[data-dv-entering-explore]) .dock .quietBadge {
+    opacity: 0;
+  }
+}
+@keyframes explore-jump {
+  0% { transform: translateX(-50%); opacity: 1; }
+  13% { transform: translate(-50%, 4px) scale(1.08, .9); }
+  44% { transform: translate(calc(-50% + var(--exit-x) * .55), -38px) rotate(var(--exit-tilt)) scale(1.04); }
+  72% { transform: translate(calc(-50% + var(--exit-x)), var(--exit-y)) rotate(calc(var(--exit-tilt) * 2)) scale(.52); opacity: .95; }
+  100% { transform: translate(calc(-50% + var(--exit-x)), var(--exit-y)) rotate(calc(var(--exit-tilt) * 4)) scale(.03); opacity: 0; }
+}
+@keyframes explore-vortex {
+  0% { transform: rotate(-50deg) scale(.03); opacity: 0; }
+  33% { transform: rotate(45deg) scale(1); opacity: 1; }
+  75% { transform: rotate(270deg) scale(.88); opacity: 1; }
+  100% { transform: rotate(390deg) scale(.03); opacity: 0; }
+}
+@keyframes explore-ripple {
+  0%, 38% { transform: scale(.6); opacity: 0; }
+  61% { opacity: .85; }
+  100% { transform: scale(1.55); opacity: 0; }
+}

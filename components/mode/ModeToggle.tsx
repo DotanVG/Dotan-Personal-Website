@@ -5,6 +5,7 @@ import { useApp } from "@/lib/store";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 
+const EXPLORE_EXIT_MS = 820;
 const MODES = ["clean", "explore"] as const;
 type Mode = (typeof MODES)[number];
 
@@ -15,13 +16,28 @@ export function ModeToggle({ className }: { className?: string }) {
   const railId = useId();
   const [drag, setDrag] = useState<number | null>(null);
   const [pending, setPending] = useState<Mode | null>(null);
+  const navigation = useRef<number | null>(null);
+  const committing = useRef(false);
   const pointer = useRef<{ id: number; x: number; y: number; sliding: boolean } | null>(null);
   const releasedDrag = useRef(false);
 
   useEffect(() => {
-    const restored = () => setPending(null);
+    function reset() {
+      if (navigation.current !== null) window.clearTimeout(navigation.current);
+      navigation.current = null;
+      committing.current = false;
+      document.documentElement.removeAttribute("data-dv-entering-explore");
+    }
+    const restored = () => {
+      reset();
+      setPending(null);
+      setDrag(null);
+    };
     window.addEventListener("pageshow", restored);
-    return () => window.removeEventListener("pageshow", restored);
+    return () => {
+      window.removeEventListener("pageshow", restored);
+      reset();
+    };
   }, []);
 
   function warm() {
@@ -31,13 +47,21 @@ export function ModeToggle({ className }: { className?: string }) {
   }
 
   function setTo(next: Mode) {
-    if (next === mode || pending) return;
+    if (next === mode || committing.current) return;
     trackEvent("mode_toggle", { to: next });
     const url = new URL(window.location.href);
     if (next === "explore") {
+      committing.current = true;
       setPending(next);
       url.searchParams.set("mode", "explore");
-      window.location.assign(url.toString());
+      const go = () => window.location.assign(url.toString());
+      const pet = document.querySelector("[data-mini-dotan] button[aria-label='Contact Dotan']:not([data-ghost])");
+      if (!pet?.getClientRects().length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        go();
+      } else {
+        document.documentElement.setAttribute("data-dv-entering-explore", "");
+        navigation.current = window.setTimeout(go, EXPLORE_EXIT_MS);
+      }
       return;
     }
     url.searchParams.delete("mode");
@@ -78,11 +102,13 @@ export function ModeToggle({ className }: { className?: string }) {
       aria-label="Site mode"
       id={railId}
       data-mode-glass=""
-      data-sliding={drag !== null || undefined}
+      data-sliding={drag !== null && !pending || undefined}
+      data-mode-pending={pending ?? undefined}
+      aria-busy={pending !== null || undefined}
       onPointerEnter={warm}
       onFocus={warm}
       onPointerDown={(e) => {
-        if (!e.isPrimary || e.button !== 0) return;
+        if (committing.current || !e.isPrimary || e.button !== 0) return;
         releasedDrag.current = false;
         pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, sliding: false };
         warm();
