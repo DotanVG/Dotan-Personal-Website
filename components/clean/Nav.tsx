@@ -53,10 +53,10 @@ export function Nav() {
           : "border-b border-transparent",
       )}
     >
-      <nav className="mx-auto flex h-16 max-w-page items-center justify-between px-4 md:px-8">
+      <nav className="mx-auto flex h-16 max-w-page items-center justify-between gap-1.5 px-3 sm:px-4 md:px-8">
         <Link
           href="#top"
-          className="group relative font-display text-base font-semibold tracking-tight"
+          className="group relative min-w-0 truncate font-display text-sm font-semibold tracking-tight sm:text-base"
         >
           <span className="relative z-10">Dotan Veretzky</span>
           <span
@@ -100,7 +100,7 @@ export function Nav() {
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <ModeToggle />
           <ThemeToggle />
           <button

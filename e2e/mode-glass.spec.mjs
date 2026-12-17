@@ -1,0 +1,56 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { BASE, launch, realErrors, touchSession } from "./lib.mjs";
+
+test("Clean Liquid Glass switch fits a narrow phone and changes views by touch and keyboard", async () => {
+  const { browser, page, logs } = await launch({ width: 320, height: 720, mobile: true, reducedMotion: "reduce" });
+  try {
+    await page.goto(BASE, { waitUntil: "networkidle" });
+    const group = page.getByRole("group", { name: "Site mode" });
+    const clean = group.getByRole("button", { name: "Clean" });
+    const explore = group.getByRole("button", { name: "Explore" });
+    const theme = page.getByRole("button", { name: /dark mode/i }).first();
+    await group.waitFor();
+    const b = await group.boundingBox();
+    const mb = await page.getByRole("button", { name: "Toggle menu" }).boundingBox();
+    assert.ok(b.x >= 0 && b.x + b.width <= mb.x && mb.x + mb.width <= 321);
+    assert.ok(b.height >= 44);
+    assert.equal(await clean.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator(".room-lens").evaluate((el) => getComputedStyle(el).transitionDuration), "0s");
+    if (await theme.count()) assert.ok((await theme.boundingBox()).x >= b.x + b.width - 1);
+
+    const input = await touchSession(page);
+    await input.down(1, b.x + b.width / 4, b.y + b.height / 2);
+    await input.move(1, b.x + b.width * 0.67, b.y + b.height / 2);
+    await page.locator('[data-mode-glass][data-sliding]').waitFor();
+    await input.move(1, b.x + b.width * 0.78, b.y + b.height / 2);
+    await input.up(1);
+    await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+    await page.getByRole("button", { name: "Clean view", exact: true }).click({ timeout: 20000 });
+    await page.waitForURL((url) => !url.searchParams.has("mode"));
+    await explore.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+    assert.deepEqual(realErrors(logs).filter((m) => m.startsWith("pageerror:")), []);
+  } finally { await browser.close(); }
+});
+
+test("Clean mode glass fits iPhone-style WebKit portrait and landscape; taps navigate both ways", async () => {
+  const { browser, page } = await launch({ width: 390, height: 844, mobile: true, browserName: "webkit" });
+  try {
+    await page.goto(BASE, { waitUntil: "networkidle" });
+    const group = page.getByRole("group", { name: "Site mode" });
+    for (const [width, height] of [[390, 844], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      await group.waitFor();
+      const rail = await group.boundingBox();
+      const menu = await page.getByRole("button", { name: "Toggle menu" }).boundingBox();
+      assert.ok(rail.x >= 0 && rail.x + rail.width <= menu.x && menu.x + menu.width <= width + 1);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await group.getByRole("button", { name: "Explore" }).tap();
+    await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+    await page.getByRole("button", { name: "Clean view", exact: true }).tap({ timeout: 25000 });
+    await page.waitForURL((url) => !url.searchParams.has("mode"));
+  } finally { await browser.close(); }
+});
