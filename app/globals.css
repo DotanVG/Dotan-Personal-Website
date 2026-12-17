@@ -260,7 +260,8 @@
     width: clamp(94px, 34vw, 132px);
     min-height: 44px;
     flex: 0 0 auto;
-    touch-action: pan-y pinch-zoom;
+    /* A touch that starts on the switch stays with it; retain two-finger page zoom. */
+    touch-action: pinch-zoom;
   }
   .mode-glass-rail > .mode-glass-track { position: absolute; }
   .mode-glass-segment {

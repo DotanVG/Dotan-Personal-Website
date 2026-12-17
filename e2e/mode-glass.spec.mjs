@@ -21,13 +21,24 @@ test("Clean Liquid Glass switch fits a narrow phone and changes views by touch a
 
     const input = await touchSession(page);
     await input.down(1, b.x + b.width / 4, b.y + b.height / 2);
-    await input.move(1, b.x + b.width * 0.67, b.y + b.height / 2);
+    await input.move(1, b.x + b.width / 4, 240);
     await page.locator('[data-mode-glass][data-sliding]').waitFor();
-    await input.move(1, b.x + b.width * 0.78, b.y + b.height / 2);
+    assert.equal(await group.locator(".room-lens [data-glass-host], .room-lens canvas").count(), 0,
+      "the moving glass must not re-render refracted copies of the labels");
+    await input.move(1, b.x + b.width * 0.78, 355); // Just above the middle of a 720px screen.
+    assert.equal(await group.evaluate((el) => el.hasAttribute("data-sliding")), true);
+    assert.equal(await page.evaluate(() => window.scrollY), 0);
     await input.up(1);
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
     await page.getByRole("button", { name: "Clean view", exact: true }).click({ timeout: 20000 });
     await page.waitForURL((url) => !url.searchParams.has("mode"));
+    const backRail = await group.boundingBox();
+    await input.down(2, backRail.x + backRail.width / 4, backRail.y + backRail.height / 2);
+    await input.move(2, backRail.x + backRail.width * 0.78, 410);
+    await group.locator(".room-lens").waitFor();
+    await input.up(2);
+    assert.equal(await clean.getAttribute("aria-pressed"), "true");
+    assert.equal(new URL(page.url()).searchParams.has("mode"), false);
     await explore.focus();
     await page.keyboard.press("Enter");
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
