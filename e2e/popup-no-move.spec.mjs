@@ -50,16 +50,20 @@ function geometry() {
 
 for (const mode of modes) {
   const label = `${mode.browserName}-${mode.width}`;
-  test(`${label}: popups never move the pet; F4 taps keep the current popup`, { timeout: 420000 }, async () => {
+  test(`${label}: consent never moves the pet; contact restores the default corner`, { timeout: 420000 }, async () => {
     const { browser, page } = await launch({ ...mode, consent: "prompt" });
     try {
       await ready(page);
       const spots = [null, [48, 120], [mode.width - 48, 120], [48, mode.height - 48], [mode.width - 48, mode.height - 48]];
+      const defaultPet = await rect(page);
       for (const [index, spot] of spots.entries()) {
         if (spot) {
           const previous = await rect(page);
           await drop(page, ...spot);
-          assert.notDeepEqual(await rect(page), previous, "pet remains draggable above a modal dim");
+          const dock = page.locator("[data-mini-dotan]");
+          assert.equal(await dock.getAttribute("data-side"), spot[0] < mode.width / 2 ? "left" : "right");
+          assert.equal(await dock.getAttribute("data-edge"), spot[1] < mode.height / 2 ? "top" : "bottom");
+          if (index !== spots.length - 1) assert.notDeepEqual(await rect(page), previous, "pet remains draggable above a modal dim");
         }
         const check = async (stage) => {
           const m = await page.evaluate(geometry);
@@ -84,13 +88,14 @@ for (const mode of modes) {
         await tap(page, mode.mobile);
         await page.getByRole("dialog").getByLabel("Name", { exact: true }).waitFor();
         await settle(page);
-        unmoved(before, await rect(page), "form open");
+        unmoved(defaultPet, await rect(page), "form resets the corner");
         const form = await page.evaluate(geometry);
         console.log(JSON.stringify({ label, index, stage: "form", pet: await rect(page), ...form }));
         assert.ok(form.inView, "form clamped");
         assert.deepEqual(form.scroll, [0, 0], "form opening never scrolls the page");
         if (mode.mobile) {
-          assert.ok(form.box.width >= mode.width - 32 && form.box.height >= mode.height * 0.85, "phone form is a large sheet");
+          assert.ok(form.box.height <= mode.height - 24, "phone form is not a full-height sheet");
+          assert.ok(form.gap >= 4 && form.gap <= 16, "phone form is attached to the pet");
         } else {
           assert.ok(form.contentHeight <= form.bodyHeight + 1, "desktop has no internal scroll");
           assert.ok(form.gap >= 4 && form.gap <= 16, `desktop form gap ${form.gap}`);
@@ -98,15 +103,15 @@ for (const mode of modes) {
         }
         await tap(page, mode.mobile);
         assert.equal(await page.getByRole("dialog").isVisible(), true, "form tap stays open");
-        unmoved(before, await rect(page), "form tap");
+        unmoved(defaultPet, await rect(page), "form tap");
         await page.getByRole("button", { name: "Close contact form" }).click();
         await settle(page);
-        unmoved(before, await rect(page), "form close");
+        unmoved(defaultPet, await rect(page), "form close");
         assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), [0, 0], "form closing never scrolls the page");
         await page.evaluate(() => window.dvConsent.open());
         await page.locator("[data-dv-consent]").waitFor();
         await settle(page);
-        unmoved(before, await rect(page), "consent reopen");
+        unmoved(defaultPet, await rect(page), "consent reopen");
       }
     } finally { await browser.close(); }
   });
@@ -200,7 +205,7 @@ for (const mode of modes) {
     } finally { await browser.close(); }
   });
 
-  test(`${label}: sheets adapt to keyboard and orientation without shifting the pet on open or close`, { timeout: 90000 }, async () => {
+  test(`${label}: contact bubbles adapt to keyboard and orientation without shifting the pet on open or close`, { timeout: 90000 }, async () => {
     const { browser, page } = await launch({ ...mode, consent: "prompt" });
     try {
       await page.addInitScript(() => {
@@ -259,12 +264,13 @@ for (const mode of modes) {
         const fit = await page.evaluate(geometry);
         assert.ok(fit.inView, "short viewport form clamped");
         const sendButton = dialog.getByRole("button", { name: "Send message" });
+        await sendButton.scrollIntoViewIfNeeded();
         const send = await sendButton.boundingBox();
-        assert.ok(send.y >= 12 && send.y + send.height <= viewport.height - 12, "Send visible at rest");
+        assert.ok(send.y >= 12 && send.y + send.height <= viewport.height - 12, "Send visible after internal scroll");
         assert.equal(await sendButton.evaluate((el) => {
           const r = el.getBoundingClientRect();
           return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-        }), true, "Send hittable at rest");
+        }), true, "Send hittable after internal scroll");
         if (viewport.width === 844) await page.screenshot({ path: path.join(OUT, `after-${label}-844x390-form.png`), scale: "css" });
         await page.keyboard.press("Escape");
         await settle(page);

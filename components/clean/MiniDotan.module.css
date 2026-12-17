@@ -468,17 +468,21 @@
     bottom: max(20px, env(safe-area-inset-bottom));
   }
 }
-/* The sheet follows the visual viewport independently of the companion. */
+/* Keep the contact bubble within the visual viewport safe area. */
 .dock {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
 }
-.dock[data-sheet] .tail { display: none; }
-.dock[data-sheet] .shell { transition: none; }
 .controls { position: relative; z-index: 4; pointer-events: none; }
 .bubble button[type="submit"] { min-height: 44px; }
+.bubble[data-contact-card] [data-contact-actions] {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: rgb(var(--canvas-raised));
+}
 .backdrop {
   position: fixed;
   inset: 0;
@@ -490,20 +494,7 @@
 @keyframes dim-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .backdrop { animation: none; } }
 
-.dock[data-sheet] [data-contact-actions] {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  background: rgb(var(--canvas-raised));
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
 /* Leave room for speech beside the default phone dock, below the hero links. */
 @media (min-width: 360px) and (max-width: 640px) {
   .message { width: 250px; }
-}
-
-@media (max-height: 500px) {
-  /* The stationary pet stays above the sheet at the right edge. */
-  .dock[data-sheet] [data-contact-actions] { justify-content: flex-start; }
 }

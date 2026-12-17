@@ -208,6 +208,7 @@ export function MiniDotan() {
     if (!gesture.moved && Math.hypot(dx, dy) < 12) return;
     if (!gesture.moved) {
       gesture.moved = true;
+      if (open && !consentOn) close();
       dock.current?.setAttribute("data-dragging", "");
       gesture.walk = startWalk(dx < 0 ? -1 : 1);
       setSettings(false);
@@ -1017,14 +1018,17 @@ export function MiniDotan() {
       const vy = viewport?.offsetTop ?? 0;
       const vw = viewport?.width ?? innerWidth;
       const vh = viewport?.height ?? innerHeight;
-      const sheet = open && !consentOn && (vw <= 640 || vh <= 640);
-      dockEl.toggleAttribute("data-sheet", sheet);
+      const contact = open && !consentOn;
       const css = getComputedStyle(dockEl);
       const inset = (name: string) => Math.max(12, Number.parseFloat(css.getPropertyValue(`--safe-${name}`)) || 0);
       const left = inset("left"), right = inset("right"), top = inset("top"), bottom = inset("bottom");
-      dialog.style.width = sheet ? `${vw - left - right}px` : "";
-      dialog.style.height = sheet ? `${vh - top - bottom}px` : "";
-      dialog.style.maxHeight = sheet ? `${vh - top - bottom}px` : `${vh - 24}px`;
+      dialog.style.maxWidth = contact ? `${vw - left - right}px` : "";
+      const available = vh - top - bottom;
+      // On short screens the shared placement puts the bubble beside the pet.
+      const abovePet = pet.y - vy - top - 16;
+      dialog.style.maxHeight = contact
+        ? `${Math.max(44, Math.min(available, vh > 500 ? abovePet : available))}px`
+        : `${vh - 24}px`;
       const size = { width: dialog.offsetWidth, height: dialog.offsetHeight };
       const ctas = !open && window.scrollY < 1
         ? [...document.querySelectorAll<HTMLElement>("[data-hero-ctas] a")].map((el) => {
@@ -1034,7 +1038,7 @@ export function MiniDotan() {
       const next = placeSpeechBubble({
         pet: { x: pet.x - vx, y: pet.y - vy, width: pet.width, height: pet.height },
         size,
-        viewport: { width: vw, height: vh },
+        viewport: { width: vw, height: vh, ...(contact ? { insetLeft: left - 12, insetRight: right - 12, insetTop: top - 12, insetBottom: bottom - 12 } : {}) },
         ctas,
         current: tailSide.current,
         elapsedMs: tailSide.current ? performance.now() - tailFlipAt.current : undefined,
@@ -1042,7 +1046,6 @@ export function MiniDotan() {
       });
       next.x += vx;
       next.y += vy;
-      if (sheet) { next.x = vx + left; next.y = vy + top; }
       if (!tailSide.current || tailSide.current !== next.side) tailFlipAt.current = performance.now();
       tailSide.current = next.side;
       tailAnchor.current = next.anchor;
@@ -1112,6 +1115,12 @@ export function MiniDotan() {
       place(true);
     };
     window.addEventListener("resize", onResize);
+    const viewport = window.visualViewport;
+    const onContactViewport = () => place(true);
+    if (open && !consentOn) {
+      viewport?.addEventListener("resize", onContactViewport);
+      viewport?.addEventListener("scroll", onContactViewport);
+    }
     document.fonts?.ready.then(onSettle).catch(() => {});
     return () => {
       cancelAnimationFrame(placedFrame);
@@ -1123,6 +1132,8 @@ export function MiniDotan() {
       hero?.removeEventListener("transitionend", onSettle);
       document.removeEventListener("dv-hero-cta-settled", onSettle);
       window.removeEventListener("resize", onResize);
+      viewport?.removeEventListener("resize", onContactViewport);
+      viewport?.removeEventListener("scroll", onContactViewport);
     };
   }, [ready, open, consentOn, message, mute, edge, side]);
 
@@ -1203,6 +1214,7 @@ export function MiniDotan() {
       <span className={styles.tail} aria-hidden="true" />
       <div
         id="mini-dotan-contact"
+        data-contact-card={open && !consentOn ? "" : undefined}
         ref={bubble}
         role={open ? "dialog" : "status"}
         aria-modal={open ? true : undefined}
@@ -1295,6 +1307,7 @@ export function MiniDotan() {
           onKeyDown={(event) => {
             if (event.key === "ArrowUp" || event.key === "ArrowDown") {
               event.preventDefault();
+              if (open && !consentOn) close();
               const next = event.key === "ArrowUp" ? "top" : "bottom";
               setEdge(next);
               preference("top", next === "top");
@@ -1308,6 +1321,7 @@ export function MiniDotan() {
                   : null;
             if (!next) return;
             event.preventDefault();
+            if (open && !consentOn) close();
             setSide(next);
             preference("left", next === "left");
           }}
@@ -1320,6 +1334,10 @@ export function MiniDotan() {
               placeBubbleNow.current(true);
               return;
             }
+            setEdge("bottom");
+            setSide("right");
+            preference("top", false);
+            preference("left", false);
             setMessage("");
             setSettings(false);
             setOpen(true);

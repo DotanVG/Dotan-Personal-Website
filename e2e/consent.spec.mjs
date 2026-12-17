@@ -239,7 +239,7 @@ test("modal popups fit the viewport without moving Mini Dotan", { timeout: 24000
       assert.equal(form.modal, "true", `${label} contact is modal`);
       assert.ok(form.inView, `${label} form inside viewport`);
       if (width <= 640 || height <= 640) {
-        assert.ok(form.bubble.width >= width - 40 && form.bubble.height >= height - 40, `${label} contact fills sheet`);
+        assert.ok(form.bubble.height <= height - 24, `${label} contact fits without a full-height sheet`);
       } else {
         assert.ok(form.scrollHeight <= form.clientHeight + 1, `${label} desktop form has no internal scroll`);
         assert.ok(form.gap >= 4 && form.gap <= 16, `${label} desktop form beside pet: ${form.gap}`);
