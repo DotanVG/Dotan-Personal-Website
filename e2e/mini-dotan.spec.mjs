@@ -364,7 +364,7 @@ test("settings and arrow keys offer all four docks", { timeout: 60000 }, async (
   }
 });
 
-test("top dock persists until contact opens, then resets bottom-right and types", { timeout: 60000 }, async () => {
+test("top dock persists as contact opens and types", { timeout: 60000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true });
   try {
     await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
@@ -386,9 +386,9 @@ test("top dock persists until contact opens, then resets bottom-right and types"
     await dialog.waitFor();
     const bounds = await dialog.boundingBox();
     const rested = await pet.boundingBox();
-    assert.ok(rested.y > character.y + 100, "contact moves the pet back to the bottom");
+    assert.deepEqual(rested, character, "contact keeps the pet on his shelf");
     assert.equal(await dock.getAttribute("data-side"), "right");
-    assert.equal(await dock.getAttribute("data-edge"), "bottom");
+    assert.equal(await dock.getAttribute("data-edge"), "top");
     assert.ok(bounds.x >= 12 && bounds.y >= 12 && bounds.x + bounds.width <= 378 && bounds.y + bounds.height <= 832 && bounds.width >= 280 && bounds.height <= 700, JSON.stringify({ bounds, character }));
     const name = dialog.locator('input[name="name"]');
     await name.fill("Browser check");
@@ -409,7 +409,7 @@ test("top dock persists until contact opens, then resets bottom-right and types"
     assert.equal(await dock.count(), 0, "companion unmounts in Explore");
     await page.getByRole("button", { name: "Clean view", exact: true }).first().click({ timeout: 30000 });
     await pet.waitFor({ timeout: 30000 });
-    assert.equal(await dock.getAttribute("data-edge"), "bottom", "contact reset survives Explore");
+    assert.equal(await dock.getAttribute("data-edge"), "top", "shelf preference survives Explore");
     await pet.tap();
     await name.fill("Back from Explore");
     assert.notEqual(await sprite.getAttribute("data-pose"), "typing", "quiet preference survives Explore");
@@ -505,14 +505,14 @@ test("320px contact bubble remains reachable above the keyboard; a real pending 
     await dialog.getByRole("alert").waitFor();
     assert.equal(await dock.getAttribute("data-state"), "error");
     assert.equal(await name.inputValue(), "Viewport check", "failed request preserves the draft");
-    assert.equal(await dock.getAttribute("data-edge"), "bottom");
+    assert.equal(await dock.getAttribute("data-edge"), "top");
     respond = undefined;
     await send.tap();
     while (!respond) await sleep(20);
     respond(200);
     await dialog.getByRole("status").waitFor();
     assert.equal(await dock.getAttribute("data-state"), "success");
-    assert.equal(await dock.getAttribute("data-edge"), "bottom");
+    assert.equal(await dock.getAttribute("data-edge"), "top");
   } finally {
     respond?.(503);
     await browser.close();

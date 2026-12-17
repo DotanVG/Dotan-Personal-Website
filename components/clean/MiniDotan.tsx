@@ -1024,11 +1024,14 @@ export function MiniDotan() {
       const left = inset("left"), right = inset("right"), top = inset("top"), bottom = inset("bottom");
       dialog.style.maxWidth = contact ? `${vw - left - right}px` : "";
       const available = vh - top - bottom;
-      // On short screens the shared placement puts the bubble beside the pet.
-      const abovePet = pet.y - vy - top - 16;
-      dialog.style.maxHeight = contact
-        ? `${Math.max(44, Math.min(available, vh > 500 ? abovePet : available))}px`
-        : `${vh - 24}px`;
+      // Leave room toward the center from either shelf or floor. If the
+      // keyboard displaces the visual viewport, favor keeping the form usable.
+      const abovePet = pet.top - vy - top - 16;
+      const belowPet = vy + vh - bottom - pet.bottom - 16;
+      const adjacent = Math.max(abovePet, belowPet);
+      dialog.style.maxHeight = (contact
+        ? Math.min(available, adjacent >= 180 ? adjacent : available)
+        : vh - 24) + "px";
       const size = { width: dialog.offsetWidth, height: dialog.offsetHeight };
       const ctas = !open && window.scrollY < 1
         ? [...document.querySelectorAll<HTMLElement>("[data-hero-ctas] a")].map((el) => {
@@ -1334,10 +1337,6 @@ export function MiniDotan() {
               placeBubbleNow.current(true);
               return;
             }
-            setEdge("bottom");
-            setSide("right");
-            preference("top", false);
-            preference("left", false);
             setMessage("");
             setSettings(false);
             setOpen(true);

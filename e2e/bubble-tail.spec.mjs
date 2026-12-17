@@ -448,7 +448,7 @@ test("drag gifs at phone and desktop", { timeout: 90000 }, async () => {
   }
 });
 
-test("drag closes only the contact bubble; next tap returns to bottom-right and keeps the draft", { timeout: 60000 }, async () => {
+test("drag closes only the contact bubble; next tap opens at the current corner and keeps the draft", { timeout: 60000 }, async () => {
   for (const browserName of ["chromium", "webkit"]) {
     const { browser, page } = await launch({ width: 390, height: 844, browserName, consent: "prompt" });
     try {
@@ -463,21 +463,23 @@ test("drag closes only the contact bubble; next tap returns to bottom-right and 
       await pet.click();
       const contact = dock.getByRole("dialog", { name: "Contact Dotan" });
       await contact.waitFor();
-      assert.equal(await dock.getAttribute("data-edge"), "bottom");
-      assert.equal(await dock.getAttribute("data-side"), "right");
+      assert.equal(await dock.getAttribute("data-edge"), "top");
+      assert.equal(await dock.getAttribute("data-side"), "left");
       const name = contact.getByLabel("Name", { exact: true });
       await name.fill("A retained draft");
       const first = await page.evaluate(measure);
       assert.ok(first.inView && !first.overlap && first.gap <= 16 && first.aim <= 15, JSON.stringify(first));
       assert.ok(first.bubble[3] - first.bubble[1] <= 650, "portrait contact has no empty full-height panel");
-      const moving = await dragPet(page, 35, 125);
+      const moving = await dragPet(page, 355, 799);
       await contact.waitFor({ state: "hidden" });
       await moving.up();
-      assert.equal(await dock.getAttribute("data-side"), "left");
+      assert.equal(await dock.getAttribute("data-side"), "right");
       await pet.click();
       await contact.waitFor();
       assert.equal(await dock.getAttribute("data-side"), "right");
       assert.equal(await dock.getAttribute("data-edge"), "bottom");
+      const reopened = await page.evaluate(measure);
+      assert.ok(reopened.inView && !reopened.overlap && reopened.gap <= 16 && reopened.aim <= 15, JSON.stringify(reopened));
       assert.equal(await name.inputValue(), "A retained draft");
       await page.screenshot({ path: path.join(OUT, `dot-207-${browserName}-contact.png`), scale: "css" });
     } finally { await browser.close(); }

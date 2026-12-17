@@ -50,12 +50,11 @@ function geometry() {
 
 for (const mode of modes) {
   const label = `${mode.browserName}-${mode.width}`;
-  test(`${label}: consent never moves the pet; contact restores the default corner`, { timeout: 420000 }, async () => {
+  test(`${label}: consent never moves the pet; contact opens at the current corner`, { timeout: 420000 }, async () => {
     const { browser, page } = await launch({ ...mode, consent: "prompt" });
     try {
       await ready(page);
       const spots = [null, [48, 120], [mode.width - 48, 120], [48, mode.height - 48], [mode.width - 48, mode.height - 48]];
-      const defaultPet = await rect(page);
       for (const [index, spot] of spots.entries()) {
         if (spot) {
           const previous = await rect(page);
@@ -88,7 +87,7 @@ for (const mode of modes) {
         await tap(page, mode.mobile);
         await page.getByRole("dialog").getByLabel("Name", { exact: true }).waitFor();
         await settle(page);
-        unmoved(defaultPet, await rect(page), "form resets the corner");
+        unmoved(before, await rect(page), "form opens without moving the pet");
         const form = await page.evaluate(geometry);
         console.log(JSON.stringify({ label, index, stage: "form", pet: await rect(page), ...form }));
         assert.ok(form.inView, "form clamped");
@@ -103,15 +102,15 @@ for (const mode of modes) {
         }
         await tap(page, mode.mobile);
         assert.equal(await page.getByRole("dialog").isVisible(), true, "form tap stays open");
-        unmoved(defaultPet, await rect(page), "form tap");
+        unmoved(before, await rect(page), "form tap");
         await page.getByRole("button", { name: "Close contact form" }).click();
         await settle(page);
-        unmoved(defaultPet, await rect(page), "form close");
+        unmoved(before, await rect(page), "form close");
         assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), [0, 0], "form closing never scrolls the page");
         await page.evaluate(() => window.dvConsent.open());
         await page.locator("[data-dv-consent]").waitFor();
         await settle(page);
-        unmoved(defaultPet, await rect(page), "consent reopen");
+        unmoved(before, await rect(page), "consent reopen");
       }
     } finally { await browser.close(); }
   });
