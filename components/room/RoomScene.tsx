@@ -248,7 +248,6 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
 const corner = new THREE.Vector3();
 /** Pins the open panel to the station surface's on-screen rectangle. */
 function PanelTracker({ station, panel, picker = false, embedded = false, roomClean }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null>; picker?: boolean; embedded?: boolean; roomClean?: React.RefObject<HTMLButtonElement | null> }) {
-  const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
   const safeTop = useRef(12);
@@ -259,9 +258,11 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
     // Live embeds render on demand. Reproject after committed size/layout, not during the prior render.
     if (embedded) invalidate();
   }, [size.width, size.height, embedded, roomClean, invalidate]);
-  useFrame(() => {
+  useFrame(({ camera, size }) => {
     const el = panel.current;
     if (!el || !station) return;
+    // CameraRig has turned the camera; project with the new matrix before the renderer.
+    camera.updateMatrixWorld();
     const s = surfaceFor(station, size.width, size.height);
     const n = new THREE.Vector3(...s.normal);
     const up = new THREE.Vector3(...s.up);
@@ -293,6 +294,11 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
       el.style.setProperty("--arcade-game-height", `${game.height}px`);
       el.style.transform = "translate(var(--arcade-left), var(--arcade-active-top))";
       el.style.height = "var(--arcade-active-height)";
+    } else if (station === "computer") {
+      el.style.setProperty("--desk-active-top", `${r.top}px`);
+      el.style.transform = `translateX(${r.left}px)`;
+      el.style.height = `${r.height}px`;
+      el.dataset.deskOrientation = computerPortrait(size.width, size.height) ? "portrait" : "landscape";
     } else {
       el.style.transform = `translate(${r.left}px, ${r.top}px)`;
       el.style.height = `${r.height}px`;
@@ -325,7 +331,6 @@ function DeskMonitorTracker({ active, unlocked, panel }: { active: boolean; unlo
     const el = panel.current;
     if (!el) return;
     const portrait = computerPortrait(size.width, size.height);
-    el.dataset.deskOrientation = portrait ? "portrait" : "landscape";
     if (active) {
       // The preceding PanelTracker has just laid this out; preserve the exact viewport on exit.
       viewport.current = { width: parseFloat(el.style.width), height: parseFloat(el.style.height), portrait };
@@ -371,6 +376,7 @@ function DeskMonitorTracker({ active, unlocked, panel }: { active: boolean; unlo
         [c.x / c.w, c.y / c.w],
       ], box.width, box.height);
     }
+    el.dataset.deskOrientation = portrait ? "portrait" : "landscape";
     el.dataset.deskPosition = "preview";
   });
   return null;
