@@ -280,7 +280,6 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
       : station === "computer"
         ? computerPanelRect(x0, y0, x1, y1, size.width, size.height)
         : raw;
-    if (station === "computer") el.dataset.deskOrientation = computerPortrait(size.width, size.height) ? "portrait" : "landscape";
     const r = embedded ? embedChromeRect(screen, size.height, safeTop.current, station === "arcade") : screen;
     el.style.width = `${r.width}px`;
     if (station === "arcade") {
@@ -320,29 +319,28 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
 
 /** Fit the existing desk DOM onto the physical monitor in perspective, without remounting it. */
 function DeskMonitorTracker({ active, unlocked, panel }: { active: boolean; unlocked: boolean; panel: React.RefObject<HTMLDivElement | null> }) {
-  const viewport = useRef<{ width: number; height: number } | null>(null);
+  const viewport = useRef<{ width: number; height: number; portrait: boolean } | null>(null);
   const projection = useMemo(() => ({ matrix: new THREE.Matrix4(), a: new THREE.Vector4(), b: new THREE.Vector4(), c: new THREE.Vector4() }), []);
   useFrame(({ camera, size }) => {
     const el = panel.current;
     if (!el) return;
+    const portrait = computerPortrait(size.width, size.height);
+    el.dataset.deskOrientation = portrait ? "portrait" : "landscape";
     if (active) {
       // The preceding PanelTracker has just laid this out; preserve the exact viewport on exit.
-      viewport.current = { width: parseFloat(el.style.width), height: parseFloat(el.style.height) };
+      viewport.current = { width: parseFloat(el.style.width), height: parseFloat(el.style.height), portrait };
       el.dataset.deskPosition = "active";
       return;
     }
     const { center: [x, y, z], w, h } = surfaceFor("computer", size.width, size.height);
-    // The idle portrait needs a nominal rendering size before the desk first opens.
-    // Once open, keep the actual viewport so a live workspace never reflows in the overview.
-    const box = unlocked && viewport.current?.width && viewport.current.height ? viewport.current : { width: 620 * w / Math.max(w, h), height: 620 * h / Math.max(w, h) };
-    if (!box?.width || !box.height) {
-      delete el.dataset.deskPosition;
-      return;
-    }
-    if (box !== viewport.current) {
-      el.style.width = `${box.width}px`;
-      el.style.height = `${box.height}px`;
-    }
+    // Keep the last viewport on exit; if the physical monitor pivots in Overview,
+    // reflow the same DOM at the swapped dimensions rather than stretching or remounting it.
+    const saved = viewport.current;
+    const box = unlocked && saved?.width && saved.height
+      ? (saved.portrait === portrait ? saved : { width: saved.height, height: saved.width })
+      : { width: 620 * w / Math.max(w, h), height: 620 * h / Math.max(w, h) };
+    if (parseFloat(el.style.width) !== box.width) el.style.width = `${box.width}px`;
+    if (parseFloat(el.style.height) !== box.height) el.style.height = `${box.height}px`;
     camera.updateMatrixWorld();
     const { matrix, a, b, c } = projection;
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
