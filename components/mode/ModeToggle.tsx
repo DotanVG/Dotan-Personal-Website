@@ -1,83 +1,150 @@
 "use client";
 
-import { motion, LayoutGroup } from "framer-motion";
-import { useRef } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { useApp } from "@/lib/store";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 
-function prefetchExplore() {
-  // This opportunistic load can be cancelled when Explore navigates to a new document.
-  // The destination's real dynamic import still handles its own result independently.
-  void import("@/components/room/RoomScene").catch(() => undefined);
-}
+const EXPLORE_EXIT_MS = 820;
+const MODES = ["clean", "explore"] as const;
+type Mode = (typeof MODES)[number];
 
 export function ModeToggle({ className }: { className?: string }) {
   const mode = useApp((s) => s.mode);
   const setMode = useApp((s) => s.setMode);
-  const isExplore = mode === "explore";
   const prefetched = useRef(false);
+  const railId = useId();
+  const [drag, setDrag] = useState<number | null>(null);
+  const [pending, setPending] = useState<Mode | null>(null);
+  const navigation = useRef<number | null>(null);
+  const committing = useRef(false);
+  const pointer = useRef<{ id: number; x: number; y: number; sliding: boolean } | null>(null);
+  const releasedDrag = useRef(false);
 
-  function setTo(next: "clean" | "explore") {
-    if (next === mode) return;
-    trackEvent("mode_toggle", { to: next });
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      if (next === "explore") {
-        url.searchParams.set("mode", "explore");
-        window.location.assign(url.toString());
-        return;
-      }
-      url.searchParams.delete("mode");
-      window.history.replaceState({}, "", url.toString());
+  useEffect(() => {
+    function reset() {
+      if (navigation.current !== null) window.clearTimeout(navigation.current);
+      navigation.current = null;
+      committing.current = false;
+      document.documentElement.removeAttribute("data-dv-entering-explore");
     }
-    setMode(next);
-  }
+    const restored = () => {
+      reset();
+      setPending(null);
+      setDrag(null);
+    };
+    window.addEventListener("pageshow", restored);
+    return () => {
+      window.removeEventListener("pageshow", restored);
+      reset();
+    };
+  }, []);
 
   function warm() {
     if (prefetched.current) return;
     prefetched.current = true;
-    prefetchExplore();
+    void import("@/components/room/RoomScene").catch(() => undefined);
+  }
+
+  function setTo(next: Mode) {
+    if (next === mode || committing.current) return;
+    trackEvent("mode_toggle", { to: next });
+    const url = new URL(window.location.href);
+    if (next === "explore") {
+      committing.current = true;
+      setPending(next);
+      url.searchParams.set("mode", "explore");
+      const go = () => window.location.assign(url.toString());
+      const pet = document.querySelector("[data-mini-dotan] button[aria-label='Contact Dotan']:not([data-ghost])");
+      if (!pet?.getClientRects().length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        go();
+      } else {
+        document.documentElement.setAttribute("data-dv-entering-explore", "");
+        navigation.current = window.setTimeout(go, EXPLORE_EXIT_MS);
+      }
+      return;
+    }
+    url.searchParams.delete("mode");
+    window.history.replaceState({}, "", url.toString());
+    setMode(next);
+  }
+
+  function move(e: PointerEvent<HTMLDivElement>) {
+    const p = pointer.current;
+    if (!p || p.id !== e.pointerId) return;
+    if (!p.sliding && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 7) return;
+    if (!p.sliding) {
+      p.sliding = true;
+      // Keep tracking as the finger leaves the header and moves down the page.
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    setDrag(Math.max(0, Math.min(rect.width / 2, e.clientX - rect.left - rect.width / 4)));
+  }
+
+  function end(e: PointerEvent<HTMLDivElement>, commit: boolean) {
+    const p = pointer.current;
+    if (!p || p.id !== e.pointerId) return;
+    pointer.current = null;
+    setDrag(null);
+    if (!p.sliding) return;
+    releasedDrag.current = true;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    if (!commit) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (e.clientY > (window.visualViewport?.height ?? window.innerHeight) / 2) return;
+    setTo(e.clientX >= rect.left + rect.width / 2 ? "explore" : "clean");
   }
 
   return (
-    <LayoutGroup id="mode-toggle">
-      <div
-        role="group"
-        aria-label="Site mode"
-        onMouseEnter={warm}
-        onTouchStart={warm}
-        onFocus={warm}
-        className={cn(
-          "relative inline-flex h-9 items-center gap-1 overflow-hidden rounded-full border border-line bg-canvas-raised/60 p-1 text-xs font-medium backdrop-blur transition-colors hover:border-ink/30",
-          className,
-        )}
+    <div
+      role="group"
+      aria-label="Site mode"
+      id={railId}
+      data-mode-glass=""
+      data-sliding={drag !== null && !pending || undefined}
+      data-mode-pending={pending ?? undefined}
+      aria-busy={pending !== null || undefined}
+      onPointerEnter={warm}
+      onFocus={warm}
+      onPointerDown={(e) => {
+        if (committing.current || !e.isPrimary || e.button !== 0) return;
+        releasedDrag.current = false;
+        pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, sliding: false };
+        warm();
+      }}
+      onPointerMove={move}
+      onPointerUp={(e) => end(e, true)}
+      onPointerCancel={(e) => end(e, false)}
+      onLostPointerCapture={(e) => {
+        // Ignore implicit capture moving from the touched button to the rail.
+        if (e.target === e.currentTarget) end(e, false);
+      }}
+      className={cn("room-rail mode-glass-rail", className)}
+    >
+      <span aria-hidden className="mode-glass-track room-glass pointer-events-none absolute inset-0 rounded-full" />
+      <span
+        aria-hidden
+        className="room-lens mode-glass-lens w-1/2"
+        style={{ "--i": (pending ?? mode) === "explore" ? 1 : 0, "--x": `${drag ?? 0}px` } as CSSProperties}
       >
-        {(["clean", "explore"] as const).map((opt) => {
-          const selected = (opt === "explore") === isExplore;
-          return (
-            <button
-              key={opt}
-              type="button"
-              onClick={() => setTo(opt)}
-              aria-pressed={selected}
-              className={cn(
-                "relative isolate rounded-full px-3 py-1 capitalize transition-colors duration-300",
-                selected ? "text-canvas" : "text-ink/65 hover:text-ink",
-              )}
-            >
-              {selected && (
-                <motion.span
-                  layoutId="mode-toggle-pill"
-                  transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                  className="absolute inset-0 -z-10 rounded-full bg-ink"
-                />
-              )}
-              {opt}
-            </button>
-          );
-        })}
-      </div>
-    </LayoutGroup>
+        {/* CSS material only: refraction samples the header and can ghost the labels on iOS. */}
+        <span className="room-lens-skin" />
+      </span>
+      {MODES.map((opt) => (
+        <button
+          key={opt}
+          type="button"
+          onClick={(e) => {
+            if (e.detail > 0 && releasedDrag.current) return;
+            setTo(opt);
+          }}
+          aria-pressed={(pending ?? mode) === opt}
+          className="mode-glass-segment relative z-10 min-w-0 rounded-full text-xs font-semibold capitalize"
+        >
+          {opt}
+        </button>
+      ))}
+    </div>
   );
 }

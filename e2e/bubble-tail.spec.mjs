@@ -380,11 +380,11 @@ test("closing the keyboard restores the bubble beside the pet", { timeout: 60000
     await page.waitForTimeout(200);
     const sample = await page.evaluate(measure);
     const keyboard = await page.evaluate(() => getComputedStyle(document.querySelector("[data-mini-dotan]")).getPropertyValue("--keyboard").trim());
-    assert.equal(keyboard, "", "keyboard lift was removed; only the sheet adapts");
+    assert.equal(keyboard, "", "keyboard lift was removed; only the bubble adapts");
     const petBeforeClose = sample.pet;
     await page.getByRole("button", { name: "Close contact form" }).click();
     const petAfterClose = await page.locator("button[aria-label='Contact Dotan']").boundingBox();
-    assert.deepEqual([Math.round(petAfterClose.x), Math.round(petAfterClose.y), Math.round(petAfterClose.width), Math.round(petAfterClose.height)], petBeforeClose, "sheet close leaves pet in place");
+    assert.deepEqual([Math.round(petAfterClose.x), Math.round(petAfterClose.y), Math.round(petAfterClose.width), Math.round(petAfterClose.height)], petBeforeClose, "bubble close leaves pet in place");
     assert.ok(sample.inView, JSON.stringify(sample));
   } finally {
     await browser.close();
@@ -445,5 +445,43 @@ test("drag gifs at phone and desktop", { timeout: 90000 }, async () => {
     } finally {
       await browser.close();
     }
+  }
+});
+
+test("drag closes only the contact bubble; next tap opens at the current corner and keeps the draft", { timeout: 60000 }, async () => {
+  for (const browserName of ["chromium", "webkit"]) {
+    const { browser, page } = await launch({ width: 390, height: 844, browserName, consent: "prompt" });
+    try {
+      await ready(page);
+      const dock = page.locator("[data-mini-dotan]");
+      const pet = dock.getByRole("button", { name: "Contact Dotan", exact: true });
+      const consent = page.locator("[data-dv-consent]");
+      await (await dragPet(page, 35, 125)).up();
+      await consent.waitFor();
+      assert.equal(await dock.getAttribute("data-side"), "left");
+      await page.locator("[data-dvc='reject']").click();
+      await pet.click();
+      const contact = dock.getByRole("dialog", { name: "Contact Dotan" });
+      await contact.waitFor();
+      assert.equal(await dock.getAttribute("data-edge"), "top");
+      assert.equal(await dock.getAttribute("data-side"), "left");
+      const name = contact.getByLabel("Name", { exact: true });
+      await name.fill("A retained draft");
+      const first = await page.evaluate(measure);
+      assert.ok(first.inView && !first.overlap && first.gap <= 16 && first.aim <= 15, JSON.stringify(first));
+      assert.ok(first.bubble[3] - first.bubble[1] <= 650, "portrait contact has no empty full-height panel");
+      const moving = await dragPet(page, 355, 799);
+      await contact.waitFor({ state: "hidden" });
+      await moving.up();
+      assert.equal(await dock.getAttribute("data-side"), "right");
+      await pet.click();
+      await contact.waitFor();
+      assert.equal(await dock.getAttribute("data-side"), "right");
+      assert.equal(await dock.getAttribute("data-edge"), "bottom");
+      const reopened = await page.evaluate(measure);
+      assert.ok(reopened.inView && !reopened.overlap && reopened.gap <= 16 && reopened.aim <= 15, JSON.stringify(reopened));
+      assert.equal(await name.inputValue(), "A retained draft");
+      await page.screenshot({ path: path.join(OUT, `dot-207-${browserName}-contact.png`), scale: "css" });
+    } finally { await browser.close(); }
   }
 });

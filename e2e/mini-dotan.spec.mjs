@@ -364,7 +364,7 @@ test("settings and arrow keys offer all four docks", { timeout: 60000 }, async (
   }
 });
 
-test("top dock persists, opens a phone sheet without moving him, types and settles", { timeout: 60000 }, async () => {
+test("top dock persists as contact opens and types", { timeout: 60000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true });
   try {
     await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
@@ -385,31 +385,34 @@ test("top dock persists, opens a phone sheet without moving him, types and settl
     const dialog = dock.getByRole("dialog", { name: "Contact Dotan" });
     await dialog.waitFor();
     const bounds = await dialog.boundingBox();
-    assert.deepEqual(await pet.boundingBox(), character, "opening sheet leaves top pet in place");
-    assert.ok(bounds.x >= 12 && bounds.y >= 12 && bounds.x + bounds.width <= 378 && bounds.y + bounds.height <= 832 && bounds.width >= 350 && bounds.height >= 804, JSON.stringify({ bounds, character }));
+    const rested = await pet.boundingBox();
+    assert.deepEqual(rested, character, "contact keeps the pet on his shelf");
+    assert.equal(await dock.getAttribute("data-side"), "right");
+    assert.equal(await dock.getAttribute("data-edge"), "top");
+    assert.ok(bounds.x >= 12 && bounds.y >= 12 && bounds.x + bounds.width <= 378 && bounds.y + bounds.height <= 832 && bounds.width >= 280 && bounds.height <= 700, JSON.stringify({ bounds, character }));
     const name = dialog.locator('input[name="name"]');
     await name.fill("Browser check");
     await page.waitForFunction(() => document.querySelector('[data-mini-dotan] [data-pose="typing"]'));
     assert.equal(await name.evaluate((el) => el === document.activeElement), true);
     await sleep(1400);
-    assert.equal(await sprite.getAttribute("data-pose"), "perching", "returns to the top pose after typing stops");
+    assert.notEqual(await sprite.getAttribute("data-pose"), "typing", "typing animation settles");
     await page.keyboard.press("Escape");
     await dock.getByRole("button", { name: "Mini Dotan settings" }).tap();
     await dock.getByRole("button", { name: "Quiet mode" }).tap();
     await page.keyboard.press("Escape");
     await pet.tap();
     await name.fill("Still quiet");
-    assert.equal(await sprite.getAttribute("data-pose"), "perching", "quiet mode does not react to typing");
+    assert.notEqual(await sprite.getAttribute("data-pose"), "typing", "quiet mode does not react to typing");
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: /^explore$/i }).click();
     await page.waitForURL(/mode=explore/);
     assert.equal(await dock.count(), 0, "companion unmounts in Explore");
     await page.getByRole("button", { name: "Clean view", exact: true }).first().click({ timeout: 30000 });
     await pet.waitFor({ timeout: 30000 });
-    assert.equal(await dock.getAttribute("data-edge"), "top", "top preference survives Explore");
+    assert.equal(await dock.getAttribute("data-edge"), "top", "shelf preference survives Explore");
     await pet.tap();
     await name.fill("Back from Explore");
-    assert.equal(await sprite.getAttribute("data-pose"), "perching", "quiet preference survives Explore");
+    assert.notEqual(await sprite.getAttribute("data-pose"), "typing", "quiet preference survives Explore");
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
@@ -454,7 +457,7 @@ test("reduced motion holds the laptop pose and password entry is ignored", { tim
   }
 });
 
-test("320px top form remains reachable above the keyboard; a real pending request wins over typing", { timeout: 60000 }, async () => {
+test("320px contact bubble remains reachable above the keyboard; a real pending request wins over typing", { timeout: 60000 }, async () => {
   const { browser, page } = await launch({ width: 320, height: 568, mobile: true, init: () => localStorage.setItem("mini-dotan-top", "true") });
   let respond;
   try {
@@ -502,14 +505,14 @@ test("320px top form remains reachable above the keyboard; a real pending reques
     await dialog.getByRole("alert").waitFor();
     assert.equal(await dock.getAttribute("data-state"), "error");
     assert.equal(await name.inputValue(), "Viewport check", "failed request preserves the draft");
-    await page.waitForFunction(() => document.querySelector('[data-mini-dotan] [data-pose="perching"]'));
+    assert.equal(await dock.getAttribute("data-edge"), "top");
     respond = undefined;
     await send.tap();
     while (!respond) await sleep(20);
     respond(200);
     await dialog.getByRole("status").waitFor();
     assert.equal(await dock.getAttribute("data-state"), "success");
-    await page.waitForFunction(() => document.querySelector('[data-mini-dotan] [data-pose="perching"]'));
+    assert.equal(await dock.getAttribute("data-edge"), "top");
   } finally {
     respond?.(503);
     await browser.close();
