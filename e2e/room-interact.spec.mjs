@@ -55,6 +55,7 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     assert.ok(dist(home, moved) > 40, `the ball moved (${dist(home, moved).toFixed(0)} px)`);
     await page.waitForSelector('[data-room-reset="shown"]', { timeout: 5000 });
     assert.equal(await attr(page, "station"), "overview", "dragging never opens a station");
+    assert.equal(await reset(page).locator("[data-room-reset-shine]").evaluate((el) => el.getAnimations().length), 0, "reduced motion skips the shine");
     const box = await reset(page).boundingBox();
     assert.ok(box.width >= 44 && box.height >= 44, "44 px target");
     assert.ok(box.x + box.width <= 1280 && box.x > 1280 - 80 && box.y < 80, "top-right corner");
@@ -63,6 +64,31 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 5000 });
     assert.ok(dist(home, await at(page, "ball")) < 3, "the ball is home again");
     assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Reset shines after a real drag and stops when reset", { timeout: 120000 }, async () => {
+  const { browser, page } = await launch({ width: 1280, height: 800, reducedMotion: "no-preference" });
+  try {
+    await openRoom(page);
+    await page.evaluate(() => {
+      const el = document.querySelector("[data-room-reset-shine]");
+      const animate = el.animate.bind(el);
+      el.animate = (...args) => {
+        el.dataset.sweeps = String(Number(el.dataset.sweeps || 0) + 1);
+        return animate(...args);
+      };
+    });
+    assert.equal(await reset(page).getAttribute("data-room-reset"), "hidden");
+    assert.equal(await page.locator("[data-room-reset-shine]").getAttribute("data-sweeps"), null);
+    await drag(page, await at(page, "ball"), [180, -45]);
+    await page.waitForSelector('[data-room-reset="shown"]');
+    await page.waitForSelector("[data-room-reset-shine][data-sweeps]", { state: "attached", timeout: 3000 });
+    await reset(page).click();
+    await page.waitForSelector('[data-room-reset="hidden"]');
+    assert.equal(await page.locator("[data-room-reset-shine]").evaluate((el) => el.getAnimations().length), 0);
   } finally {
     await browser.close();
   }
