@@ -261,8 +261,8 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
   useFrame(({ camera, size }) => {
     const el = panel.current;
     if (!el || !station) return;
-    // CameraRig has turned the camera; project with the new matrix before the renderer.
-    camera.updateMatrixWorld();
+    // Rotation requires a current matrix for the computer; keep the other stations on their established projection cadence.
+    if (station === "computer") camera.updateMatrixWorld();
     const s = surfaceFor(station, size.width, size.height);
     const n = new THREE.Vector3(...s.normal);
     const up = new THREE.Vector3(...s.up);
