@@ -31,7 +31,8 @@ jobs:
 
   e2e-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # Allow the full browser suite to finish on slower hosted runners.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
