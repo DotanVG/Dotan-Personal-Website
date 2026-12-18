@@ -115,6 +115,12 @@ test("arcade picker shows every tile without scrolling at 844x390, and the game 
       const picker = document.querySelector('[data-room-panel="arcade"] ul');
       return !!picker && picker.getBoundingClientRect().height > 100;
     });
+    // The tiles size from the list's height (cqh), which software GL can deliver a frame later
+    // than the list itself. Wait for every tile to have a real box; a lasting crop still fails below.
+    await page.waitForFunction(() => {
+      const tiles = [...document.querySelectorAll('[data-room-panel="arcade"] ul button')];
+      return tiles.length === 4 && tiles.every((el) => el.getBoundingClientRect().width >= 120);
+    }, null, { timeout: 15000 }).catch(() => {});
     const fit = await list.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight, scrollW: el.scrollWidth, clientW: el.clientWidth, ...el.getBoundingClientRect().toJSON() }));
     assert.ok(fit.scroll <= fit.client, `picker list clips (scrollHeight ${fit.scroll} > clientHeight ${fit.client})`);
     assert.ok(fit.scrollW <= fit.clientW, `picker list scrolls sideways (scrollWidth ${fit.scrollW} > clientWidth ${fit.clientW})`);
