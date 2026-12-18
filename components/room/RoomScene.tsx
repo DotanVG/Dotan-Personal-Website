@@ -248,7 +248,6 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
 const corner = new THREE.Vector3();
 /** Pins the open panel to the station surface's on-screen rectangle. */
 function PanelTracker({ station, panel, picker = false, embedded = false, roomClean }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null>; picker?: boolean; embedded?: boolean; roomClean?: React.RefObject<HTMLButtonElement | null> }) {
-  const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
   const safeTop = useRef(12);
@@ -259,9 +258,11 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
     // Live embeds render on demand. Reproject after committed size/layout, not during the prior render.
     if (embedded) invalidate();
   }, [size.width, size.height, embedded, roomClean, invalidate]);
-  useFrame(() => {
+  useFrame(({ camera, size }) => {
     const el = panel.current;
     if (!el || !station) return;
+    // CameraRig has turned the camera; project with the new matrix before the renderer.
+    camera.updateMatrixWorld();
     const s = surfaceFor(station, size.width, size.height);
     const n = new THREE.Vector3(...s.normal);
     const up = new THREE.Vector3(...s.up);
@@ -280,7 +281,6 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
       : station === "computer"
         ? computerPanelRect(x0, y0, x1, y1, size.width, size.height)
         : raw;
-    if (station === "computer") el.dataset.deskOrientation = computerPortrait(size.width, size.height) ? "portrait" : "landscape";
     const r = embedded ? embedChromeRect(screen, size.height, safeTop.current, station === "arcade") : screen;
     el.style.width = `${r.width}px`;
     if (station === "arcade") {
@@ -294,6 +294,11 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
       el.style.setProperty("--arcade-game-height", `${game.height}px`);
       el.style.transform = "translate(var(--arcade-left), var(--arcade-active-top))";
       el.style.height = "var(--arcade-active-height)";
+    } else if (station === "computer") {
+      el.style.setProperty("--desk-active-top", `${r.top}px`);
+      el.style.transform = `translateX(${r.left}px)`;
+      el.style.height = `${r.height}px`;
+      el.dataset.deskOrientation = computerPortrait(size.width, size.height) ? "portrait" : "landscape";
     } else {
       el.style.transform = `translate(${r.left}px, ${r.top}px)`;
       el.style.height = `${r.height}px`;
@@ -320,29 +325,27 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
 
 /** Fit the existing desk DOM onto the physical monitor in perspective, without remounting it. */
 function DeskMonitorTracker({ active, unlocked, panel }: { active: boolean; unlocked: boolean; panel: React.RefObject<HTMLDivElement | null> }) {
-  const viewport = useRef<{ width: number; height: number } | null>(null);
+  const viewport = useRef<{ width: number; height: number; portrait: boolean } | null>(null);
   const projection = useMemo(() => ({ matrix: new THREE.Matrix4(), a: new THREE.Vector4(), b: new THREE.Vector4(), c: new THREE.Vector4() }), []);
   useFrame(({ camera, size }) => {
     const el = panel.current;
     if (!el) return;
+    const portrait = computerPortrait(size.width, size.height);
     if (active) {
       // The preceding PanelTracker has just laid this out; preserve the exact viewport on exit.
-      viewport.current = { width: parseFloat(el.style.width), height: parseFloat(el.style.height) };
+      viewport.current = { width: parseFloat(el.style.width), height: parseFloat(el.style.height), portrait };
       el.dataset.deskPosition = "active";
       return;
     }
     const { center: [x, y, z], w, h } = surfaceFor("computer", size.width, size.height);
-    // The idle portrait needs a nominal rendering size before the desk first opens.
-    // Once open, keep the actual viewport so a live workspace never reflows in the overview.
-    const box = unlocked && viewport.current?.width && viewport.current.height ? viewport.current : { width: 620 * w / Math.max(w, h), height: 620 * h / Math.max(w, h) };
-    if (!box?.width || !box.height) {
-      delete el.dataset.deskPosition;
-      return;
-    }
-    if (box !== viewport.current) {
-      el.style.width = `${box.width}px`;
-      el.style.height = `${box.height}px`;
-    }
+    // Keep the last viewport on exit; if the physical monitor pivots in Overview,
+    // reflow the same DOM at the swapped dimensions rather than stretching or remounting it.
+    const saved = viewport.current;
+    const box = unlocked && saved?.width && saved.height
+      ? (saved.portrait === portrait ? saved : { width: saved.height, height: saved.width })
+      : { width: 620 * w / Math.max(w, h), height: 620 * h / Math.max(w, h) };
+    if (parseFloat(el.style.width) !== box.width) el.style.width = `${box.width}px`;
+    if (parseFloat(el.style.height) !== box.height) el.style.height = `${box.height}px`;
     camera.updateMatrixWorld();
     const { matrix, a, b, c } = projection;
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -373,6 +376,7 @@ function DeskMonitorTracker({ active, unlocked, panel }: { active: boolean; unlo
         [c.x / c.w, c.y / c.w],
       ], box.width, box.height);
     }
+    el.dataset.deskOrientation = portrait ? "portrait" : "landscape";
     el.dataset.deskPosition = "preview";
   });
   return null;
