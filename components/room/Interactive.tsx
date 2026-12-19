@@ -654,6 +654,7 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
   const tear = (s: LampSim) => {
     if (s.torn) return;
     s.torn = true;
+    useRoom.getState().breakLamp(LAMPS[sims.indexOf(s)].id);
     roomAudio.breakage(LAMPS[sims.indexOf(s)].id, "snap");
     onTorn(LAMPS[sims.indexOf(s)].station, true);
     s.grab = null;
@@ -677,6 +678,7 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
 
   const shatter = (s: LampSim, at: THREE.Vector3) => {
     s.glass = false;
+    useRoom.getState().breakLamp(LAMPS[sims.indexOf(s)].id);
     roomAudio.breakage(LAMPS[sims.indexOf(s)].id, "shatter");
     s.shardT = 0;
     s.shards = Array.from({ length: SHARDS }, () => {

@@ -442,6 +442,13 @@ function QualityGovernor({ quality, onChange, paused }: { quality: Quality; onCh
 function RoomExperience({ fonts }: { fonts: Fonts }) {
   const reduced = useReducedMotion();
   const [quality, setQuality] = useState<Quality>(() => initialQuality());
+  // WebKit can blank an already-rendered WebGL canvas when a quality change
+  // resizes its preserved drawing buffer. Keep its initial DPR; the governor
+  // still lowers scene detail, and orientation can still resize the canvas.
+  const [fixedBufferQuality] = useState(() =>
+    /Apple/i.test(navigator.vendor) || /iPhone|iPad|iPod/i.test(navigator.userAgent) ? quality : null,
+  );
+  const bufferQuality = fixedBufferQuality ?? quality;
   const [travel, moveRoom] = useReducer(roomTravel, initialTravel);
   const station = travel.target;
   const open = travel.open;
@@ -933,6 +940,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const depthInput = useRef<HTMLDivElement>(null);
   const paused = (!!game && !scrubStation) || hidden;
   const dragging = useRoom((s) => s.dragging);
+  const discoActive = useRoom((s) => s.brokenLamps.length === LAMPS.length);
   // Outline glow on hover or keyboard focus, but not around a station that is already open.
   const resetShown = changed && !showPanel;
   const resetShine = useRef<HTMLSpanElement>(null);
@@ -997,6 +1005,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       data-open={open ? "true" : "false"}
       data-settled={settled ? "true" : "false"}
       data-quality={quality}
+      data-room-disco={discoActive}
       data-ready={ready ? "true" : "false"}
       data-glow={glow ?? "none"}
     >
@@ -1006,7 +1015,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           key={canvasKey}
           className="z-10"
           shadows={quality === "high" ? "soft" : false}
-          dpr={quality === "high" ? [1, 2] : quality === "low" ? [1, 1.5] : 1}
+          dpr={bufferQuality === "high" ? [1, 2] : bufferQuality === "low" ? [1, 1.5] : 1}
           // preserveDrawingBuffer: the liquid glass controls read this canvas (RoomGlass) on their own frames.
           gl={{ antialias: quality !== "minimal", powerPreference: "high-performance", stencil: false, preserveDrawingBuffer: true }}
           camera={{ fov: FOV, near: 0.05, far: 40, position: [0, 2, 4] }}

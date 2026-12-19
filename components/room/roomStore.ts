@@ -15,6 +15,8 @@ type RoomState = {
   extendBoardStroke: (point: BoardPoint) => void;
   /** Objects that differ from the initial room (moved props, torn or swinging lamps). */
   changed: Record<string, true>;
+  brokenLamps: readonly string[];
+  breakLamp: (id: string) => void;
   setChanged: (id: string, changed: boolean) => void;
   /** Bumped by the reset control; every object animates home when it changes. */
   resetAt: number;
@@ -29,6 +31,11 @@ type RoomState = {
 
 export const useRoom = create<RoomState>((set, get) => ({
   changed: {},
+  brokenLamps: [],
+  breakLamp: (id) => {
+    const lamps = get().brokenLamps;
+    if (!lamps.includes(id)) set({ brokenLamps: [...lamps, id] });
+  },
   setChanged: (id, changed) => {
     const cur = get().changed;
     if (!!cur[id] === changed) return;
@@ -57,7 +64,7 @@ export const useRoom = create<RoomState>((set, get) => ({
   reset: () => set((state) => {
     const changed = { ...state.changed };
     delete changed.whiteboardInk;
-    return { resetAt: state.resetAt + 1, changed, boardStrokes: [], boardDrawing: false };
+    return { resetAt: state.resetAt + 1, changed, brokenLamps: [], boardStrokes: [], boardDrawing: false };
   }),
   dragging: false,
   setDragging: (dragging) => set({ dragging }),
