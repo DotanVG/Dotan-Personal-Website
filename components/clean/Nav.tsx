@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { cn } from "@/lib/cn";
 import { ModeToggle } from "@/components/mode/ModeToggle";
@@ -18,6 +18,7 @@ export function Nav() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState<string>("");
+  const menuButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -45,6 +46,12 @@ export function Nav() {
 
   return (
     <header
+      onKeyDown={(event) => {
+        if (!open || event.key !== "Escape") return;
+        event.preventDefault();
+        setOpen(false);
+        menuButton.current?.focus();
+      }}
       className={cn(
         "fixed inset-x-0 top-0 z-40 transition-all duration-500",
         scrolled
@@ -103,21 +110,46 @@ export function Nav() {
           <ModeToggle />
           <ThemeToggle />
           <button
+            ref={menuButton}
             type="button"
             onClick={() => setOpen((o) => !o)}
             aria-label="Toggle menu"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-line transition-colors hover:bg-canvas-raised lg:hidden"
+            aria-expanded={open}
+            aria-controls="clean-mobile-menu"
+            className={cn(
+              "inline-flex size-11 shrink-0 items-center justify-center rounded-full border transition-colors hover:bg-canvas-raised focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none lg:hidden",
+              open ? "border-ink/25 bg-canvas-raised" : "border-line",
+            )}
           >
-            <span aria-hidden className="text-lg leading-none">
-              {open ? "×" : "≡"}
+            <span aria-hidden className="relative grid size-5 place-items-center">
+              <span data-menu-bar="top" className={cn(
+                "absolute h-0.5 w-[18px] rounded-full bg-current transition-transform duration-300 ease-out motion-reduce:transition-none",
+                open ? "translate-y-0 rotate-45" : "-translate-y-1.5",
+              )} />
+              <span data-menu-bar="middle" className={cn(
+                "absolute h-0.5 w-[18px] rounded-full bg-current transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none",
+                open ? "scale-x-0 opacity-0" : "scale-x-75 opacity-100",
+              )} />
+              <span data-menu-bar="bottom" className={cn(
+                "absolute h-0.5 w-[18px] rounded-full bg-current transition-transform duration-300 ease-out motion-reduce:transition-none",
+                open ? "translate-y-0 -rotate-45" : "translate-y-1.5",
+              )} />
             </span>
           </button>
         </div>
       </nav>
 
-      {open && (
-        <div className="border-t border-line/70 bg-canvas/95 backdrop-blur lg:hidden">
-          <div className="mx-auto flex max-w-page flex-col gap-1 px-4 py-3">
+      <div
+        id="clean-mobile-menu"
+        inert={!open}
+        aria-hidden={!open}
+        className={cn(
+          "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none lg:hidden",
+          open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="mx-auto flex max-w-page flex-col gap-1 border-t border-line/70 bg-canvas/95 px-4 py-3 backdrop-blur">
             {links.map((l) => (
               <Link
                 key={l.href}
@@ -130,7 +162,7 @@ export function Nav() {
             ))}
           </div>
         </div>
-      )}
+      </div>
     </header>
   );
 }
