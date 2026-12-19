@@ -132,6 +132,13 @@ test("arcade picker shows every tile without scrolling at 844x390, and the game 
       assert.ok(Math.abs(b.width / b.height - 16 / 9) < 0.03, `tile ${i} is ${b.width.toFixed(0)}x${b.height.toFixed(0)}, not 16:9: its art is cropped`);
       assert.ok(b.width >= 120, `tile ${i} is only ${b.width.toFixed(0)} px wide`);
     }
+    const caption = panel.locator("[data-arcade-play-caption]");
+    assert.match(await caption.textContent(), /play Count Dawn/i);
+    assert.ok((await caption.boundingBox()).y >= Math.max(...boxes.map((b) => b.bottom)) - 0.5, "caption is below the tiles");
+    assert.equal(await panel.getByRole("option", { name: "Count Dawn", exact: true }).count(), 1);
+    assert.equal(await tiles.locator("span.sr-only").count(), 4, "artwork has no visible title overlay");
+    await tiles.first().press("ArrowRight");
+    assert.match(await caption.textContent(), /play BeatEmPie/i);
     await tiles.first().click();
     const frame = page.locator("iframe");
     await frame.waitFor();
