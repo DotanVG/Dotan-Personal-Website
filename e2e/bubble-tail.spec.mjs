@@ -485,3 +485,30 @@ test("drag closes only the contact bubble; next tap opens at the current corner 
     } finally { await browser.close(); }
   }
 });
+
+for (const mobile of [false, true]) {
+  test(`Mini Dotan toggles the contact card on repeated ${mobile ? "taps" : "clicks"}`, { timeout: 120_000 }, async () => {
+    const { browser, page } = await launch({
+      width: mobile ? 390 : 1280,
+      height: mobile ? 844 : 800,
+      mobile,
+      reducedMotion: "reduce",
+    });
+    try {
+      await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+      const pet = page.locator("[data-mini-dotan] button[aria-controls='mini-dotan-contact']");
+      const card = page.locator("[data-contact-card]");
+      const activate = () => mobile ? pet.tap() : pet.click();
+      await activate();
+      await card.waitFor({ state: "visible" });
+      assert.equal(await pet.getAttribute("aria-expanded"), "true");
+      await activate();
+      await card.waitFor({ state: "hidden" });
+      assert.equal(await pet.getAttribute("aria-expanded"), "false");
+      await activate();
+      await card.waitFor({ state: "visible" });
+    } finally {
+      await browser.close();
+    }
+  });
+}

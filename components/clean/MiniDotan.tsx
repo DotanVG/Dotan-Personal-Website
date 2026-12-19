@@ -1333,8 +1333,12 @@ export function MiniDotan() {
               suppressClick.current = false;
               return;
             }
-            if (open || consentOn) {
+            if (consentOn) {
               placeBubbleNow.current(true);
+              return;
+            }
+            if (open) {
+              close();
               return;
             }
             setMessage("");
