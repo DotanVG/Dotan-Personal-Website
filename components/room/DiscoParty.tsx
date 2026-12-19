@@ -11,7 +11,7 @@ const RADIUS = 0.29;
 const CENTER_Z = -0.72;
 const COLORS = ["#68baff", "#ff80db", "#dcecff", "#c2a2ff"];
 const SPECKLES = 128;
-const MOUNTS = [-1.18, 1.18];
+const MOUNTS = [-0.94, 0.94];
 const shades = ["#b5c8dd", "#eef7ff", "#83a9c5", "#d1bdde", "#91a0ba"];
 
 function surfaceMap() {
@@ -88,7 +88,7 @@ function DiscoRig({ reduced, bounds }: { reduced: boolean; bounds: readonly [num
     const cy = height - 0.93 * br;
     ball.current.position.y = cy;
     spin.current.rotation.y = rotation;
-    fixtures.current.position.y = height - 0.47 * fr;
+    fixtures.current.position.y = height - 0.78 * fr;
     for (let i = 0; i < MOUNTS.length; i++) {
       const light = lights.current[i];
       if (!light) continue;
@@ -168,8 +168,8 @@ function DiscoRig({ reduced, bounds }: { reduced: boolean; bounds: readonly [num
     <group ref={fixtures} position={[0, height, CENTER_Z]} name="disco-fixtures">
       {MOUNTS.map((x, i) => <group key={x} position={[x, 0, 0]}>
         <spotLight ref={light => { lights.current[i] = light; }} target={spots[i]} color={COLORS[i]} distance={7} penumbra={0.82} angle={0.42} decay={2} />
-        <mesh position-y={0.25} raycast={ignoreRay}>
-          <cylinderGeometry args={[0.025, 0.025, 0.52, 8]} />
+        <mesh position-y={0.4} raycast={ignoreRay}>
+          <cylinderGeometry args={[0.025, 0.025, 0.82, 8]} />
           <meshStandardMaterial color="#333543" metalness={0.6} roughness={0.45} />
         </mesh>
         <group rotation-z={x < 0 ? 0.33 : -0.33}>
