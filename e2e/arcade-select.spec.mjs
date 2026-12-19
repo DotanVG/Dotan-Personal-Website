@@ -212,7 +212,8 @@ function deselectPaint(el) {
   };
 }
 
-test("chromium: hovered tile has no cyan border and keyboard deselect is immediate", { timeout: 180000 }, async () => {
+// Allow software-rendered CI time for all ten real keyboard cycles; individual paint assertions are unchanged.
+test("chromium: hovered tile has no cyan border and keyboard deselect is immediate", { timeout: 300000 }, async () => {
   const { browser, page, logs } = await launch({ browserName: "chromium", width: 1280, height: 800 });
   try {
     await openRoom(page);
