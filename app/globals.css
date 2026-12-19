@@ -457,8 +457,16 @@ body:has([data-board-ink][data-cursor="marker"]:hover) [data-site-cursor] {
   --arcade-active-height: var(--arcade-picker-height, 0px);
 }
 [data-arcade-view="game"] {
-  --arcade-active-top: var(--arcade-game-top, 0px);
-  --arcade-active-height: var(--arcade-game-height, 0px);
+  /* Update before the first canvas resize frame, even with a paused game. */
+  --arcade-dock-height: 84px;
+  --arcade-free-height: max(0px, calc(100dvh - var(--arcade-dock-height)));
+  --arcade-active-left: clamp(0px, var(--arcade-left, 0px), max(0px, calc(100dvw - var(--arcade-layout-width, 0px))));
+  --arcade-active-top: min(var(--arcade-game-top, 0px), max(0px, calc(var(--arcade-free-height) - 48px)));
+  --arcade-active-height: min(var(--arcade-game-height, 0px), max(0px, calc(var(--arcade-free-height) - var(--arcade-active-top))));
+  max-width: 100dvw;
+}
+@media (max-height: 499px) {
+  [data-arcade-view="game"] { --arcade-dock-height: 60px; }
 }
 
 /* Game-select frame. The thick cyan edge belongs only to the selected tile.
