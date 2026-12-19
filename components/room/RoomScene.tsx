@@ -14,6 +14,7 @@ import { hasPanelPerspective, insetAffinePanel } from "./deskProjection";
 import dynamic from "next/dynamic";
 import { createQualityGovernor, gpuTier, type Quality } from "./quality";
 import { Room, type Fonts } from "./Room";
+import { alignScreenAperture, rectQuad, ScreenAperture, ScreenDepthInput, transformedQuad } from "./ScreenDepth";
 import type { Game } from "./games";
 import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
@@ -254,17 +255,18 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
   const safeTop = useRef(12);
+  const aperture = useRef<THREE.Mesh>(null);
   useLayoutEffect(() => {
     safeTop.current = size.width < 640 && roomClean?.current
       ? Math.max(12, Math.ceil(roomClean.current.getBoundingClientRect().bottom) + 6)
-      : 12;
+      : station === "arcade" && size.height < 500 && size.width > size.height ? 4 : 12;
     // Live embeds render on demand. Reproject after committed size/layout, not during the prior render.
     if (embedded) invalidate();
-  }, [size.width, size.height, embedded, roomClean, invalidate, playControls]);
+  }, [size.width, size.height, embedded, roomClean, station, invalidate, playControls]);
   useFrame(({ camera, size }) => {
     const el = panel.current;
     if (!el || !station) return;
-    // Rotation requires a current matrix for the computer; keep the other stations on their established projection cadence.
+    // Keep non-computer stations on their established projection cadence.
     if (station === "computer") camera.updateMatrixWorld();
     const s = surfaceFor(station, size.width, size.height);
     const n = new THREE.Vector3(...s.normal);
@@ -291,12 +293,16 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       // commit as the iframe, rather than painting it in the old picker shell.
       const game = embedChromeRect(screen, size.height, safeTop.current, true);
       el.style.setProperty("--arcade-left", `${screen.left}px`);
+      el.style.setProperty("--arcade-layout-width", `${screen.width}px`);
       el.style.setProperty("--arcade-picker-top", `${screen.top}px`);
       el.style.setProperty("--arcade-picker-height", `${screen.height}px`);
       el.style.setProperty("--arcade-game-top", `${game.top}px`);
       el.style.setProperty("--arcade-game-height", `${game.height}px`);
-      el.style.transform = "translate(var(--arcade-left), var(--arcade-active-top))";
+      el.style.transform = "translate(var(--arcade-active-left, var(--arcade-left)), var(--arcade-active-top))";
       el.style.height = "var(--arcade-active-height)";
+      // The cabinet glass is in front of the recessed CRT and its side trim,
+      // but still behind the deck's raised joystick and buttons.
+      alignScreenAperture(aperture.current, camera, size, s, rectQuad(embedded ? el.getBoundingClientRect() : screen), 0.06);
     } else if (station === "computer") {
       el.style.setProperty("--desk-active-top", `${r.top}px`);
       el.style.transform = `translateX(${r.left}px)`;
@@ -324,24 +330,35 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       el.style.setProperty("--cabinet-controls-visible", "visible");
     }
   });
-  return null;
+  return station === "arcade" ? <ScreenAperture mesh={aperture} /> : null;
 }
 
 /** Fit the existing desk DOM onto the physical monitor in perspective, without remounting it. */
-function DeskMonitorTracker({ active, unlocked, panel }: { active: boolean; unlocked: boolean; panel: React.RefObject<HTMLDivElement | null> }) {
+function DeskMonitorTracker({ active, unlocked, visible, panel }: { active: boolean; unlocked: boolean; visible: boolean; panel: React.RefObject<HTMLDivElement | null> }) {
   const viewport = useRef<{ width: number; height: number; portrait: boolean } | null>(null);
+  const aperture = useRef<THREE.Mesh>(null);
   const projection = useMemo(() => ({ matrix: new THREE.Matrix4(), a: new THREE.Vector4(), b: new THREE.Vector4(), c: new THREE.Vector4() }), []);
   useFrame(({ camera, size }) => {
     const el = panel.current;
+    if (aperture.current) aperture.current.visible = false;
     if (!el) return;
+    if (!visible) {
+      delete el.dataset.deskPosition;
+      return;
+    }
+    const surface = surfaceFor("computer", size.width, size.height);
     const portrait = computerPortrait(size.width, size.height);
+    el.dataset.deskOrientation = portrait ? "portrait" : "landscape";
     if (active) {
       // The preceding PanelTracker has just laid this out; preserve the exact viewport on exit.
       viewport.current = { width: parseFloat(el.style.width), height: parseFloat(el.style.height), portrait };
       el.dataset.deskPosition = "active";
+      // Read the active CSS clamp as well as the projection; the dock can shorten the panel.
+      const rect = el.getBoundingClientRect();
+      if (rect.width && rect.height) alignScreenAperture(aperture.current, camera, size, surface, rectQuad(rect));
       return;
     }
-    const { center: [x, y, z], w, h } = surfaceFor("computer", size.width, size.height);
+    const { center: [x, y, z], w, h } = surface;
     // Keep the last viewport on exit; if the physical monitor pivots in Overview,
     // reflow the same DOM at the swapped dimensions rather than stretching or remounting it.
     const saved = viewport.current;
@@ -380,10 +397,11 @@ function DeskMonitorTracker({ active, unlocked, panel }: { active: boolean; unlo
         [c.x / c.w, c.y / c.w],
       ], box.width, box.height);
     }
-    el.dataset.deskOrientation = portrait ? "portrait" : "landscape";
     el.dataset.deskPosition = "preview";
+    // Use the same projected shape for WebKit's inset affine fallback as for native perspective.
+    alignScreenAperture(aperture.current, camera, size, surface, transformedQuad(el.style.transform, box.width, box.height));
   });
-  return null;
+  return <ScreenAperture mesh={aperture} />;
 }
 
 /**
@@ -911,6 +929,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
 
   const scrubStation = slide === null ? null : STATIONS[slide];
   const deskInteractive = deskActive && !scrubStation;
+  const depthInputActive = deskInteractive || (arcadeActive && !scrubStation);
+  const depthInput = useRef<HTMLDivElement>(null);
   const paused = (!!game && !scrubStation) || hidden;
   const dragging = useRoom((s) => s.dragging);
   // Outline glow on hover or keyboard focus, but not around a station that is already open.
@@ -928,9 +948,11 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       data-ready={ready ? "true" : "false"}
       data-glow={glow ?? "none"}
     >
+      <div ref={depthInput} className={cn("absolute inset-0 z-0", !depthInputActive && "pointer-events-none")} style={{ touchAction: "pinch-zoom" }} />
       <SceneBoundary key={`b${canvasKey}`} onRetry={retry}>
         <Canvas
           key={canvasKey}
+          className="z-10"
           shadows={quality === "high" ? "soft" : false}
           dpr={quality === "high" ? [1, 2] : quality === "low" ? [1, 1.5] : 1}
           // preserveDrawingBuffer: the liquid glass controls read this canvas (RoomGlass) on their own frames.
@@ -938,7 +960,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           camera={{ fov: FOV, near: 0.05, far: 40, position: [0, 2, 4] }}
           data-room-canvas
           // The room owns overview gestures; an open station leaves native page pinch alone.
-          style={{ touchAction: station === null ? "none" : "pinch-zoom" }}
+          style={{ touchAction: station === null ? "none" : "pinch-zoom", pointerEvents: depthInputActive ? "none" : "auto" }}
           frameloop={!compiled ? "never" : paused ? "demand" : "always"}
           onCreated={({ gl, scene, camera }) => {
             gl.toneMappingExposure = 1.1;
@@ -974,9 +996,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         >
           <CameraRig station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
-          <PanelTracker station={arcadeActive ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} playControls={cabinetReady} embedded={!!arcadeGame} roomClean={roomClean} />
+          <PanelTracker station={arcadeActive && !scrubStation ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} playControls={cabinetReady} embedded={!!arcadeGame} roomClean={roomClean} />
           <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} roomClean={roomClean} />
-          <DeskMonitorTracker active={deskInteractive} unlocked={deskUnlocked} panel={deskPanel} />
+          <DeskMonitorTracker active={deskInteractive} unlocked={deskUnlocked} visible={!arcadeActive} panel={deskPanel} />
+          <ScreenDepthInput active={depthInputActive} input={depthInput} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
           <Room quality={quality} fonts={fonts} reduced={reduced} touch={touch} hovered={hovered} focus={scrubStation ?? (touch ? station ?? glow : glow)} onHover={setHovered} onSelect={openStation} />
           <RoomGlassFollow busy={dragging} />
@@ -986,7 +1009,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       </SceneBoundary>
 
       {/* Vignette: cheap, CSS-only stand-in for a post-processing pass. */}
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(0,0,0,0.55)_100%)]" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(0,0,0,0.55)_100%)]" />
 
       {showPanel && station === "whiteboard" && (
         <div
@@ -1007,7 +1030,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         <div ref={arcadePanel} data-room-panel={arcadeActive ? "arcade" : undefined} data-arcade-view={arcadeGame ? "game" : "picker"}
           role="region" aria-label={STATION_LABEL.arcade} tabIndex={-1}
           hidden={!arcadeActive} inert={!arcadeActive || !!scrubStation}
-          className={cn("absolute left-0 top-0 z-20 outline-none", scrubStation && "invisible", arcadeActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
+          className={cn("absolute left-0 top-0 z-[6] outline-none", scrubStation && "invisible", arcadeActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
           style={{ width: 0, height: 0 }}>
           {arcadeGame ? (
             <>
@@ -1028,9 +1051,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         role="region"
         aria-label={STATION_LABEL.computer}
         tabIndex={-1}
+        hidden={arcadeActive}
         inert={!deskInteractive}
         aria-hidden={!deskInteractive || undefined}
-        className={cn("absolute left-0 top-0 origin-top-left overflow-hidden outline-none", deskInteractive ? "z-20" : "pointer-events-none z-10")}
+        className={cn("absolute left-0 top-0 z-[5] origin-top-left overflow-hidden outline-none", !deskInteractive && "pointer-events-none")}
         style={{ width: 0, height: 0 }}
       >
         {deskUnlocked ? (
@@ -1132,7 +1156,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
 
       <RoomAudio shown={station === null && ready} offset={changed && !showPanel} />
 
-      {/* Reset (STEVE-SPEC §2): only once something in the room changed, never over a station panel. */}
+      {/* Reset (STEVE-SPEC ┬º2): only once something in the room changed, never over a station panel. */}
       <button
         type="button"
         onClick={() => { resetRoom(); setDeskProject(null); setDeskUnlocked(false); stopArcade(); overview(); }}
@@ -1158,12 +1182,12 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         <p data-room-hint className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/70 max-sm:top-[calc(max(12px,env(safe-area-inset-top))+52px)] max-sm:px-3 [@media(max-height:420px)]:hidden">
           {touch ? (
             <>
-              Tap a station · Pinch to zoom
+              Tap a station ┬╖ Pinch to zoom
               {/* Only where the overview crops the room (see overviewYawLimit) does a drag turn it. */}
-              <span className="hidden [@media(max-aspect-ratio:3/2)]:inline"> · Drag to look around</span>
+              <span className="hidden [@media(max-aspect-ratio:3/2)]:inline"> ┬╖ Drag to look around</span>
             </>
           ) : (
-            "Click a station · ← → to move · Enter to open · Esc to step back"
+            "Click a station ┬╖ ΓåÉ ΓåÆ to move ┬╖ Enter to open ┬╖ Esc to step back"
           )}
         </p>
       )}
@@ -1185,11 +1209,12 @@ function DebugProbe() {
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera);
   const scene = useThree((s) => s.scene);
+  const invalidate = useThree((s) => s.invalidate);
   const size = useThree((s) => s.size);
   useEffect(() => {
     if (process.env.MINI_DEBUG !== "1") return;
     const v = new THREE.Vector3();
-    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomLighting?: (id: StationId) => unknown };
+    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomLighting?: (id: StationId) => unknown; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
     w.__roomScreenOf = (name) => {
       const o = scene.getObjectByName(name);
       if (!o) return null;
@@ -1197,6 +1222,26 @@ function DebugProbe() {
       return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height];
     };
     w.__roomArcade = () => useRoom.getState().arcade;
+    // Local browser regression fixture: put the real ball on the same screen ray
+    // at two depths without depending on the timing of a simulated throw.
+    const home = new THREE.Vector3();
+    let displaced = false;
+    w.__roomScreenDepth = (id, placement) => {
+      const ball = scene.getObjectByName("ball");
+      if (!ball?.parent) return;
+      if (placement === "home") {
+        if (displaced) ball.position.copy(home);
+        displaced = false;
+      } else {
+        if (!displaced) home.copy(ball.position);
+        displaced = true;
+        const { center } = surfaceFor(id, size.width, size.height);
+        v.set(...center).sub(camera.position).normalize().multiplyScalar(placement === "front" ? -0.25 : 0.25);
+        v.add(new THREE.Vector3(...center));
+        ball.position.copy(ball.parent.worldToLocal(v));
+      }
+      invalidate();
+    };
     w.__roomLighting = (id) => {
       const pool = scene.getObjectByName("lamp-pool-" + id) as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | undefined;
       const rim = scene.getObjectByName("station-rim-" + id);
@@ -1206,7 +1251,7 @@ function DebugProbe() {
       return pool && { scale: pool.scale.x, opacity: pool.material.opacity, exposure: gl.toneMappingExposure, rim: rim?.visible,
         beam: beam?.visible ? beam.material.uniforms.strength.value : 0, anchor: anchor?.getWorldPosition(v).toArray(), fixture: fixture?.getWorldPosition(v).toArray() };
     };
-    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomLighting; };
-  }, [camera, gl, scene, size]);
+    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomLighting; delete w.__roomScreenDepth; };
+  }, [camera, gl, invalidate, scene, size]);
   return null;
 }

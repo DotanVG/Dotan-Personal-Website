@@ -329,6 +329,25 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
           }, kind);
           assert.ok(c && f && n && cleanBounds);
           assert.ok(c.y + c.height <= f.y + 1 && f.y + f.height <= n.y + 1, JSON.stringify({browserName,kind,width,c,f,n}));
+          if (kind === "arcade") {
+            // The previous projection can paint for one frame during a resize, even after
+            // another frame was measured correctly. Prove the CSS keeps that frame in bounds.
+            const staleGame = await station.evaluate((el) => {
+              const prior = el.getAttribute("style");
+              try {
+                el.style.width = "950px";
+                el.style.setProperty("--arcade-layout-width", "950px");
+                el.style.setProperty("--arcade-left", "100px");
+                el.style.setProperty("--arcade-game-height", "720px");
+                const f = el.querySelector("iframe").getBoundingClientRect();
+                const host = el.getBoundingClientRect();
+                const dock = document.querySelector('[aria-label="Room stations"]').getBoundingClientRect();
+                return { right: f.right, hostRight: host.right, bottom: f.bottom, hostBottom: host.bottom, dock: dock.top, width: innerWidth };
+              } finally { el.setAttribute("style", prior); }
+            });
+            assert.ok(staleGame.right <= staleGame.width + 1 && staleGame.hostRight <= staleGame.width + 1 &&
+              staleGame.bottom <= staleGame.dock + 1 && staleGame.hostBottom <= staleGame.dock + 1, JSON.stringify(staleGame));
+          }
           if (kind === "computer" && width === 844) {
             // Simulate one stale tall frame while viewport CSS has already rotated.
             // No iframe may paint on the dock while R3F waits for its resize frame.
