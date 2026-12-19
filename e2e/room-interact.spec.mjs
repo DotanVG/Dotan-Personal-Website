@@ -1324,6 +1324,25 @@ test("native screen content respects rendered depth on both stations", { timeout
         } else {
           await panel.getByRole("button", { name: "Open project", exact: true }).tap();
           const liveButton = deskFrame.contentFrame().getByRole("button", { name: "0", exact: true });
+          // Visibility can precede the new cross-origin frame's first stable input surface.
+          // Wait for navigation and stable frames, then require exactly one real touch.
+          await liveButton.waitFor();
+          await liveButton.evaluate(async (button) => {
+            const doc = button.ownerDocument;
+            if (doc.readyState !== "complete") {
+              await new Promise(resolve => doc.defaultView.addEventListener("load", resolve, { once: true }));
+            }
+            const win = doc.defaultView;
+            let same = 0;
+            let previous = "";
+            while (same < 6) {
+              await new Promise(resolve => win.requestAnimationFrame(resolve));
+              const r = button.getBoundingClientRect();
+              const fingerprint = [r.x, r.y, r.width, r.height, win.innerWidth, win.innerHeight].join();
+              same = fingerprint === previous ? same + 1 : 0;
+              previous = fingerprint;
+            }
+          });
           await liveButton.tap();
           await deskFrame.contentFrame().getByRole("button", { name: "1", exact: true }).waitFor();
           deskNode = await deskFrame.elementHandle();
