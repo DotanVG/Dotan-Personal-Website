@@ -391,7 +391,7 @@ test("closing the keyboard restores the bubble beside the pet", { timeout: 60000
   }
 });
 
-test("F4 revert: repeated pet taps keep the current popup open", { timeout: 60000 }, async () => {
+test("Repeated pet taps leave consent open and toggle contact without losing the draft", { timeout: 60000 }, async () => {
   const { browser, page } = await launch({ width: 390, height: 844, consent: "prompt" });
   try {
     await ready(page);
@@ -408,8 +408,11 @@ test("F4 revert: repeated pet taps keep the current popup open", { timeout: 6000
     await pet.click();
     const form = page.getByRole("dialog");
     await form.getByLabel("Name", { exact: true }).fill("Draft survives taps");
-    for (let i = 0; i < 3; i++) await pet.click();
-    assert.equal(await form.isVisible(), true);
+    await pet.click();
+    await form.waitFor({ state: "hidden" });
+    assert.deepEqual(await pet.boundingBox(), before, "closing contact does not move the pet");
+    await pet.click();
+    await form.waitFor({ state: "visible" });
     assert.equal(await form.getByLabel("Name", { exact: true }).inputValue(), "Draft survives taps");
     assert.deepEqual(await pet.boundingBox(), before);
   } finally {
@@ -483,5 +486,62 @@ test("drag closes only the contact bubble; next tap opens at the current corner 
       assert.equal(await name.inputValue(), "A retained draft");
       await page.screenshot({ path: path.join(OUT, `dot-207-${browserName}-contact.png`), scale: "css" });
     } finally { await browser.close(); }
+  }
+});
+
+for (const mobile of [false, true]) {
+  test(`Mini Dotan toggles the contact card on repeated ${mobile ? "taps" : "clicks"}`, { timeout: 120_000 }, async () => {
+    const { browser, page } = await launch({
+      width: mobile ? 390 : 1280,
+      height: mobile ? 844 : 800,
+      mobile,
+      reducedMotion: "reduce",
+    });
+    try {
+      await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+      const pet = page.locator("[data-mini-dotan] button[aria-controls='mini-dotan-contact']");
+      const card = page.locator("[data-contact-card]");
+      const activate = () => mobile ? pet.tap() : pet.click();
+      await activate();
+      await card.waitFor({ state: "visible" });
+      assert.equal(await pet.getAttribute("aria-expanded"), "true");
+      await activate();
+      await card.waitFor({ state: "hidden" });
+      assert.equal(await pet.getAttribute("aria-expanded"), "false");
+      await activate();
+      await card.waitFor({ state: "visible" });
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+
+test("Mini Dotan settings dots respond to tap without changing the target or the hidden avatar", { timeout: 90000 }, async () => {
+  const { browser, page } = await launch({ width: 390, height: 844, mobile: true });
+  try {
+    await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+    const gear = page.getByRole("button", { name: "Mini Dotan settings" });
+    const dots = gear.locator('span[aria-hidden="true"] > span');
+    await gear.waitFor();
+    assert.equal(await dots.count(), 3);
+    assert.ok((await gear.boundingBox()).width >= 44);
+    assert.equal(await gear.getAttribute("aria-expanded"), "false");
+    await gear.tap();
+    await page.getByRole("button", { name: /Quiet mode/ }).waitFor();
+    await page.waitForFunction(() => {
+      const middle = document.querySelector('[aria-label="Mini Dotan settings"] span[aria-hidden="true"] > span:nth-child(2)');
+      return middle && new DOMMatrixReadOnly(getComputedStyle(middle).transform).f < -3;
+    });
+    assert.equal(await gear.getAttribute("aria-expanded"), "true");
+    await gear.tap();
+    assert.equal(await gear.getAttribute("aria-expanded"), "false");
+    await gear.tap();
+    await page.getByRole("button", { name: "Hide Mini Dotan" }).tap();
+    const summon = page.getByRole("button", { name: "Show Mini Dotan" });
+    await summon.waitFor();
+    assert.equal(await summon.locator('span[aria-hidden="true"] > span').first().isVisible(), false);
+  } finally {
+    await browser.close();
   }
 });

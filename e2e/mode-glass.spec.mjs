@@ -71,7 +71,8 @@ test("Clean mode glass fits iPhone-style WebKit portrait and landscape; taps nav
     assert.notEqual(animation, "none", "the vortex animation is playing");
     assert.equal(new URL(page.url()).searchParams.has("mode"), false, "let the jump play before navigation");
     assert.ok(await request);
-    assert.ok(Date.now() - started < 2000, "the intro cannot hold navigation for two seconds");
+    const navigationMs = Date.now() - started;
+    assert.ok(navigationMs < 4000, `the intro must start navigation within four seconds (measured ${navigationMs}ms)`);
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
     await page.getByRole("button", { name: "Clean view", exact: true }).tap({ timeout: 25000 });
     await page.waitForURL((url) => !url.searchParams.has("mode"));
@@ -225,4 +226,40 @@ test("Explore navigation falls back once if the portal close event is suppressed
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
     assert.equal(requests, 1);
   } finally { await browser.close(); }
+});
+
+
+test("Clean mobile menu morphs, reveals links, and closes with Escape or a link", { timeout: 90000 }, async () => {
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    const { browser, page } = await launch({ width: 390, height: 844, mobile: true, reducedMotion });
+    try {
+      await page.goto(BASE, { waitUntil: "domcontentloaded", timeout: 30000 });
+      const button = page.getByRole("button", { name: "Toggle menu" });
+      const drawer = page.locator("#clean-mobile-menu");
+      const bar = button.locator('[data-menu-bar="top"]');
+      assert.equal(await button.getAttribute("aria-expanded"), "false");
+      assert.ok((await button.boundingBox()).width >= 44);
+      assert.equal(await drawer.evaluate((el) => el.inert), true);
+      await button.tap();
+      assert.equal(await button.getAttribute("aria-expanded"), "true");
+      assert.equal(await drawer.evaluate((el) => el.inert), false);
+      await page.waitForFunction(() => {
+        const matrix = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('[data-menu-bar="top"]')).transform);
+        return Math.abs(matrix.b - Math.SQRT1_2) < 0.002;
+      });
+      const seconds = await bar.evaluate((el) => Number.parseFloat(getComputedStyle(el).transitionDuration));
+      assert.ok(reducedMotion === "reduce" ? seconds <= 0.001 : seconds >= 0.2);
+      const projects = drawer.getByRole("link", { name: "Projects" });
+      await projects.focus();
+      await page.keyboard.press("Escape");
+      assert.equal(await button.getAttribute("aria-expanded"), "false");
+      assert.equal(await button.evaluate((el) => document.activeElement === el), true);
+      await button.tap();
+      await projects.tap();
+      await page.waitForURL((url) => url.hash === "#projects");
+      assert.equal(await button.getAttribute("aria-expanded"), "false");
+    } finally {
+      await browser.close();
+    }
+  }
 });

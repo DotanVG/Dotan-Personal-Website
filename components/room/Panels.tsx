@@ -19,12 +19,15 @@ import { useRoom } from "./roomStore";
 import { WhiteboardMarker } from "./WhiteboardMarker";
 import githubCard from "./GitHubCard.module.css";
 
+const cabinetCaption = "shrink-0 text-center text-[clamp(11px,2.4cqw,20px)] font-bold uppercase tracking-[0.3em] text-[#3ae8ff] [text-shadow:0_0_12px_#3ae8ff]";
+
 const RepoReadme = dynamic(() => import("./RepoReadme"));
 
 const years = (start: string, end: string) => (start === end ? start : `${start} – ${end}`);
 
 export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
   const [selected, setSelected] = useState(0);
+  const [failedArt, setFailedArt] = useState<Set<string>>(() => new Set());
   const list = useRef<HTMLUListElement>(null);
   const tiles = useRef<(HTMLButtonElement | null)[]>([]);
   const setArcade = useRoom((st) => st.setArcade);
@@ -52,7 +55,7 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
   return (
     <>
     <div className="flex h-full w-full flex-col overflow-hidden rounded-[2.5%] bg-[#07060d] p-[3%] font-mono text-white">
-      <h2 className="text-center text-[clamp(12px,2.4cqw,20px)] font-bold uppercase tracking-[0.3em] text-[#3ae8ff] [text-shadow:0_0_12px_#3ae8ff]">
+      <h2 className={cabinetCaption}>
         Select a game
       </h2>
       {/* The list is a size container: tiles stay 16:9 and shrink to its height when it is
@@ -74,6 +77,7 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
       >
         {games.map((g, i) => {
           const tile = cabinetTileSelection(i, selected);
+          const art = g.image && !failedArt.has(g.url) ? g.image : null;
           // At most 85cqh wide: two 16:9 rows plus the 2.5% gap fill 2 × 85 × 9/16 + 2.5 ≈ 98% of the height.
           return (
             <li key={g.url} role="presentation" className="w-full max-w-[85cqh] odd:justify-self-end even:justify-self-start">
@@ -93,14 +97,10 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
                 onPointerCancel={() => press("Space", false)}
                 className="arcade-game-tile group relative block aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#2b1055] to-[#0b6e78] text-left outline-none"
               >
-                {g.image ? (
-                  <Image src={g.image.src} alt="" fill sizes="(min-width: 1024px) 32vw, 45vw" className="object-cover opacity-90 transition group-hover:scale-[1.03] group-hover:opacity-100 group-focus-visible:opacity-100" />
-                ) : (
-                  <span aria-hidden className="absolute inset-0 grid place-items-center text-[clamp(16px,4cqw,40px)] font-bold tracking-wide text-white/90 [text-shadow:0_0_18px_#3ae8ff]">
-                    {g.title}
-                  </span>
+                {art && (
+                  <Image src={art.src} alt="" fill sizes="(min-width: 1024px) 32vw, 45vw" onError={() => setFailedArt((prev) => new Set(prev).add(g.url))} className="object-cover opacity-90 transition group-hover:scale-[1.03] group-hover:opacity-100 group-focus-visible:opacity-100" />
                 )}
-                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pb-2 pt-6 font-bold">
+                <span className={art ? "sr-only" : "absolute inset-0 grid place-items-center px-1 text-center text-[clamp(10px,2.4cqw,20px)] font-bold tracking-wide text-white/90 [text-shadow:0_0_18px_#3ae8ff]"}>
                   {g.title}
                 </span>
               </button>
@@ -108,6 +108,9 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
           );
         })}
       </ul>
+      <p data-arcade-play-caption aria-hidden className={cn(cabinetCaption, "mt-[1%] truncate tracking-[0.22em]")}>
+        Play {games[selected].title}
+      </p>
     </div>
     <ArcadePickerControls move={(direction) => setSelected((i) => movePicker(i, direction, games.length))} press={press} confirm={() => onPick(games[selected])} />
     </>
