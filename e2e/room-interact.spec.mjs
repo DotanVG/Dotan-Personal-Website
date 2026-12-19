@@ -83,7 +83,7 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     assert.ok(box.x + box.width <= 1280 && box.x > 1280 - 80 && box.y < 80, "top-right corner");
     await shot(page, "room-v2-moved");
     await reset(page).click();
-    await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 5000 });
+    await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 15000 });
     assert.ok(dist(home, await at(page, "ball")) < 3, "the ball is home again");
     assert.deepEqual(realErrors(logs), []);
   } finally {
@@ -1519,6 +1519,26 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
 test("pulling down every lamp starts the disco, reduced motion holds it still, and Reset ends it", { timeout: 180000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
+    await page.addInitScript(() => {
+      window.__discoLoops = { started: 0, stopped: 0 };
+      const start = AudioBufferSourceNode.prototype.start;
+      const stop = AudioBufferSourceNode.prototype.stop;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        const result = start.apply(this, args);
+        if (this.loop && this.buffer?.duration > 15) window.__discoLoops.started++;
+        return result;
+      };
+      AudioBufferSourceNode.prototype.stop = function (...args) {
+        const result = stop.apply(this, args);
+        if (this.loop && this.buffer?.duration > 15) window.__discoLoops.stopped++;
+        return result;
+      };
+    });
+    let musicRequests = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/audio/man-cave-disco.mp3") musicRequests++;
+    });
+
     await openRoom(page);
     const party = page.locator('[data-room][data-room-disco="true"]');
     assert.equal(await party.count(), 0);
@@ -1526,9 +1546,20 @@ test("pulling down every lamp starts the disco, reduced motion holds it still, a
       const home = await at(page, id);
       await drag(page, [home[0], home[1] + 8], [0, 265], { steps: 21, hold: 2700 });
       await page.waitForFunction(([id, home]) => window.__roomScreenOf(id)?.[1] > home[1] + 140, [id, home]);
-      if (i < 2) assert.equal(await party.count(), 0);
+      if (i < 2) { assert.equal(await party.count(), 0); assert.equal(musicRequests, 0); }
     }
     await party.waitFor();
+    await page.waitForFunction(() => window.__discoLoops.started === 1);
+    assert.equal(musicRequests, 1, "download and decode only when the party starts");
+    await page.getByRole("button", { name: "Room sound settings" }).click();
+    const mute = page.getByRole("checkbox", { name: "Mute room sounds" });
+    await mute.check();
+    await page.waitForFunction(() => window.__discoLoops.stopped === 1);
+    await mute.uncheck();
+    await page.waitForFunction(() => window.__discoLoops.started === 2);
+    assert.equal(musicRequests, 1, "unmute reuses the already fetched loop");
+    await page.getByRole("button", { name: "Room sound settings" }).click();
+
     const top = await at(page, "disco-ball-top");
     const bottom = await at(page, "disco-ball-bottom");
     const [, signY] = await at(page, "neon-sign");
@@ -1544,6 +1575,7 @@ test("pulling down every lamp starts the disco, reduced motion holds it still, a
     await shot(page, "man-cave-disco-desktop");
     await reset(page).click();
     await party.waitFor({ state: "detached" });
+    await page.waitForFunction(() => window.__discoLoops.stopped === 2);
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });

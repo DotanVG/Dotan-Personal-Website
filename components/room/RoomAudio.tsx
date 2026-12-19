@@ -4,7 +4,7 @@ import { roomAudio } from "./audioManager";
 import { RoomGlass } from "./RoomGlass";
 
 /** Only visible in Overview; audio state persists while visiting another station. */
-export function RoomAudio({ shown, offset }: { shown: boolean; offset: boolean }) {
+export function RoomAudio({ shown, offset, discoActive }: { shown: boolean; offset: boolean; discoActive: boolean }) {
   const [settings, setSettings] = useState({ volume: 0.68, muted: false });
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -27,6 +27,10 @@ export function RoomAudio({ shown, offset }: { shown: boolean; offset: boolean }
       roomAudio.dispose();
     };
   }, []);
+
+  useEffect(() => {
+    roomAudio.setDisco(discoActive);
+  }, [discoActive]);
 
   function change(next: typeof settings) {
     setSettings(next);
