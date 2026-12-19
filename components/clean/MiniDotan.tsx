@@ -45,6 +45,8 @@ function preference(key: string, value?: boolean): boolean {
   }
 }
 
+const DOCK_PORTAL_MS = 870; // Matches the dock portal CSS; Explore keeps its own timing.
+
 export function MiniDotan() {
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<PetState>(() => {
@@ -68,7 +70,8 @@ export function MiniDotan() {
   const [typing, setTyping] = useState(false);
   const [assetRevision, setAssetRevision] = useState(0);
   const loadedAssets = useRef(new Set<string>());
-  const [arriving, setArriving] = useState(false);
+  const [portal, setPortal] = useState<"arrival" | "departure" | null>(null);
+  const arriving = portal === "arrival";
   const drag = useRef<{
     id: number;
     startX: number;
@@ -307,20 +310,16 @@ export function MiniDotan() {
     ).finished.then(() => placeBubbleNow.current(!drag.current)).catch(() => {});
   }, [side, edge, dragging, reduced]);
 
-  /** Back from hidden: he jumps up from below the screen; the button whirls. */
+  /** The automatic entrance and the face-button reopen share the same portal. */
   const summon = useCallback(() => {
-    preference("hidden", false);
     if (current.current.state !== "hidden") return;
+    preference("hidden", false);
+    const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
     clearTimeout(arriveTimer.current);
-    setArriving(true);
-    // Outlasts the 1.1 s whirl in MiniDotan.module.css.
-    arriveTimer.current = setTimeout(() => setArriving(false), 1200);
+    setPortal(motion ? "arrival" : null);
+    if (motion) arriveTimer.current = setTimeout(() => setPortal(null), DOCK_PORTAL_MS);
     setParked(false);
-    setState(
-      matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "idle"
-        : "hopping",
-    );
+    setState(motion ? "hopping" : "idle");
   }, []);
 
   useEffect(() => {
@@ -415,8 +414,7 @@ export function MiniDotan() {
     setQuiet(quietly);
     setSide(preference("left") ? "left" : "right");
     setEdge(preference("top") ? "top" : "bottom");
-    // Entrance: unless hidden or quiet, he starts as the face button and jumps
-    // in from below (the summon whirl) once the page has loaded and is on screen.
+    // Unless hidden or quiet, he emerges from the dock portal once the page is ready.
     const entrance = !preference("hidden") && !quietly;
     if (entrance || preference("hidden")) setState("hidden");
     if (DEBUG) setDebug(new URLSearchParams(location.search).has("mini-debug"));
@@ -1160,6 +1158,24 @@ export function MiniDotan() {
     setMessage("");
     setState(formStatus.current === "submitting" ? "submitting" : "idle");
   }
+  function hidePet() {
+    preference("hidden", true);
+    setSettings(false);
+    setMessage("");
+    const finish = () => {
+      setPortal(null);
+      setParked(true);
+      setState("hidden");
+    };
+    clearTimeout(arriveTimer.current);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) finish();
+    else {
+      setPortal("departure");
+      arriveTimer.current = setTimeout(finish, DOCK_PORTAL_MS);
+    }
+    gear.current?.focus({ preventScroll: true });
+  }
+
   function statusChanged(status: ContactStatus) {
     formStatus.current = status;
     setState(
@@ -1195,6 +1211,7 @@ export function MiniDotan() {
       data-edge={edge}
       data-dragging={dragging || undefined}
       data-arriving={arriving || undefined}
+      data-portal={portal ?? undefined}
       className={styles.dock}
       aria-label="Mini Dotan companion"
       onKeyDown={(event) => {
@@ -1270,15 +1287,7 @@ export function MiniDotan() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              preference("hidden", true);
-              setParked(true);
-              setSettings(false);
-              setMessage("");
-              setState("hidden");
-              // The same round button stays, now as "Show Mini Dotan".
-              gear.current?.focus({ preventScroll: true });
-            }}
+            onClick={hidePet}
           >
             Hide Mini Dotan
           </button>
@@ -1291,6 +1300,7 @@ export function MiniDotan() {
           ref={button}
           type="button"
           aria-label="Contact Dotan"
+          disabled={portal === "departure"}
           aria-expanded={open}
           aria-controls="mini-dotan-contact"
           aria-describedby="mini-dotan-drag-help"
@@ -1368,6 +1378,7 @@ export function MiniDotan() {
             aria-label={hidden ? "Show Mini Dotan" : "Mini Dotan settings"}
             aria-expanded={hidden ? undefined : settings}
             onClick={() => {
+              if (portal === "departure") return;
               if (hidden) return summon();
               setSettings(!settings);
               setMessage("");

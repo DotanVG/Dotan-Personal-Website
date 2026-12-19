@@ -234,15 +234,21 @@ test("desktop mouse drag is unchanged: he stays under the cursor", { timeout: 60
   }
 });
 
-test("hidden: a round face button stays; it summons him with a whirl", { timeout: 60000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true });
+for (const browserName of ["chromium", "webkit"]) test(browserName + ": the dock portal hides and summons Mini Dotan", { timeout: 60000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, browserName });
   try {
+    if (browserName === "webkit") await page.addInitScript(() => {
+      localStorage.setItem("mini-dotan-left", "true");
+      localStorage.setItem("mini-dotan-top", "true");
+    });
     await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
     const dock = page.locator("[data-mini-dotan]");
     const pet = dock.locator("button[aria-label='Contact Dotan']");
     await pet.waitFor({ timeout: 30000 });
     await dock.locator("button[aria-label='Mini Dotan settings']").click();
     await dock.getByRole("button", { name: "Hide Mini Dotan" }).click();
+    assert.equal(await dock.getAttribute("data-portal"), "departure");
+    await assertDockPortal(pet, "normal");
     const show = dock.locator("button[aria-label='Show Mini Dotan']");
     await show.waitFor({ timeout: 2000 });
     assert.equal(await pet.count(), 0, "he's gone");
@@ -256,32 +262,10 @@ test("hidden: a round face button stays; it summons him with a whirl", { timeout
     await show.click();
     await pet.waitFor({ timeout: 2000 });
     assert.equal(await dock.getAttribute("data-arriving"), "true", "arrival animation running");
-    assert.equal(await dock.getAttribute("data-state"), "hopping", "jumps in");
-    // Freeze the whirl and check it: two full turns with the head intact, then dots.
-    const at = (t) =>
-      page.evaluate((t) => {
-        const anims = document.getAnimations();
-        anims.forEach((a) => {
-          a.pause();
-          a.currentTime = t;
-        });
-        const gear = document.querySelector("[data-mini-dotan] [class*=gear]");
-        const angle = (() => {
-          const m = new DOMMatrix(getComputedStyle(gear).transform);
-          return Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI);
-        })();
-        const opacity = (sel) => Number(getComputedStyle(gear.querySelector(sel)).opacity);
-        return { angle, face: opacity("[class*=face]"), dots: opacity("[class*=dots]") };
-      }, t);
-    const mid = await at(400),
-      landed = await at(800),
-      done = await at(1100);
-    await page.evaluate(() => document.getAnimations().forEach((a) => a.play()));
-    const whirl = JSON.stringify({ mid, landed, done });
-    assert.ok(Math.abs(mid.angle) > 20 && mid.face === 1, `mid-spin, head still whole (${whirl})`);
-    assert.ok(landed.angle === 0 && landed.face === 1 && landed.dots === 0, `two full turns, head upright (${whirl})`);
-    assert.ok(done.face === 0 && done.dots === 1, `then the dots (${whirl})`);
-    await sleep(1500);
+    assert.equal(await dock.getAttribute("data-side"), browserName === "webkit" ? "left" : "right");
+    assert.equal(await dock.getAttribute("data-edge"), browserName === "webkit" ? "top" : "bottom");
+    await assertDockPortal(pet, "reverse");
+    await page.locator("[data-mini-dotan][data-portal]").waitFor({ state: "detached", timeout: 3000 });
     assert.equal(await dock.getAttribute("data-arriving"), null);
     assert.equal(await dock.locator("button[aria-label='Mini Dotan settings']").count(), 1, "back to the ··· menu");
     assert.equal(await page.evaluate(() => localStorage.getItem("mini-dotan-hidden")), "false");
@@ -291,6 +275,28 @@ test("hidden: a round face button stays; it summons him with a whirl", { timeout
   }
 });
 
+async function assertDockPortal(pet, direction) {
+  const paint = await pet.evaluate((element) => {
+    const well = getComputedStyle(element, "::before");
+    const petRect = element.getBoundingClientRect();
+    const gearRect = element.nextElementSibling.getBoundingClientRect();
+    const rim = element.querySelector("[data-mini-dotan-exit-rim]");
+    const sprite = element.querySelector("[class*=sprite]");
+    return {
+      well: well.animationName, rim: getComputedStyle(rim).display,
+      travel: getComputedStyle(sprite).animationName,
+      direction: getComputedStyle(sprite).animationDirection,
+      dx: petRect.left + parseFloat(well.left) + parseFloat(well.width) / 2 - (gearRect.left + gearRect.width / 2),
+      dy: petRect.top + parseFloat(well.top) + parseFloat(well.height) / 2 - (gearRect.top + gearRect.height / 2),
+    };
+  });
+  assert.match(paint.well, /explore-vortex/);
+  assert.equal(paint.rim, "block");
+  assert.match(paint.travel, /dock-portal-travel/);
+  assert.equal(paint.direction, direction);
+  assert.ok(Math.abs(paint.dx) < 2 && Math.abs(paint.dy) < 2, JSON.stringify(paint));
+}
+
 /** data-state / data-arriving changes on the dock from the very first paint. */
 function recordDock() {
   window.__dock = [];
@@ -299,6 +305,7 @@ function recordDock() {
     if (!d) return;
     const now = `${d.dataset.state}${d.dataset.arriving ? "+arriving" : ""}`;
     if (window.__dock.at(-1) !== now) window.__dock.push(now);
+    if (d.dataset.portal === "arrival") window.__arrivalPortal = true;
   }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "data-arriving"] });
 }
 
@@ -312,6 +319,7 @@ async function entrance(opts, init) {
     await sleep(1800);
     return {
       states: await page.evaluate(() => window.__dock),
+      portal: await page.evaluate(() => !!window.__arrivalPortal),
       hiddenPref: await page.evaluate(() => localStorage.getItem("mini-dotan-hidden")),
       errors: realErrors(logs),
     };
@@ -320,11 +328,12 @@ async function entrance(opts, init) {
   }
 }
 
-test("entrance: after load he jumps in from below with the face-button whirl", { timeout: 60000 }, async () => {
+test("entrance: after load he emerges from the dock portal", { timeout: 60000 }, async () => {
   const r = await entrance({});
   const s = JSON.stringify(r);
   assert.equal(r.states[0], "hidden", `starts as the face button (${s})`);
-  assert.ok(r.states.includes("hopping+arriving"), `then jumps in with the whirl (${s})`);
+  assert.ok(r.states.includes("hopping+arriving"), `then jumps through the portal (${s})`);
+  assert.equal(r.portal, true, "first load uses the same portal as reopen");
   assert.equal(r.states.at(-1), "idle", `and settles (${s})`);
   assert.notEqual(r.hiddenPref, "true", "the visitor's hide setting isn't touched");
   assert.deepEqual(r.errors, []);
