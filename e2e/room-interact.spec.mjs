@@ -74,21 +74,22 @@ test("Reset shines after a real drag and stops when reset", { timeout: 120000 },
   try {
     await openRoom(page);
     await page.evaluate(() => {
-      const el = document.querySelector("[data-room-reset-shine]");
-      const animate = el.animate.bind(el);
-      el.animate = (...args) => {
-        el.dataset.sweeps = String(Number(el.dataset.sweeps || 0) + 1);
-        return animate(...args);
+      const animate = HTMLElement.prototype.animate;
+      HTMLElement.prototype.animate = function (...args) {
+        if (this.matches("[data-room-reset-shine]")) {
+          this.dataset.sweeps = String(Number(this.dataset.sweeps || 0) + 1);
+        }
+        return animate.apply(this, args);
       };
     });
     assert.equal(await reset(page).getAttribute("data-room-reset"), "hidden");
-    assert.equal(await page.locator("[data-room-reset-shine]").getAttribute("data-sweeps"), null);
+    assert.equal(await page.locator("[data-room-reset-shine]").count(), 0);
     await drag(page, await at(page, "ball"), [180, -45]);
     await page.waitForSelector('[data-room-reset="shown"]');
     await page.waitForSelector("[data-room-reset-shine][data-sweeps]", { state: "attached", timeout: 3000 });
     await reset(page).click();
     await page.waitForSelector('[data-room-reset="hidden"]');
-    assert.equal(await page.locator("[data-room-reset-shine]").evaluate((el) => el.getAnimations().length), 0);
+    await page.locator("[data-room-reset-shine]").waitFor({ state: "detached" });
   } finally {
     await browser.close();
   }
@@ -1350,6 +1351,25 @@ test("native screen content respects rendered depth on both stations", { timeout
         } else {
           await panel.getByRole("button", { name: "Open project", exact: true }).tap();
           const liveButton = deskFrame.contentFrame().getByRole("button", { name: "0", exact: true });
+          // Visibility can precede the new cross-origin frame's first stable input surface.
+          // Wait for navigation and stable frames, then require exactly one real touch.
+          await liveButton.waitFor();
+          await liveButton.evaluate(async (button) => {
+            const doc = button.ownerDocument;
+            if (doc.readyState !== "complete") {
+              await new Promise(resolve => doc.defaultView.addEventListener("load", resolve, { once: true }));
+            }
+            const win = doc.defaultView;
+            let same = 0;
+            let previous = "";
+            while (same < 6) {
+              await new Promise(resolve => win.requestAnimationFrame(resolve));
+              const r = button.getBoundingClientRect();
+              const fingerprint = [r.x, r.y, r.width, r.height, win.innerWidth, win.innerHeight].join();
+              same = fingerprint === previous ? same + 1 : 0;
+              previous = fingerprint;
+            }
+          });
           await liveButton.tap();
           await deskFrame.contentFrame().getByRole("button", { name: "1", exact: true }).waitFor();
           deskNode = await deskFrame.elementHandle();
