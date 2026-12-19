@@ -11,6 +11,28 @@ const reset = (page) => page.locator("[data-room-reset]");
 const attr = (page, name) => room(page).getAttribute(`data-${name}`);
 const at = (page, name) => page.evaluate((n) => window.__roomScreenOf(n), name);
 
+async function waitForLiveFrameInput(target) {
+  // Visibility can precede the new cross-origin frame's first stable input surface.
+  // Wait for navigation and stable frames, then require exactly one real touch.
+  await target.waitFor();
+  await target.evaluate(async (element) => {
+    const doc = element.ownerDocument;
+    if (doc.readyState !== "complete") {
+      await new Promise(resolve => doc.defaultView.addEventListener("load", resolve, { once: true }));
+    }
+    const win = doc.defaultView;
+    let same = 0;
+    let previous = "";
+    while (same < 6) {
+      await new Promise(resolve => win.requestAnimationFrame(resolve));
+      const r = element.getBoundingClientRect();
+      const fingerprint = [r.x, r.y, r.width, r.height, win.innerWidth, win.innerHeight].join();
+      same = fingerprint === previous ? same + 1 : 0;
+      previous = fingerprint;
+    }
+  });
+}
+
 async function openRoom(page) {
   // Every game origin answers with a stub that carries the real arcade bridge.
   await page.route(/https:\/\/((count-dawn|beat-em-pie|orbital-breach|dotkemon)\.vercel\.app|react-node-url-mdata-fetch-dotanv\.netlify\.app)\//, (route) =>
@@ -574,6 +596,7 @@ for (const [width, height, browserName] of [[1280, 800, "chromium"], [390, 844, 
       const iframe = page.locator("[data-desk-presentation] iframe");
       const frame = iframe.contentFrame();
       const openResult = frame.getByRole("link", { name: "Open result" });
+      if (mobile) await waitForLiveFrameInput(openResult);
       await (mobile ? openResult.tap() : openResult.press("Enter"));
       const heading = frame.getByRole("heading", { name: "Latest result", includeHidden: true });
       await heading.waitFor();
@@ -589,6 +612,10 @@ for (const [width, height, browserName] of [[1280, 800, "chromium"], [390, 844, 
       assert.equal(await preview.getAttribute("inert"), "");
       assert.equal(await iframe.count(), 1);
       assert.deepEqual(await heading.evaluate(() => ({ url: location.href, scroll: window.scrollY, viewport: window.innerWidth })), before);
+      await page.waitForFunction((width) => {
+        const r = document.querySelector("[data-desk-presentation=preview][data-desk-position=preview]")?.getBoundingClientRect();
+        return !!r && r.width > 30 && r.width < .6 * width;
+      }, openedWidth, { timeout: 3000 });
       const previewBox = await preview.boundingBox();
       assert.ok(previewBox.width > 30 && previewBox.width < .6 * openedWidth, "preview fits the distant physical monitor");
       assert.notEqual(await preview.evaluate((node) => document.elementFromPoint(node.getBoundingClientRect().x + 12, node.getBoundingClientRect().y + 12)?.tagName), "IFRAME");
@@ -1324,6 +1351,7 @@ test("native screen content respects rendered depth on both stations", { timeout
         } else {
           await panel.getByRole("button", { name: "Open project", exact: true }).tap();
           const liveButton = deskFrame.contentFrame().getByRole("button", { name: "0", exact: true });
+          await waitForLiveFrameInput(liveButton);
           await liveButton.tap();
           await deskFrame.contentFrame().getByRole("button", { name: "1", exact: true }).waitFor();
           deskNode = await deskFrame.elementHandle();

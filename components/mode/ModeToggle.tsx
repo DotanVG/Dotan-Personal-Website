@@ -5,7 +5,8 @@ import { useApp } from "@/lib/store";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 
-const EXPLORE_EXIT_MS = 820;
+// The portal closes at 870 ms. This only covers a missing/interrupted animationend.
+const EXPLORE_EXIT_FALLBACK_MS = 950;
 const MODES = ["clean", "explore"] as const;
 type Mode = (typeof MODES)[number];
 
@@ -16,15 +17,15 @@ export function ModeToggle({ className }: { className?: string }) {
   const railId = useId();
   const [drag, setDrag] = useState<number | null>(null);
   const [pending, setPending] = useState<Mode | null>(null);
-  const navigation = useRef<number | null>(null);
+  const cancelDeparture = useRef<(() => void) | null>(null);
   const committing = useRef(false);
   const pointer = useRef<{ id: number; x: number; y: number; sliding: boolean } | null>(null);
   const releasedDrag = useRef(false);
 
   useEffect(() => {
     function reset() {
-      if (navigation.current !== null) window.clearTimeout(navigation.current);
-      navigation.current = null;
+      cancelDeparture.current?.();
+      cancelDeparture.current = null;
       committing.current = false;
       document.documentElement.removeAttribute("data-dv-entering-explore");
     }
@@ -54,13 +55,34 @@ export function ModeToggle({ className }: { className?: string }) {
       committing.current = true;
       setPending(next);
       url.searchParams.set("mode", "explore");
-      const go = () => window.location.assign(url.toString());
       const pet = document.querySelector("[data-mini-dotan] button[aria-label='Contact Dotan']:not([data-ghost])");
-      if (!pet?.getClientRects().length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        go();
+      const rim = pet?.querySelector("[data-mini-dotan-exit-rim]");
+      const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      if (!pet?.getClientRects().length || !rim || motion.matches || document.hidden) {
+        window.location.assign(url.toString());
       } else {
+        let done = false;
+        const cleanup = () => {
+          window.clearTimeout(fallback);
+          rim.removeEventListener("animationend", go);
+          motion.removeEventListener("change", onMotion);
+          document.removeEventListener("visibilitychange", onVisibility);
+        };
+        const go = () => {
+          if (done) return;
+          done = true;
+          cleanup();
+          cancelDeparture.current = null;
+          window.location.assign(url.toString());
+        };
+        const onVisibility = () => { if (document.hidden) go(); };
+        const onMotion = () => { if (motion.matches) go(); };
+        const fallback = window.setTimeout(go, EXPLORE_EXIT_FALLBACK_MS);
+        cancelDeparture.current = cleanup;
+        rim.addEventListener("animationend", go);
+        motion.addEventListener("change", onMotion);
+        document.addEventListener("visibilitychange", onVisibility);
         document.documentElement.setAttribute("data-dv-entering-explore", "");
-        navigation.current = window.setTimeout(go, EXPLORE_EXIT_MS);
       }
       return;
     }

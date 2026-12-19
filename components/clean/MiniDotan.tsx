@@ -1348,6 +1348,7 @@ export function MiniDotan() {
           }}
         >
           <span ref={sprite} className={styles.sprite} aria-hidden="true" />
+          <span data-mini-dotan-exit-rim className={styles.exitRim} aria-hidden="true" />
           {quiet && (
             <span className={styles.quietBadge} aria-hidden="true">
               zz
