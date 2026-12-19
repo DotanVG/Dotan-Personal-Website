@@ -158,6 +158,39 @@
 .gear > span {
   grid-area: 1 / 1;
 }
+.gear .dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: rgb(var(--ink) / 0.82);
+}
+.dots > span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  transition: transform 230ms cubic-bezier(.2,.8,.23,1.4), opacity 180ms ease;
+}
+.gear:active .dots > span {
+  transform: scale(.78);
+}
+.gear[aria-expanded="true"] .dots > span:first-child {
+  transform: translate(1px, 2px);
+}
+.gear[aria-expanded="true"] .dots > span:nth-child(2) {
+  transform: translateY(-4px) scale(1.3);
+  transition-delay: 25ms;
+}
+.gear[aria-expanded="true"] .dots > span:last-child {
+  transform: translate(-1px, 2px);
+  transition-delay: 45ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gear .dots > span {
+    transition: none;
+    transition-delay: 0s;
+  }
+}
 /* While hidden, the round button shows his face (the idle frame's head). */
 .face {
   display: none;
@@ -176,7 +209,7 @@
 .dock[data-state="hidden"] .face {
   display: block;
 }
-.dock[data-state="hidden"] .dots {
+.dock[data-state="hidden"] .gear .dots {
   display: none;
 }
 /* Reduced motion: no lift scale; the site-wide rule already makes the summon
