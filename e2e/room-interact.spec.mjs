@@ -55,7 +55,7 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     assert.ok(dist(home, moved) > 40, `the ball moved (${dist(home, moved).toFixed(0)} px)`);
     await page.waitForSelector('[data-room-reset="shown"]', { timeout: 5000 });
     assert.equal(await attr(page, "station"), "overview", "dragging never opens a station");
-    assert.equal(await reset(page).locator("[data-room-reset-shine]").evaluate((el) => el.getAnimations().length), 0, "reduced motion skips the shine");
+    assert.equal(await reset(page).locator("[data-room-reset-shine]").count(), 0, "reduced motion skips the shine layer");
     const box = await reset(page).boundingBox();
     assert.ok(box.width >= 44 && box.height >= 44, "44 px target");
     assert.ok(box.x + box.width <= 1280 && box.x > 1280 - 80 && box.y < 80, "top-right corner");
@@ -616,6 +616,10 @@ for (const [width, height, browserName] of [[1280, 800, "chromium"], [390, 844, 
       assert.equal(await preview.getAttribute("inert"), "");
       assert.equal(await iframe.count(), 1);
       assert.deepEqual(await heading.evaluate(() => ({ url: location.href, scroll: window.scrollY, viewport: window.innerWidth })), before);
+      await page.waitForFunction((width) => {
+        const r = document.querySelector("[data-desk-presentation=preview][data-desk-position=preview]")?.getBoundingClientRect();
+        return !!r && r.width > 30 && r.width < .6 * width;
+      }, openedWidth, { timeout: 3000 });
       const previewBox = await preview.boundingBox();
       assert.ok(previewBox.width > 30 && previewBox.width < .6 * openedWidth, "preview fits the distant physical monitor");
       assert.notEqual(await preview.evaluate((node) => document.elementFromPoint(node.getBoundingClientRect().x + 12, node.getBoundingClientRect().y + 12)?.tagName), "IFRAME");
