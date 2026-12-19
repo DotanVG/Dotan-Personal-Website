@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { EMBED_CHROME_PX, embedChromeRect, FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, dockSlideCancelled, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
-import { frameUrl, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
+import { frameUrl, roomCabinetActions, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
 import { deskRimPose } from "@/components/room/stations";
@@ -296,11 +296,19 @@ test("landscape arcade keeps its usable game height with a separate toolbar", ()
   assert.ok(shell.top + shell.height <= 390 - dockPx(390));
 });
 
-test("only Orbital Breach gets a cabinet launch mode, without broadening allowed origins", () => {
+test("supported games get cabinet launch modes, without broadening allowed origins", () => {
   const orbital = "https://orbital-breach.vercel.app/";
   assert.equal(roomPlayerUrl(orbital, "production"), orbital + "?mode=arcade");
   assert.equal(frameUrl(orbital, "production"), orbital);
-  for (const item of [...games, ...deskProjects].filter(({ url }) => url !== orbital)) {
+  const countDawn = "https://count-dawn.vercel.app/";
+  assert.equal(roomPlayerUrl(countDawn, "production"), countDawn + "?cabinet=1");
+  assert.equal(frameUrl(countDawn, "production"), countDawn);
+  const beatEmPie = "https://beat-em-pie.vercel.app/";
+  assert.equal(roomPlayerUrl(beatEmPie, "production"), beatEmPie + "?cabinet=1");
+  assert.equal(frameUrl(beatEmPie, "production"), beatEmPie);
+  assert.deepEqual(roomCabinetActions(beatEmPie), ["Play / drop pie", "Dash", "Cycle pie"]);
+  assert.equal(roomCabinetActions(orbital), undefined);
+  for (const item of [...games, ...deskProjects].filter(({ url }) => url !== orbital && url !== countDawn && url !== beatEmPie)) {
     assert.equal(roomPlayerUrl(item.url, "production"), item.url);
   }
 });
