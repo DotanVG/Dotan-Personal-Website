@@ -1380,7 +1380,7 @@ export function MiniDotan() {
           >
             <span className={styles.face} aria-hidden="true" />
             <span className={styles.dots} aria-hidden="true">
-              ···
+              <span /><span /><span />
             </span>
           </button>
       </div>

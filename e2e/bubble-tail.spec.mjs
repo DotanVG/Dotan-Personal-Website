@@ -512,3 +512,33 @@ for (const mobile of [false, true]) {
     }
   });
 }
+
+
+test("Mini Dotan settings dots respond to tap without changing the target or the hidden avatar", { timeout: 90000 }, async () => {
+  const { browser, page } = await launch({ width: 390, height: 844, mobile: true });
+  try {
+    await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+    const gear = page.getByRole("button", { name: "Mini Dotan settings" });
+    const dots = gear.locator('span[aria-hidden="true"] > span');
+    await gear.waitFor();
+    assert.equal(await dots.count(), 3);
+    assert.ok((await gear.boundingBox()).width >= 44);
+    assert.equal(await gear.getAttribute("aria-expanded"), "false");
+    await gear.tap();
+    await page.getByRole("button", { name: /Quiet mode/ }).waitFor();
+    await page.waitForFunction(() => {
+      const middle = document.querySelector('[aria-label="Mini Dotan settings"] span[aria-hidden="true"] > span:nth-child(2)');
+      return middle && new DOMMatrixReadOnly(getComputedStyle(middle).transform).f < -3;
+    });
+    assert.equal(await gear.getAttribute("aria-expanded"), "true");
+    await gear.tap();
+    assert.equal(await gear.getAttribute("aria-expanded"), "false");
+    await gear.tap();
+    await page.getByRole("button", { name: "Hide Mini Dotan" }).tap();
+    const summon = page.getByRole("button", { name: "Show Mini Dotan" });
+    await summon.waitFor();
+    assert.equal(await summon.locator('span[aria-hidden="true"] > span').first().isVisible(), false);
+  } finally {
+    await browser.close();
+  }
+});
