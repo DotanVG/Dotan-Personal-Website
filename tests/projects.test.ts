@@ -27,7 +27,9 @@ test("the clean page mounts projects and its Hero CTA and navigation reach them"
   const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
   assert.match(source("../components/clean/Hero.tsx"), /<Button href="#projects"[^>]*>\s*See my work/);
   assert.match(source("../components/clean/Nav.tsx"), /href: "#projects", label: "Projects"/);
-  assert.match(source("../app/page.tsx"), /<About\s*\/>\s*<Projects\s*\/>\s*<AiWork\s*\/>\s*<ExperienceTimeline\s*\/>/);
+  assert.match(source("../app/page.tsx"), /<About\s*\/>\s*<Projects\s*\/>\s*<ExperienceTimeline\s*\/>/);
+  assert.doesNotMatch(source("../app/page.tsx"), /<AiWork\b/);
+  assert.doesNotMatch(source("../components/clean/Nav.tsx"), /href: "#ai"/);
   const section = source("../components/clean/Projects.tsx");
   assert.doesNotMatch(section, /["']use client["']/);
   assert.match(section, /<section\s+id="projects"/);
