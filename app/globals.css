@@ -431,6 +431,26 @@ body:has([data-board-ink][data-cursor="marker"]:hover) [data-site-cursor] {
 }
 
 
+/* A resize can paint before the next WebGL frame. Clamp stale active bounds
+   to the real viewport and dock, and keep the iframe out of intrinsic grid sizing. */
+[data-desk-presentation="active"] {
+  --desk-dock-height: 84px;
+  --desk-free-height: max(0px, calc(100dvh - var(--desk-dock-height)));
+  --desk-fit-top: min(var(--desk-active-top, 0px), max(0px, calc(var(--desk-free-height) - 96px)));
+  top: var(--desk-fit-top);
+  max-height: max(0px, calc(var(--desk-free-height) - var(--desk-fit-top)));
+}
+@media (max-height: 499px) {
+  [data-desk-presentation="active"] { --desk-dock-height: 60px; }
+}
+[data-desk-presentation] [data-embed-player] > iframe {
+  position: absolute;
+  grid-row: auto;
+  inset: 48px 0 0;
+  height: max(0px, calc(100% - 48px));
+  aspect-ratio: auto;
+}
+
 /* Switch the projected shell atomically with the player/picker HTML. */
 [data-arcade-view="picker"] {
   --arcade-active-top: var(--arcade-picker-top, 0px);

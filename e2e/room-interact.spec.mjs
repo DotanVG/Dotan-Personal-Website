@@ -549,10 +549,10 @@ test("desk tab and scroll survive a trip; an unbridged arcade game unloads on Ba
   }
 });
 
-for (const [width, height] of [[1280, 800], [390, 844]]) {
-  test("desk overview retains the same live project, page, and scroll at " + width, { timeout: 240000 }, async () => {
+for (const [width, height, browserName] of [[1280, 800, "chromium"], [390, 844, "chromium"], [390, 844, "webkit"]]) {
+  test("desk overview retains the same live project, page, and scroll at " + width + " (" + browserName + ")", { timeout: 240000 }, async () => {
     const mobile = width === 390;
-    const { browser, page, logs } = await launch({ width, height, mobile, reducedMotion: "reduce" });
+    const { browser, page, logs } = await launch({ width, height, mobile, browserName, reducedMotion: "reduce" });
     const press = (loc) => mobile ? loc.tap() : loc.click();
     try {
       const origin = "https://react-node-url-mdata-fetch-dotanv.netlify.app";
@@ -593,7 +593,24 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
       assert.ok(previewBox.width > 30 && previewBox.width < .6 * openedWidth, "preview fits the distant physical monitor");
       assert.notEqual(await preview.evaluate((node) => document.elementFromPoint(node.getBoundingClientRect().x + 12, node.getBoundingClientRect().y + 12)?.tagName), "IFRAME");
       assert.equal(await page.getByRole("button", { name: "Fullscreen", exact: true }).count(), 0, "preview has no exposed tab stop");
-      await shot(page, "desk-live-preview-" + width);
+      if (mobile) {
+        const originalFrame = await iframe.elementHandle();
+        for (const [w, h] of [[844, 390], [390, 844]]) {
+          await page.setViewportSize({ width: w, height: h });
+          const wide = w > h;
+          await page.waitForFunction((landscape) => {
+            const el = document.querySelector("[data-desk-presentation=preview]");
+            if (!el) return false;
+            const frame = el.querySelector("iframe");
+            return !!frame && (landscape ? frame.clientWidth > frame.clientHeight : frame.clientHeight > frame.clientWidth);
+          }, wide, { timeout: 12000 });
+          assert.equal(await iframe.evaluate((el, original) => el === original, originalFrame), true);
+          assert.deepEqual(await heading.evaluate(() => ({ url: location.href, scroll: window.scrollY })), { url: before.url, scroll: before.scroll });
+          await shot(page, "desk-live-preview-" + browserName + "-" + w);
+        }
+      } else {
+        await shot(page, "desk-live-preview-" + width);
+      }
       await press(desk);
       await page.locator("[data-desk-presentation=active][data-desk-position=active]").waitFor();
       assert.deepEqual(await heading.evaluate(() => ({ url: location.href, scroll: window.scrollY, viewport: window.innerWidth })), before);
