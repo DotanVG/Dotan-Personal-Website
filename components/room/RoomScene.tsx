@@ -1215,7 +1215,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         </div>
       </nav>
 
-      <RoomAudio shown={station === null && ready} offset={changed && !showPanel} />
+      <RoomAudio shown={station === null && ready} offset={changed && !showPanel} discoActive={discoActive} />
 
       {/* Reset (STEVE-SPEC ┬º2): only once something in the room changed, never over a station panel. */}
       <button
