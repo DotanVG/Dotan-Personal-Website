@@ -173,107 +173,11 @@
     background-image: url("/pets/mini-dotan/spritesheet-mobile.webp");
   }
 }
-.dock[data-state="hidden"] .face,
-.dock[data-arriving] .face {
+.dock[data-state="hidden"] .face {
   display: block;
 }
 .dock[data-state="hidden"] .dots {
   display: none;
-}
-/* Summoned: he jumps up out of the void below the screen while the button
-   whirls like a little hurricane: his head makes two full turns and lands
-   upright (0-800 ms), then shrinks into the eye as the dots grow out. */
-.dock[data-arriving] .pet {
-  animation: arrive 850ms cubic-bezier(0.3, 0.7, 0.3, 1) both;
-}
-.dock[data-edge="top"][data-arriving] .pet {
-  animation: descend 650ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-@keyframes descend {
-  from { transform: translateY(calc(-1 * var(--height) - 48px)); }
-  to { transform: translateY(0); }
-}
-.dock[data-arriving] .gear {
-  animation: whirl 800ms cubic-bezier(0.45, 0, 0.25, 1);
-}
-.dock[data-arriving] .gear::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0 18%,
-    rgb(var(--ink) / 0.55) 34%,
-    transparent 50% 68%,
-    rgb(var(--ink) / 0.35) 84%,
-    transparent
-  );
-  animation: vortex 900ms ease-out forwards;
-}
-.dock[data-arriving] .face {
-  animation: face-out 1100ms ease-in forwards;
-}
-.dock[data-arriving] .dots {
-  animation: dots-in 1100ms ease-out both;
-}
-@keyframes arrive {
-  0% {
-    transform: translateY(calc(var(--height) + 48px));
-  }
-  55% {
-    transform: translateY(-20px);
-  }
-  72% {
-    transform: translateY(0);
-  }
-  85% {
-    transform: translateY(-5px);
-  }
-  100% {
-    transform: translateY(0);
-  }
-}
-@keyframes whirl {
-  to {
-    transform: rotate(720deg);
-  }
-}
-@keyframes vortex {
-  0% {
-    opacity: 0;
-    transform: scale(0.4);
-  }
-  25% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1) rotate(-720deg);
-  }
-}
-/* 73% of 1100 ms = just after the two turns land (800 ms). */
-@keyframes face-out {
-  0%,
-  73% {
-    opacity: 1;
-    transform: none;
-  }
-  100% {
-    opacity: 0;
-    transform: scale(0);
-  }
-}
-@keyframes dots-in {
-  0%,
-  73% {
-    opacity: 0;
-    transform: rotate(-90deg) scale(0);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
 }
 /* Reduced motion: no lift scale; the site-wide rule already makes the summon
    an instant swap. */
@@ -503,6 +407,26 @@
    make the head enter first instead of fading the whole character in place. */
 .exitRim { display: none; }
 @media (prefers-reduced-motion: no-preference) {
+  /* The same three vortex layers, aligned to the center of the adjacent
+     44px settings/face button. The Explore jump still travels into the room. */
+  .dock[data-portal] .pet {
+    --portal-size: 54px;
+    --dock-x: calc(max(22px, var(--height) * .32) + 22px);
+    --dock-y: calc(var(--height) * .5 - 22px);
+    --portal-left: calc(50% + var(--dock-x) - var(--portal-size) / 2);
+    --portal-top: calc(var(--height) - 22px - var(--portal-size) / 2);
+    overflow: visible;
+    z-index: 1;
+  }
+  .dock[data-portal="departure"] .pet { pointer-events: none; }
+  .dock[data-portal] .sprite {
+    z-index: 2;
+    animation: dock-portal-travel 870ms both;
+    transform-origin: center;
+  }
+  .dock[data-portal="arrival"] .sprite {
+    animation-direction: reverse;
+  }
   :global(html[data-dv-entering-explore]) .dock .pet {
     --exit-x: -50px;
     --exit-y: -10px;
@@ -528,6 +452,9 @@
     --exit-y: 30px;
     --apex: -20px;
   }
+  .dock[data-portal] .pet::before,
+  .dock[data-portal] .pet::after,
+  .dock[data-portal] .exitRim,
   :global(html[data-dv-entering-explore]) .dock .pet::before,
   :global(html[data-dv-entering-explore]) .dock .pet::after,
   :global(html[data-dv-entering-explore]) .dock .exitRim {
@@ -540,6 +467,7 @@
     border-radius: 50%;
     pointer-events: none;
   }
+  .dock[data-portal] .pet::before,
   :global(html[data-dv-entering-explore]) .dock .pet::before {
     z-index: 0;
     background:
@@ -548,12 +476,15 @@
     box-shadow: 0 0 16px #629dff99, inset 0 0 6px #e8faff;
     animation: explore-vortex 870ms ease-in-out both;
   }
+  .dock[data-portal] .pet::after,
   :global(html[data-dv-entering-explore]) .dock .pet::after {
     z-index: 1;
     border: 1px solid #a5eeff;
     box-shadow: 0 0 8px #a19cff, inset 0 0 8px #b0efff;
     animation: explore-ripple 870ms ease-out both;
   }
+  .dock[data-portal="arrival"] .pet::after { animation-direction: reverse; }
+  .dock[data-portal] .exitRim,
   :global(html[data-dv-entering-explore]) .dock .exitRim {
     display: block;
     z-index: 3;
@@ -569,6 +500,7 @@
     transform-origin: center 58%;
     animation: explore-jump 870ms linear both, explore-poses 870ms steps(1, end) both;
   }
+  .dock[data-portal] .quietBadge,
   :global(html[data-dv-entering-explore]) .dock .quietBadge {
     opacity: 0;
   }
@@ -576,6 +508,27 @@
 @media (prefers-reduced-motion: no-preference) and (max-width: 767px) {
   :global(html[data-dv-entering-explore]) .dock .pet {
     --atlas-image: url("/pets/mini-dotan/spritesheet-mobile.webp");
+  }
+}
+@keyframes dock-portal-travel {
+  0%, 14% { transform: translateX(-50%); clip-path: inset(0); opacity: 1; }
+  36% {
+    transform: translate(calc(-50% + var(--dock-x) * .42), -13px) scale(1.03);
+    animation-timing-function: cubic-bezier(.35, 0, .72, .74);
+  }
+  59% {
+    transform: translate(calc(-50% + var(--dock-x) * .86), calc(var(--dock-y) - 7px)) rotate(13deg) scale(.69);
+    clip-path: inset(12% 1% 0);
+  }
+  77% {
+    transform: translate(calc(-50% + var(--dock-x)), var(--dock-y)) rotate(35deg) scale(.30);
+    clip-path: inset(66% 4% 0);
+    opacity: .94;
+  }
+  86%, 100% {
+    transform: translate(calc(-50% + var(--dock-x)), var(--dock-y)) rotate(62deg) scale(.08);
+    clip-path: inset(99% 10% 0);
+    opacity: 0;
   }
 }
 @keyframes explore-poses {
