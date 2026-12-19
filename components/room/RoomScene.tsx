@@ -940,6 +940,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const depthInput = useRef<HTMLDivElement>(null);
   const paused = (!!game && !scrubStation) || hidden;
   const dragging = useRoom((s) => s.dragging);
+  const discoActive = useRoom((s) => s.brokenLamps.length === LAMPS.length);
   // Outline glow on hover or keyboard focus, but not around a station that is already open.
   const resetShown = changed && !showPanel;
   const resetShine = useRef<HTMLSpanElement>(null);
@@ -1004,6 +1005,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       data-open={open ? "true" : "false"}
       data-settled={settled ? "true" : "false"}
       data-quality={quality}
+      data-room-disco={discoActive}
       data-ready={ready ? "true" : "false"}
       data-glow={glow ?? "none"}
     >
