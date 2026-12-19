@@ -101,7 +101,7 @@ test("releasing a fully dragged lens never returns it to Clean before the jump",
   } finally { await browser.close(); }
 });
 
-test("Mini Dotan crouches, leaps inward and enters the portal from every dock", async () => {
+test("Mini Dotan crouches, leaps inward and enters the portal from every dock", { timeout: 120000 }, async () => {
   const cases = [
     ["chromium", 320, 568, "bottom", "left"],
     ["chromium", 390, 844, "top", "right"],
@@ -121,29 +121,48 @@ test("Mini Dotan crouches, leaps inward and enters the portal from every dock", 
       const pet = dock.getByRole("button", { name: "Contact Dotan" });
       await pet.waitFor();
       const explore = page.getByRole("group", { name: "Site mode" }).getByRole("button", { name: "Explore" });
+      // Capture in the browser task that starts the animation. Round-trips on a slow
+      // runner can otherwise miss the entire 870 ms sequence and hide the real assertion.
+      await pet.evaluate((button) => {
+        const root = document.documentElement;
+        window.__exitSamples = new Promise((resolve, reject) => {
+          const observer = new MutationObserver(() => {
+            if (!root.hasAttribute("data-dv-entering-explore")) return;
+            observer.disconnect();
+            try {
+              const sprite = button.querySelector("[data-pose]");
+              const rim = button.querySelector("[data-mini-dotan-exit-rim]");
+              const animations = [...sprite.getAnimations(), ...rim.getAnimations()];
+              const set = (ms) => animations.forEach((a) => { a.currentTime = ms; });
+              set(96);
+              const crouch = getComputedStyle(sprite).backgroundPosition;
+              set(321);
+              const arc = new DOMMatrix(getComputedStyle(sprite).transform);
+              const feet = sprite.getBoundingClientRect();
+              const target = rim.getBoundingClientRect();
+              const direction = parseFloat(getComputedStyle(button).getPropertyValue("--exit-x"));
+              set(610);
+              const occlusion = getComputedStyle(sprite).clipPath;
+              const reach = getComputedStyle(sprite).backgroundPosition;
+              set(768);
+              const gone = getComputedStyle(sprite).opacity;
+              resolve({ count: animations.length, direction, arcY: arc.m42, feetTop: feet.top, targetX: target.x, targetY: target.y,
+                targetRight: target.right, targetBottom: target.bottom, crouch, reach, occlusion, gone });
+            } catch (error) {
+              reject(error);
+            }
+          });
+          observer.observe(root, { attributes: true, attributeFilter: ["data-dv-entering-explore"] });
+        });
+        void window.__exitSamples.catch(() => {});
+      });
       const nav = page.waitForRequest((req) => req.isNavigationRequest() && new URL(req.url()).searchParams.get("mode") === "explore");
+      void nav.catch(() => {});
+      const sampled = page.evaluate(() => window.__exitSamples);
+      void sampled.catch(() => {});
       await explore.focus();
       await page.keyboard.press("Enter");
-      const sample = await pet.evaluate((button) => {
-        const sprite = button.querySelector("[data-pose]");
-        const rim = button.querySelector("[data-mini-dotan-exit-rim]");
-        const animations = [...sprite.getAnimations(), ...rim.getAnimations()];
-        const set = (ms) => animations.forEach((a) => { a.currentTime = ms; });
-        set(96);
-        const crouch = getComputedStyle(sprite).backgroundPosition;
-        set(321);
-        const arc = new DOMMatrix(getComputedStyle(sprite).transform);
-        const feet = sprite.getBoundingClientRect();
-        const target = rim.getBoundingClientRect();
-        const direction = parseFloat(getComputedStyle(button).getPropertyValue("--exit-x"));
-        set(610);
-        const occlusion = getComputedStyle(sprite).clipPath;
-        const reach = getComputedStyle(sprite).backgroundPosition;
-        set(768);
-        const gone = getComputedStyle(sprite).opacity;
-        return { count: animations.length, direction, arcY: arc.m42, feetTop: feet.top, targetX: target.x, targetY: target.y,
-          targetRight: target.right, targetBottom: target.bottom, crouch, reach, occlusion, gone };
-      });
+      const sample = await sampled;
       assert.ok(sample.count >= 3, "pose, travel and foreground rim all animate");
       assert.ok(side === "left" ? sample.direction > 0 : sample.direction < 0, "each dock leaps inward");
       assert.ok(sample.arcY < -15 && sample.feetTop >= 0, "the leap rises without leaving the viewport");
