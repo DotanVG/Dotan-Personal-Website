@@ -120,6 +120,8 @@ type PropSim = {
   back: { t: number; p: V3; q: THREE.Quaternion } | null;
   contact: Contact;
   changed: boolean;
+  /** In the air from a tap: its own hop and wobble are a reaction, not a change. */
+  hop: boolean;
 };
 
 export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats }) {
@@ -130,7 +132,7 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
     () =>
       PROPS.map((def) => {
         const home = new THREE.Quaternion().setFromAxisAngle(UP, def.yaw);
-        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], back: null, changed: false, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
+        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], back: null, changed: false, hop: false, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
       }),
     [],
   );
@@ -142,6 +144,7 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
     for (const s of sims) {
       if (!s.changed && s.body.asleep) continue;
       s.body.held = false;
+      s.hop = false;
       s.back = { t: 0, p: [...s.body.p], q: s.q.clone() };
     }
   });
@@ -175,7 +178,11 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
         g.position.set(...b.p);
         g.quaternion.copy(s.q);
       }
-      const moved = Math.hypot(b.p[0] - s.def.home[0], b.p[1] - s.def.home[1], b.p[2] - s.def.home[2]) > 0.05 || s.q.angleTo(s.home) > 0.2;
+      // A tap's hop rises about 6 cm and wobbles; until it lands, only a sideways move counts.
+      // Otherwise Reset blinks on at the top of every tap, and stays on when frames run slow.
+      if (s.hop && b.asleep) s.hop = false;
+      const rise = s.hop ? 0 : b.p[1] - s.def.home[1];
+      const moved = Math.hypot(b.p[0] - s.def.home[0], rise, b.p[2] - s.def.home[2]) > 0.05 || (!s.hop && s.q.angleTo(s.home) > 0.2);
       if (moved !== s.changed) {
         s.changed = moved;
         setChanged(s.def.id, moved);
@@ -205,6 +212,7 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
               start: () => {
                 const b = s.body;
                 s.back = null;
+                s.hop = false;
                 b.held = true;
                 b.asleep = false;
                 s.offset = [b.p[0] - e.point.x, b.p[1] - e.point.y, b.p[2] - e.point.z];
@@ -221,6 +229,8 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
                 b.asleep = false;
                 if (tap) {
                   // A tap is a small hop, never a move.
+                  // Only a prop still at home: one already moved keeps its Reset steady through the hop.
+                  s.hop = !s.changed;
                   b.v = [0, reduced ? 0.6 : 1.1, 0];
                   // A little wobble on landing, never a turn: a tap must not count as a change.
                   s.spin.set((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3);
