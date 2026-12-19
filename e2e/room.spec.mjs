@@ -55,7 +55,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     // A second game loads in the same player and keeps the fallback link.
     await panel.getByRole("option", { name: /Count Dawn/ }).click();
     assert.equal(await page.getByRole("link", { name: /Open in new tab/ }).getAttribute("href"), "https://count-dawn.vercel.app/");
-    assert.equal(await panel.locator('iframe[title^="Count Dawn"]').getAttribute("src"), "https://count-dawn.vercel.app/");
+    assert.equal(await panel.locator('iframe[title^="Count Dawn"]').getAttribute("src"), "https://count-dawn.vercel.app/?cabinet=1");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await settled(page, "overview");
