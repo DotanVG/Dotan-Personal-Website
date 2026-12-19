@@ -226,3 +226,38 @@ test("Explore navigation falls back once if the portal close event is suppressed
     assert.equal(requests, 1);
   } finally { await browser.close(); }
 });
+
+
+test("Clean mobile menu morphs, reveals links, and closes with Escape or a link", { timeout: 90000 }, async () => {
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    const { browser, page } = await launch({ width: 390, height: 844, mobile: true, reducedMotion });
+    try {
+      await page.goto(BASE, { waitUntil: "domcontentloaded", timeout: 30000 });
+      const button = page.getByRole("button", { name: "Toggle menu" });
+      const drawer = page.locator("#clean-mobile-menu");
+      const bar = button.locator('[data-menu-bar="top"]');
+      assert.equal(await button.getAttribute("aria-expanded"), "false");
+      assert.ok((await button.boundingBox()).width >= 44);
+      assert.equal(await drawer.evaluate((el) => el.inert), true);
+      await button.tap();
+      assert.equal(await button.getAttribute("aria-expanded"), "true");
+      assert.equal(await drawer.evaluate((el) => el.inert), false);
+      await page.waitForFunction(() => {
+        const matrix = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('[data-menu-bar="top"]')).transform);
+        return Math.abs(matrix.b - Math.SQRT1_2) < 0.002;
+      });
+      assert.equal(await bar.evaluate((el) => getComputedStyle(el).transitionDuration), reducedMotion === "reduce" ? "0s" : "0.3s");
+      const projects = drawer.getByRole("link", { name: "Projects" });
+      await projects.focus();
+      await page.keyboard.press("Escape");
+      assert.equal(await button.getAttribute("aria-expanded"), "false");
+      assert.equal(await button.evaluate((el) => document.activeElement === el), true);
+      await button.tap();
+      await projects.tap();
+      await page.waitForURL((url) => url.hash === "#projects");
+      assert.equal(await button.getAttribute("aria-expanded"), "false");
+    } finally {
+      await browser.close();
+    }
+  }
+});
