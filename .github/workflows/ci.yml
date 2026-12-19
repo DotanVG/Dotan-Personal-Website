@@ -31,7 +31,8 @@ jobs:
 
   e2e-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # Allow the full browser suite to finish on slower hosted runners.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -39,6 +40,8 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: "1"
       E2E_CHANNEL: chromium
+      # Hosted Linux runners have no GPU; avoid the Windows D3D11 default.
+      E2E_GL: swiftshader
       E2E_BASE_URL: http://127.0.0.1:3300
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

@@ -214,8 +214,12 @@ function deselectPaint(el) {
 
 test("chromium: hovered tile has no cyan border and keyboard deselect is immediate", { timeout: 180000 }, async () => {
   const { browser, page, logs } = await launch({ browserName: "chromium", width: 1280, height: 800 });
+  // Bound individual browser actions so a stuck step gives a Playwright call log.
+  page.setDefaultTimeout(45_000);
+  let step = "open room";
   try {
     await openRoom(page);
+    step = "enter arcade";
     await page.getByRole("button", { name: /^Arcade/i }).click();
     const panel = page.locator('[data-room-panel="arcade"]');
     await panel.getByRole("heading", { name: "Select a game" }).waitFor();
@@ -226,6 +230,7 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
       return buttons[0]?.getAttribute("data-cabinet-selected") === "true";
     });
 
+    step = "hover unselected tile";
     await tiles.nth(1).hover();
     const hovered = await tiles.nth(1).evaluate(deselectPaint);
     const resting = await tiles.nth(3).evaluate(deselectPaint);
@@ -235,6 +240,7 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
     assert.equal(hovered.boxShadow, "none", JSON.stringify(hovered));
     assert.equal(await tiles.nth(0).getAttribute("data-cabinet-selected"), "true");
 
+    step = "move pointer away and focus selected tile";
     await panel.getByRole("heading", { name: "Select a game" }).hover();
     await tiles.nth(0).focus();
     await page.waitForFunction(() => {
@@ -303,6 +309,7 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
 
     const runs = [];
     for (let run = 0; run < 10; run++) {
+      step = `keyboard deselect sample ${run + 1}`;
       await page.evaluate(() => { window.__armDeselect = true; window.__deselectRun = null; });
       await page.keyboard.press("ArrowRight");
       await page.waitForFunction(() => window.__deselectRun?.length === 5, null, { timeout: 8000 });
@@ -326,6 +333,9 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
       samples: samples.map((sample) => ({ ms: sample.ms, elapsed: sample.elapsed, borderColor: sample.borderColor, boxShadow: sample.boxShadow, beforeContent: sample.beforeContent, cyan: sample.cyan })),
     }))));
     assert.deepEqual(realErrors(logs), []);
+  } catch (error) {
+    console.error(`[arcade deselection] ${step}`);
+    throw error;
   } finally {
     await browser.close();
   }
