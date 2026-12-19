@@ -296,11 +296,14 @@ test("landscape arcade keeps its usable game height with a separate toolbar", ()
   assert.ok(shell.top + shell.height <= 390 - dockPx(390));
 });
 
-test("only Orbital Breach gets a cabinet launch mode, without broadening allowed origins", () => {
+test("supported games get cabinet launch modes, without broadening allowed origins", () => {
   const orbital = "https://orbital-breach.vercel.app/";
   assert.equal(roomPlayerUrl(orbital, "production"), orbital + "?mode=arcade");
   assert.equal(frameUrl(orbital, "production"), orbital);
-  for (const item of [...games, ...deskProjects].filter(({ url }) => url !== orbital)) {
+  const countDawn = "https://count-dawn.vercel.app/";
+  assert.equal(roomPlayerUrl(countDawn, "production"), countDawn + "?cabinet=1");
+  assert.equal(frameUrl(countDawn, "production"), countDawn);
+  for (const item of [...games, ...deskProjects].filter(({ url }) => url !== orbital && url !== countDawn)) {
     assert.equal(roomPlayerUrl(item.url, "production"), item.url);
   }
 });
