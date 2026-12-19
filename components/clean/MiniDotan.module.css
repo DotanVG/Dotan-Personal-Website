@@ -499,70 +499,160 @@
   .message { width: 250px; }
 }
 
-/* Explore departure: stay at the current dock, arc inward, then fall through
-   a small portal. All effects use the existing sprite and compositor properties. */
+/* Departure uses existing decoded sprite poses. The front lip and clipping
+   make the head enter first instead of fading the whole character in place. */
+.exitRim { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   :global(html[data-dv-entering-explore]) .dock .pet {
-    --exit-x: -23px;
-    --exit-y: -14px;
-    --exit-tilt: -16deg;
+    --exit-x: -50px;
+    --exit-y: -10px;
+    --apex: -46px;
+    --exit-tilt: -20deg;
+    --run-row: 2;
+    --reach-col: 3;
+    --atlas-image: url("/pets/mini-dotan/spritesheet.webp");
+    --atlas-size: calc(var(--height) * 1536 / 208) calc(var(--height) * 11);
+    --portal-size: 54px;
+    --portal-left: calc(50% + var(--exit-x) - var(--portal-size) / 2);
+    --portal-top: calc(52% + var(--exit-y) - var(--portal-size) / 2);
     overflow: visible;
     pointer-events: none;
   }
   :global(html[data-dv-entering-explore]) .dock[data-side="left"] .pet {
-    --exit-x: 23px;
-    --exit-tilt: 16deg;
+    --exit-x: 50px;
+    --exit-tilt: 20deg;
+    --run-row: 1;
+    --reach-col: 5;
   }
   :global(html[data-dv-entering-explore]) .dock[data-edge="top"] .pet {
-    --exit-y: 20px;
+    --exit-y: 30px;
+    --apex: -20px;
   }
   :global(html[data-dv-entering-explore]) .dock .pet::before,
-  :global(html[data-dv-entering-explore]) .dock .pet::after {
+  :global(html[data-dv-entering-explore]) .dock .pet::after,
+  :global(html[data-dv-entering-explore]) .dock .exitRim {
     content: "";
     position: absolute;
-    left: calc(50% + var(--exit-x) - 25px);
-    top: calc(57% + var(--exit-y) - 25px);
-    width: 50px;
-    height: 50px;
+    left: var(--portal-left);
+    top: var(--portal-top);
+    width: var(--portal-size);
+    height: var(--portal-size);
     border-radius: 50%;
     pointer-events: none;
   }
   :global(html[data-dv-entering-explore]) .dock .pet::before {
+    z-index: 0;
     background:
-      radial-gradient(circle, #101023 1% 28%, transparent 56%),
-      conic-gradient(from 30deg, #6df3ff, #152b68 19%, #b9a3ff 32%, #251940 60%, #f8bdff 77%, #6df3ff);
-    box-shadow: 0 0 18px #6f9effb0, inset 0 0 5px #e8faff;
-    animation: explore-vortex 790ms ease-in-out both;
+      radial-gradient(circle at 48% 51%, #090e24 2% 25%, #11143d 36%, #100f38a8 51%, transparent 62%),
+      conic-gradient(from 30deg, #6df3ff, #183367 19%, #b9a3ff 34%, #251940 59%, #e0bdff 78%, #6df3ff);
+    box-shadow: 0 0 16px #629dff99, inset 0 0 6px #e8faff;
+    animation: explore-vortex 870ms ease-in-out both;
   }
   :global(html[data-dv-entering-explore]) .dock .pet::after {
+    z-index: 1;
     border: 1px solid #a5eeff;
     box-shadow: 0 0 8px #a19cff, inset 0 0 8px #b0efff;
-    animation: explore-ripple 740ms 40ms ease-out both;
+    animation: explore-ripple 870ms ease-out both;
+  }
+  :global(html[data-dv-entering-explore]) .dock .exitRim {
+    display: block;
+    z-index: 3;
+    border: 2px solid transparent;
+    border-right-color: #aacaff;
+    border-bottom-color: #ddfaff;
+    clip-path: inset(46% -8px -8px -8px);
+    filter: drop-shadow(0 0 3px #69dfff);
+    animation: explore-lip 870ms ease-in-out both;
   }
   :global(html[data-dv-entering-explore]) .dock .sprite {
-    z-index: 1;
+    z-index: 2;
     transform-origin: center 58%;
-    animation: explore-jump 690ms cubic-bezier(.35, 0, .25, 1) both;
+    animation: explore-jump 870ms linear both, explore-poses 870ms steps(1, end) both;
   }
   :global(html[data-dv-entering-explore]) .dock .quietBadge {
     opacity: 0;
   }
 }
+@media (prefers-reduced-motion: no-preference) and (max-width: 767px) {
+  :global(html[data-dv-entering-explore]) .dock .pet {
+    --atlas-image: url("/pets/mini-dotan/spritesheet-mobile.webp");
+  }
+}
+@keyframes explore-poses {
+  /* Delay the atlas swap so a pet on a shelf starts in its actual pose. */
+  8% {
+    background-image: var(--atlas-image);
+    background-size: var(--atlas-size);
+    background-position: 0 calc(var(--height) * -4);
+  }
+  18% { background-position: calc(var(--height) * -192 / 208) calc(var(--height) * -4); }
+  29% { background-position: calc(var(--height) * -384 / 208) calc(var(--height) * -4); }
+  41% {
+    background-position: calc(var(--reach-col) * var(--height) * -192 / 208)
+      calc(var(--run-row) * var(--height) * -1);
+  }
+  59% {
+    background-position: calc(var(--height) * -384 / 208)
+      calc(var(--run-row) * var(--height) * -1);
+  }
+  100% {
+    background-image: var(--atlas-image);
+    background-size: var(--atlas-size);
+    background-position: calc(var(--height) * -384 / 208)
+      calc(var(--run-row) * var(--height) * -1);
+  }
+}
 @keyframes explore-jump {
-  0% { transform: translateX(-50%); opacity: 1; }
-  13% { transform: translate(-50%, 4px) scale(1.08, .9); }
-  44% { transform: translate(calc(-50% + var(--exit-x) * .55), -38px) rotate(var(--exit-tilt)) scale(1.04); }
-  72% { transform: translate(calc(-50% + var(--exit-x)), var(--exit-y)) rotate(calc(var(--exit-tilt) * 2)) scale(.52); opacity: .95; }
-  100% { transform: translate(calc(-50% + var(--exit-x)), var(--exit-y)) rotate(calc(var(--exit-tilt) * 4)) scale(.03); opacity: 0; }
+  0% { transform: translateX(-50%); clip-path: inset(0); opacity: 1; }
+  13% {
+    transform: translate(-50%, 4px) scale(1.06, .95);
+    animation-timing-function: cubic-bezier(.12, .62, .32, 1);
+  }
+  37% {
+    transform: translate(calc(-50% + var(--exit-x) * .57), var(--apex))
+      rotate(calc(var(--exit-tilt) * .55)) scale(1.045, 1.06);
+    animation-timing-function: cubic-bezier(.45, .02, .74, .70);
+  }
+  54% {
+    transform: translate(calc(-50% + var(--exit-x) * .87), calc(var(--exit-y) - 13px))
+      rotate(var(--exit-tilt)) scale(.93);
+    clip-path: inset(0);
+  }
+  65% {
+    transform: translate(calc(-50% + var(--exit-x)), calc(var(--exit-y) - 2px))
+      rotate(calc(var(--exit-tilt) * 1.8)) scale(.68, .78);
+    clip-path: inset(29% 4% 0);
+  }
+  77% {
+    transform: translate(calc(-50% + var(--exit-x)), var(--exit-y))
+      rotate(calc(var(--exit-tilt) * 2.85)) scale(.29, .46);
+    clip-path: inset(75% 7% 0);
+    opacity: .96;
+  }
+  85%, 100% {
+    transform: translate(calc(-50% + var(--exit-x)), var(--exit-y))
+      rotate(calc(var(--exit-tilt) * 3.5)) scale(.11);
+    clip-path: inset(99% 12% 0);
+    opacity: 0;
+  }
 }
 @keyframes explore-vortex {
-  0% { transform: rotate(-50deg) scale(.03); opacity: 0; }
-  33% { transform: rotate(45deg) scale(1); opacity: 1; }
-  75% { transform: rotate(270deg) scale(.88); opacity: 1; }
-  100% { transform: rotate(390deg) scale(.03); opacity: 0; }
+  0% { transform: rotate(-42deg) scale(.12); opacity: 0; }
+  14% { opacity: .86; }
+  46% { transform: rotate(75deg) scale(1); opacity: 1; }
+  70% { transform: rotate(207deg) scale(.94); opacity: 1; }
+  84% { transform: rotate(302deg) scale(.67); opacity: .95; }
+  100% { transform: rotate(410deg) scale(.08); opacity: 0; }
+}
+@keyframes explore-lip {
+  0% { transform: scale(.12) rotate(-15deg); opacity: 0; }
+  22% { opacity: 1; }
+  46% { transform: scale(1) rotate(-14deg); opacity: 1; }
+  77% { transform: scale(.91) rotate(12deg); opacity: 1; }
+  100% { transform: scale(.08) rotate(42deg); opacity: 0; }
 }
 @keyframes explore-ripple {
-  0%, 38% { transform: scale(.6); opacity: 0; }
-  61% { opacity: .85; }
-  100% { transform: scale(1.55); opacity: 0; }
+  0%, 61% { transform: scale(.58); opacity: 0; }
+  77% { opacity: .66; }
+  100% { transform: scale(1.47); opacity: 0; }
 }
