@@ -27,7 +27,7 @@ import { createCabinetSender } from "./cabinetSender";
 import type { ArcadeInput } from "./arcadeInput";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
 import { cancelPointerClaim, pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
-import { frameUrl, roomPlayerUrl } from "@/content/room-embed";
+import { frameUrl, roomCabinetActions, roomPlayerUrl } from "@/content/room-embed";
 
 const hand = Caveat({ subsets: ["latin"], weight: ["500", "700"], display: "swap" });
 
@@ -805,6 +805,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const showPanel = open && station !== null && settled;
   const deskActive = showPanel && station === "computer";
   const arcadeActive = showPanel && station === "arcade";
+  const cabinetActions = arcadeGame && roomCabinetActions(arcadeGame.url);
   const bindArcade = useCallback((frame: HTMLIFrameElement) => {
     // A paused iframe navigating off-screen no longer has its trusted pause state.
     if (stationRef.current !== "arcade") { stopArcade(); return; }
@@ -813,8 +814,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     setCabinetReady(false);
     const target = frame.contentWindow;
     if (!target) { stopArcade(); return; }
-    const countDawn = "https://count-dawn.vercel.app/";
-    if (arcadeGame?.url === countDawn && frame.src === roomPlayerUrl(countDawn)) {
+    if (arcadeGame && roomCabinetActions(arcadeGame.url) && frame.src === roomPlayerUrl(arcadeGame.url)) {
       cabinetSender.current = createCabinetSender(target, new URL(frame.src).origin, crypto.randomUUID(), () => setCabinetReady(true));
     }
     if (!supportsOffscreenLifecycle(frame.src)) return;
@@ -1012,7 +1012,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           {arcadeGame ? (
             <>
               <EmbedPlayer item={arcadeGame} isGame onClose={stopArcade} onFrameLoad={bindArcade} />
-              {arcadeActive && cabinetReady && !scrubStation && <ArcadePlayControls input={controlGame} />}
+              {arcadeActive && cabinetReady && cabinetActions && !scrubStation && <ArcadePlayControls input={controlGame} actionLabels={cabinetActions} />}
             </>
           ) : (
             <ArcadePanel onPick={(g) => { setArcadeGame(g); trackEvent("room_game", { game: g.title }); }} />

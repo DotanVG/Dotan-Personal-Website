@@ -3,7 +3,6 @@
 import { useEffect, useRef, type CSSProperties, type PointerEvent } from "react";
 import { IDLE, type ArcadeInput } from "./arcadeInput";
 
-const actionLabels = ["Strike", "Dash", "Ultimate"];
 const targetClass = "pointer-events-auto absolute touch-none cursor-pointer rounded-full border-0 bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-[#3ae8ff]";
 
 function target(i: number): CSSProperties {
@@ -14,7 +13,7 @@ function target(i: number): CSSProperties {
   };
 }
 
-export function ArcadePlayControls({ input }: { input: (value: ArcadeInput) => void }) {
+export function ArcadePlayControls({ input, actionLabels }: { input: (value: ArcadeInput) => void; actionLabels: readonly [string, string, string] }) {
   const stick = useRef<{ id: number; x: number; y: number } | null>(null);
   const buttons = useRef(new Map<number, number>());
   const axes = useRef({ x: 0, y: 0 });
