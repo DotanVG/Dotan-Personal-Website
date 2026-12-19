@@ -941,6 +941,58 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const paused = (!!game && !scrubStation) || hidden;
   const dragging = useRoom((s) => s.dragging);
   // Outline glow on hover or keyboard focus, but not around a station that is already open.
+  const resetShown = changed && !showPanel;
+  const resetShine = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const element = resetShine.current;
+    if (!element || !resetShown || reduced) return;
+    let timer: number | undefined;
+    let animation: Animation | undefined;
+
+    function shine() {
+      if (document.hidden || useRoom.getState().dragging || !element?.animate) return;
+      animation?.cancel();
+      animation = element.animate(
+        [
+          { transform: "translateX(-100%)", opacity: 0 },
+          { opacity: 0.85, offset: 0.28 },
+          { opacity: 0.85, offset: 0.68 },
+          { transform: "translateX(100%)", opacity: 0 },
+        ],
+        { duration: 520, easing: "ease-out" },
+      );
+    }
+
+    function schedule() {
+      window.clearTimeout(timer);
+      if (document.hidden) {
+        animation?.cancel();
+        return;
+      }
+      timer = window.setTimeout(() => {
+        shine();
+        schedule();
+      }, 5000 + Math.random() * 10000);
+    }
+
+    function firstShine() {
+      if (!document.hidden && useRoom.getState().dragging) {
+        timer = window.setTimeout(firstShine, 150);
+        return;
+      }
+      shine();
+      schedule();
+    }
+
+    // Let the button fade in, and wait for a held prop to be released.
+    if (!document.hidden) timer = window.setTimeout(firstShine, 110);
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      window.clearTimeout(timer);
+      animation?.cancel();
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [resetShown, reduced]);
   const glow = !dragging && hovered && !(open && station === hovered) ? hovered : null;
 
   return (
@@ -1169,17 +1221,27 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         onClick={() => { resetRoom(); setDeskProject(null); setDeskUnlocked(false); stopArcade(); overview(); }}
         aria-label="Reset room"
         title="Reset room"
-        tabIndex={changed && !showPanel ? 0 : -1}
-        aria-hidden={!(changed && !showPanel)}
-        data-room-reset={changed && !showPanel ? "shown" : "hidden"}
+        tabIndex={resetShown ? 0 : -1}
+        aria-hidden={!resetShown}
+        data-room-reset={resetShown ? "shown" : "hidden"}
         data-glass-host=""
         className={cn(
           "absolute right-[max(12px,env(safe-area-inset-right))] top-[max(12px,env(safe-area-inset-top))] z-30 grid size-11 place-items-center rounded-full border border-white/15 bg-black/45 text-white/85 shadow-2xl backdrop-blur-xl transition-[opacity,transform] duration-200 hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
-          changed && !showPanel ? "opacity-100" : "pointer-events-none scale-90 opacity-0",
+          reduced && "transition-none",
+          resetShown ? "opacity-100" : "pointer-events-none scale-90 opacity-0",
         )}
       >
         <RoomGlass />
-        <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        {resetShown && !reduced && (
+          <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-full motion-reduce:hidden">
+            <span
+              ref={resetShine}
+              data-room-reset-shine=""
+              className="absolute inset-0 bg-[linear-gradient(125deg,transparent_32%,rgba(195,226,255,0.48)_48%,rgba(255,255,255,0.65)_53%,transparent_66%)] opacity-0"
+            />
+          </span>
+        )}
+        <svg aria-hidden viewBox="0 0 24 24" className={cn("size-5", resetShown && !reduced && "relative")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M3 12a9 9 0 1 0 3-6.7" />
           <path d="M3 4v5h5" />
         </svg>
