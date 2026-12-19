@@ -102,7 +102,7 @@ for (const mode of modes) {
         }
         const dialog = page.getByRole("dialog");
         // An interaction inside the form is not a second press on Mini Dotan.
-        await dialog.getByText("Let's build something.", { exact: true }).click();
+        await dialog.getByText(/build something/i).click();
         assert.equal(await dialog.isVisible(), true, "interacting with the form keeps it open");
         unmoved(before, await rect(page), "form interaction");
         await tap(page, mode.mobile);
