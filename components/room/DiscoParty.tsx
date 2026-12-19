@@ -1,26 +1,58 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useRoom } from "./roomStore";
 
 const UP = new THREE.Vector3(0, 0, 1);
 const Y = new THREE.Vector3(0, 1, 0);
 const RADIUS = 0.29;
-const CENTER_Z = -0.72;
+const CENTER_Z = -2.27; // tucked toward the back wall, above the neon sign
 const COLORS = ["#68baff", "#ff80db", "#dcecff", "#c2a2ff"];
-const SPECKLES = 128;
-const MOUNTS = [-0.68, 0.68];
-const shades = ["#b5c8dd", "#eef7ff", "#83a9c5", "#d1bdde", "#91a0ba"];
+const SPECKLES = 96;
+const MOUNTS = [-0.65, 0.65];
+const HEADS = MOUNTS.flatMap((x, bank) => [-0.18, 0, 0.18].map((offset, n) =>
+  ({ x: x + offset, color: ["#619bff", "#ec84ff", "#54e7d9", "#ffc671", "#bca8ff", "#74caff"][bank * 3 + n] })));
+const shades = ["#a7bed2", "#eef7ff", "#a4c9e5", "#d3c7e4", "#98aec4"];
 
 function surfaceMap() {
-  return Array.from({ length: 224 }, (_, n) => {
-    const y = 1 - 2 * (n + 0.5) / 224;
+  return Array.from({ length: 240 }, (_, n) => {
+    const y = 1 - 2 * (n + 0.5) / 240;
     const a = n * Math.PI * (3 - Math.sqrt(5));
     const r = Math.sqrt(1 - y * y);
     return new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
   });
+}
+
+// Horizontal latitude courses: each course has just enough mirrors to stay
+// close to square, and adjacent courses are separated by a narrow grout line.
+function mirrorShell() {
+  const positions: number[] = [], normals: number[] = [], colors: number[] = [];
+  const tile = new THREE.Color();
+  const rows = 21;
+  for (let row = 0; row < rows; row++) {
+    const lo = Math.PI * row / rows, hi = Math.PI * (row + 1) / rows;
+    const cols = Math.max(3, Math.round(2 * rows * Math.sin((lo + hi) / 2)));
+    for (let col = 0; col < cols; col++) {
+      const u0 = (col + 0.037) * Math.PI * 2 / cols;
+      const u1 = (col + 0.963) * Math.PI * 2 / cols;
+      const v0 = lo + 0.006, v1 = hi - 0.006;
+      const middle = (lo + hi) / 2, az = (u0 + u1) / 2;
+      const normal = [Math.sin(middle) * Math.cos(az), Math.cos(middle), Math.sin(middle) * Math.sin(az)];
+      tile.set(shades[(row * 11 + col * 7 + (col * row) % 7) % shades.length]);
+      for (const [u, v] of [[u0,v0],[u1,v0],[u0,v1],[u1,v0],[u1,v1],[u0,v1]]) {
+        positions.push(RADIUS * Math.sin(v) * Math.cos(u), RADIUS * Math.cos(v), RADIUS * Math.sin(v) * Math.sin(u));
+        normals.push(...normal);
+        colors.push(tile.r, tile.g, tile.b);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  return geo;
 }
 
 function makeGlow() {
@@ -40,74 +72,95 @@ function makeGlow() {
 
 export function DiscoParty({ reduced, bounds }: { reduced: boolean; bounds: readonly [number, number, number, number] }) {
   const active = useRoom((s) => s.brokenLamps.length === 3);
-  return active ? <DiscoRig reduced={reduced} bounds={bounds} /> : null;
+  return <DiscoRig active={active} reduced={reduced} bounds={bounds} />;
 }
 
 const ignoreRay = () => null;
 
-function DiscoRig({ reduced, bounds }: { reduced: boolean; bounds: readonly [number, number, number, number] }) {
+function DiscoRig({ active, reduced, bounds }: { active: boolean; reduced: boolean; bounds: readonly [number, number, number, number] }) {
   const [width, depth, height, back] = bounds;
+  const { gl, scene, camera } = useThree();
   const ball = useRef<THREE.Group>(null);
   const spin = useRef<THREE.Group>(null);
   const fixtures = useRef<THREE.Group>(null);
-  const mergedTiles = useRef<THREE.InstancedMesh>(null);
+  const rig = useRef<THREE.Group>(null);
+  const heads = useRef<(THREE.Group | null)[]>([]);
   const speckles = useRef<THREE.InstancedMesh>(null);
   const beams = useRef<(THREE.Mesh | null)[]>([]);
   const lights = useRef<(THREE.SpotLight | null)[]>([]);
   const time = useRef(0);
-  const { tiles, proxy, rotated, ray, incoming, face, point, target, spots, glow } = useMemo(() => ({
+  const { tiles, proxy, rotated, ray, incoming, face, point, target, spots, glow, shell } = useMemo(() => ({
     tiles: surfaceMap(), proxy: new THREE.Object3D(), rotated: new THREE.Vector3(), ray: new THREE.Vector3(),
     incoming: new THREE.Vector3(), face: new THREE.Vector3(), point: new THREE.Vector3(), target: new THREE.Vector3(),
     spots: MOUNTS.map(() => new THREE.Object3D()),
-    glow: makeGlow(),
+    glow: makeGlow(), shell: mirrorShell(),
   }), []);
 
-  useEffect(() => () => glow.dispose(), [glow]);
-
+  useEffect(() => () => { glow.dispose(); shell.dispose(); }, [glow, shell]);
   useLayoutEffect(() => {
-    if (!mergedTiles.current || !speckles.current) return;
-    tiles.forEach((tile, i) => {
-      proxy.position.copy(tile).multiplyScalar(RADIUS);
-      proxy.quaternion.setFromUnitVectors(UP, tile);
-      proxy.scale.setScalar(1);
-      proxy.updateMatrix();
-      mergedTiles.current!.setMatrixAt(i, proxy.matrix);
-      mergedTiles.current!.setColorAt(i, new THREE.Color(shades[i % shades.length]));
-    });
-    mergedTiles.current.instanceMatrix.needsUpdate = true;
-    for (let i = 0; i < SPECKLES; i++) speckles.current.setColorAt(i, new THREE.Color(COLORS[i % COLORS.length]));
-  }, [tiles, proxy]);
+    const mesh = speckles.current;
+    if (!mesh) return;
+    for (let i = 0; i < SPECKLES; i++) mesh.setColorAt(i, new THREE.Color(COLORS[i % COLORS.length]));
+  }, []);
+  useLayoutEffect(() => {
+    time.current = 0;
+    if (rig.current) rig.current.visible = active;
+    for (const light of lights.current) if (light) light.intensity = 0;
+  }, [active]);
+  useEffect(() => {
+    // Prepare only party materials against the live scene's light budget
+    // during idle time, not synchronously on the lamp-break interaction.
+    let cancelled = false;
+    const warm = () => {
+      if (cancelled || !rig.current) return;
+      const group = rig.current;
+      const wasVisible = group.visible;
+      group.visible = true;
+      try { void gl.compileAsync(group, camera, scene).catch(() => {}); }
+      finally { group.visible = wasVisible; }
+    };
+    const id = window.setTimeout(warm, 800);
+    return () => { cancelled = true; window.clearTimeout(id); };
+  }, [gl, camera, scene]);
 
   useFrame((_, dt) => {
-    if (!ball.current || !spin.current || !fixtures.current || !speckles.current) return;
+    if (!active || !ball.current || !spin.current || !fixtures.current || !speckles.current) return;
     const t = reduced ? 2 : (time.current += Math.min(dt, 0.05));
     const drop = (v: number) => 1 - (1 - THREE.MathUtils.clamp(v, 0, 1)) ** 3;
     const br = drop(t / 0.9);
     const fr = drop((t - 0.12) / 0.86);
     const rotation = reduced ? 0.45 : t * 0.38;
-    const cy = height - 0.93 * br;
+    const cy = height + 0.20 - 0.72 * br;
     ball.current.position.y = cy;
     spin.current.rotation.y = rotation;
-    fixtures.current.position.y = height - 0.78 * fr;
-    for (let i = 0; i < MOUNTS.length; i++) {
-      const light = lights.current[i];
-      if (!light) continue;
-      light.intensity = 37 * fr;
-      target.set(MOUNTS[i] * -0.48 + Math.sin(t * 0.55 + i * 2) * 0.7, 0, CENTER_Z - 0.2);
-      spots[i].position.copy(target);
-      spots[i].updateMatrixWorld();
+    fixtures.current.position.y = height + 0.10 - 0.45 * fr;
+    HEADS.forEach(({x}, i) => {
+      target.set(x * -0.48 + Math.sin(t * 0.52 + i * 1.65) * 0.88, 0.035, CENTER_Z + Math.cos(t * 0.42 + i) * 0.83);
+      incoming.set(x, fixtures.current!.position.y - 0.15, CENTER_Z);
+      ray.copy(target).sub(incoming);
+      const length = ray.length();
+      ray.normalize();
+      heads.current[i]?.quaternion.setFromUnitVectors(Y, face.copy(ray).negate());
       const beam = beams.current[i];
       if (beam) {
-        incoming.set(MOUNTS[i], fixtures.current.position.y - 0.09, CENTER_Z);
-        ray.copy(target).sub(incoming);
-        const length = Math.min(2.35, ray.length());
-        ray.normalize();
         beam.position.copy(incoming).addScaledVector(ray, length / 2);
-        beam.quaternion.setFromUnitVectors(Y, ray.negate());
-        beam.scale.set(length / 2.35, length, length / 2.35);
-        (beam.material as THREE.MeshBasicMaterial).opacity = 0.045 * fr;
+        beam.quaternion.setFromUnitVectors(Y, face.copy(ray).negate());
+        beam.scale.set(length * 0.35, length, length * 0.35);
+        (beam.material as THREE.MeshBasicMaterial).opacity = 0.044 * fr;
       }
-    }
+      // Actual room lights follow the two middle heads; the other heads
+      // use additive beams so six lights never inflate scene shaders.
+      if (i % 3 === 1) {
+        const bank = Math.floor(i / 3);
+        const light = lights.current[bank];
+        if (light) {
+          light.position.copy(incoming);
+          light.intensity = 32 * fr;
+          spots[bank].position.copy(target);
+          spots[bank].updateMatrixWorld();
+        }
+      }
+    });
     for (let i = 0; i < SPECKLES; i++) {
       rotated.copy(tiles[(i * 101) % tiles.length]).applyAxisAngle(Y, rotation);
       point.copy(rotated).multiplyScalar(RADIUS).add(ball.current.position);
@@ -142,44 +195,65 @@ function DiscoRig({ reduced, bounds }: { reduced: boolean; bounds: readonly [num
     speckles.current.instanceMatrix.needsUpdate = true;
   });
 
-  return <group name="disco-party">
-    {MOUNTS.map((x, i) => <mesh key={x} ref={m => { beams.current[i] = m; }} raycast={ignoreRay} frustumCulled={false}>
-      <coneGeometry args={[0.78, 1, 32, 1, true]} />
-      <meshBasicMaterial color={COLORS[i]} transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+  return <>
+    {spots.map((spot, i) => <primitive key={i} object={spot} />)}
+    {MOUNTS.map((x,i) => <spotLight key={x} ref={light => { lights.current[i] = light; }} target={spots[i]}
+      position={[x, height, CENTER_Z]} intensity={0} color={HEADS[i * 3 + 1].color} distance={6} penumbra={0.76} angle={0.32} decay={2} />)}
+    <group ref={rig} name={active ? "disco-party" : "disco-idle"} visible={active}>
+    {HEADS.map(({x,color}, i) => <mesh key={x} ref={m => { beams.current[i] = m; }} raycast={ignoreRay} frustumCulled={false}>
+      <coneGeometry args={[0.78, 1, 18, 1, true]} />
+      <meshBasicMaterial color={color} transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
     </mesh>)}
-    <mesh position={[0, height - 0.45, CENTER_Z]} raycast={ignoreRay}>
-      <cylinderGeometry args={[0.009, 0.009, 0.9, 6]} />
+    <mesh position={[0, height - 0.16, CENTER_Z]} raycast={ignoreRay}>
+      <cylinderGeometry args={[0.009, 0.009, 0.52, 6]} />
       <meshStandardMaterial color="#333341" />
     </mesh>
     <group ref={ball} position={[0, height, CENTER_Z]} name="disco-ball">
+      <group name="disco-ball-top" position-y={RADIUS} />
+      <group name="disco-ball-bottom" position-y={-RADIUS} />
       <group ref={spin} name="disco-spin">
         <group name="disco-debug-tile" position={[0.27, 0.055, 0.05]} />
         <mesh raycast={ignoreRay}>
           <sphereGeometry args={[0.278, 24, 16]} />
           <meshStandardMaterial color="#1d2230" metalness={0.75} roughness={0.24} />
         </mesh>
-        <instancedMesh ref={mergedTiles} args={[undefined, undefined, tiles.length]} raycast={ignoreRay} frustumCulled={false}>
-          <boxGeometry args={[0.057, 0.057, 0.009]} />
-          <meshStandardMaterial color="#ffffff" metalness={0.92} roughness={0.16} envMapIntensity={1.5} />
-        </instancedMesh>
+        <mesh geometry={shell} raycast={ignoreRay}>
+          <meshStandardMaterial vertexColors metalness={0.83} roughness={0.17} envMapIntensity={1.55} />
+        </mesh>
       </group>
     </group>
-    {spots.map((spot, i) => <primitive key={i} object={spot} />)}
     <group ref={fixtures} position={[0, height, CENTER_Z]} name="disco-fixtures">
-      {MOUNTS.map((x, i) => <group key={x} position={[x, 0, 0]}>
-        <spotLight ref={light => { lights.current[i] = light; }} target={spots[i]} color={COLORS[i]} distance={7} penumbra={0.82} angle={0.42} decay={2} />
-        <mesh position-y={0.4} raycast={ignoreRay}>
-          <cylinderGeometry args={[0.025, 0.025, 0.82, 8]} />
-          <meshStandardMaterial color="#333543" metalness={0.6} roughness={0.45} />
+      {MOUNTS.map(x => <group key={x} position={[x, 0, 0]}>
+        <mesh position-y={0.035} raycast={ignoreRay}>
+          <boxGeometry args={[0.55, 0.073, 0.14]} />
+          <meshStandardMaterial color="#14161e" metalness={0.55} roughness={0.49} />
         </mesh>
-        <group rotation-z={x < 0 ? 0.33 : -0.33}>
+        {[-0.22, 0.22].map(offset => <mesh key={offset} position={[offset, 0.23, 0]} raycast={ignoreRay}>
+          <cylinderGeometry args={[0.008, 0.008, 0.42, 6]} />
+          <meshStandardMaterial color="#222631" metalness={0.63} roughness={0.4} />
+        </mesh>)}
+      </group>)}
+      {HEADS.map(({x,color}, i) => <group key={x} name={`disco-head-${i}`} position={[x, -0.085, 0]}>
+        {[-0.069, 0.069].map(offset => <mesh key={offset} position={[offset, 0.038, 0]} raycast={ignoreRay}>
+          <boxGeometry args={[0.023, 0.105, 0.035]} />
+          <meshStandardMaterial color="#1d2028" metalness={0.43} roughness={0.52} />
+        </mesh>)}
+        <group ref={m => { heads.current[i] = m; }} position-y={-0.024}>
           <mesh raycast={ignoreRay}>
-            <cylinderGeometry args={[0.075, 0.125, 0.18, 12]} />
-            <meshStandardMaterial color="#242634" metalness={0.6} roughness={0.32} />
+            <cylinderGeometry args={[0.053, 0.067, 0.093, 12]} />
+            <meshStandardMaterial color="#101219" metalness={0.5} roughness={0.42} />
           </mesh>
-          <mesh raycast={ignoreRay} position-y={-0.094} rotation-x={Math.PI / 2}>
-            <circleGeometry args={[0.103, 16]} />
-            <meshBasicMaterial color={COLORS[i]} toneMapped={false} />
+          <mesh position-y={-0.047} raycast={ignoreRay}>
+            <cylinderGeometry args={[0.067, 0.07, 0.017, 14]} />
+            <meshStandardMaterial color="#333747" metalness={0.65} roughness={0.3} />
+          </mesh>
+          <mesh position-y={-0.071} raycast={ignoreRay}>
+            <cylinderGeometry args={[0.077, 0.103, 0.032, 4, 1, true]} />
+            <meshStandardMaterial color="#22242d" metalness={0.45} roughness={0.41} side={THREE.DoubleSide} />
+          </mesh>
+          <mesh raycast={ignoreRay} position-y={-0.057} rotation-x={Math.PI / 2}>
+            <circleGeometry args={[0.052, 14]} />
+            <meshBasicMaterial color={color} toneMapped={false} />
           </mesh>
         </group>
       </group>)}
@@ -188,5 +262,6 @@ function DiscoRig({ reduced, bounds }: { reduced: boolean; bounds: readonly [num
       <planeGeometry args={[2, 2]} />
       <meshBasicMaterial map={glow} color="#ffffff" opacity={0.9} depthWrite={false} transparent blending={THREE.AdditiveBlending} toneMapped={false} />
     </instancedMesh>
-  </group>;
+  </group>
+  </>;
 }
