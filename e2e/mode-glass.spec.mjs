@@ -38,6 +38,7 @@ test("Clean Liquid Glass switch fits a narrow phone and changes views by touch a
     await group.locator(".room-lens").waitFor();
     await input.up(2);
     assert.equal(await clean.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("html[data-dv-entering-explore]").count(), 0);
     assert.equal(new URL(page.url()).searchParams.has("mode"), false);
     await explore.focus();
     await page.keyboard.press("Enter");
@@ -97,5 +98,112 @@ test("releasing a fully dragged lens never returns it to Clean before the jump",
       assert.ok(await x() >= end - 1, "the lens must not snap or ease toward Clean during departure");
     }
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+  } finally { await browser.close(); }
+});
+
+test("Mini Dotan crouches, leaps inward and enters the portal from every dock", async () => {
+  const cases = [
+    ["chromium", 320, 568, "bottom", "left"],
+    ["chromium", 390, 844, "top", "right"],
+    ["webkit", 844, 390, "bottom", "right"],
+    ["webkit", 390, 844, "top", "left"],
+  ];
+  for (const [browserName, width, height, edge, side] of cases) {
+    const { browser, context, page } = await launch({ browserName, width, height, mobile: true });
+    try {
+      await context.addInitScript(({ edge, side }) => {
+        localStorage.setItem("mini-dotan-quiet", "true");
+        localStorage.setItem("mini-dotan-top", String(edge === "top"));
+        localStorage.setItem("mini-dotan-left", String(side === "left"));
+      }, { edge, side });
+      await page.goto(BASE, { waitUntil: "networkidle" });
+      const dock = page.locator('[data-mini-dotan][data-side="' + side + '"][data-edge="' + edge + '"]');
+      const pet = dock.getByRole("button", { name: "Contact Dotan" });
+      await pet.waitFor();
+      const explore = page.getByRole("group", { name: "Site mode" }).getByRole("button", { name: "Explore" });
+      const nav = page.waitForRequest((req) => req.isNavigationRequest() && new URL(req.url()).searchParams.get("mode") === "explore");
+      await explore.focus();
+      await page.keyboard.press("Enter");
+      const sample = await pet.evaluate((button) => {
+        const sprite = button.querySelector("[data-pose]");
+        const rim = button.querySelector("[data-mini-dotan-exit-rim]");
+        const animations = [...sprite.getAnimations(), ...rim.getAnimations()];
+        const set = (ms) => animations.forEach((a) => { a.currentTime = ms; });
+        set(96);
+        const crouch = getComputedStyle(sprite).backgroundPosition;
+        set(321);
+        const arc = new DOMMatrix(getComputedStyle(sprite).transform);
+        const feet = sprite.getBoundingClientRect();
+        const target = rim.getBoundingClientRect();
+        const direction = parseFloat(getComputedStyle(button).getPropertyValue("--exit-x"));
+        set(610);
+        const occlusion = getComputedStyle(sprite).clipPath;
+        const reach = getComputedStyle(sprite).backgroundPosition;
+        set(768);
+        const gone = getComputedStyle(sprite).opacity;
+        return { count: animations.length, direction, arcY: arc.m42, feetTop: feet.top, targetX: target.x, targetY: target.y,
+          targetRight: target.right, targetBottom: target.bottom, crouch, reach, occlusion, gone };
+      });
+      assert.ok(sample.count >= 3, "pose, travel and foreground rim all animate");
+      assert.ok(side === "left" ? sample.direction > 0 : sample.direction < 0, "each dock leaps inward");
+      assert.ok(sample.arcY < -15 && sample.feetTop >= 0, "the leap rises without leaving the viewport");
+      assert.ok(sample.targetX >= 0 && sample.targetY >= 0 && sample.targetRight <= width && sample.targetBottom <= height);
+      assert.notEqual(sample.crouch, sample.reach, "the sprite changes pose, not just transform");
+      assert.match(sample.occlusion, /^inset\(/, "the front edge masks the body while entering");
+      assert.notEqual(sample.occlusion, "inset(0%)");
+      assert.equal(sample.gone, "0", "the sprite is gone before the portal closes");
+      await nav;
+      await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+    } finally { await browser.close(); }
+  }
+});
+
+test("a hidden pet or reduced motion opens Explore without starting an exit", async () => {
+  for (const { reducedMotion, hidden } of [
+    { reducedMotion: "reduce", hidden: false },
+    { reducedMotion: "no-preference", hidden: true },
+  ]) {
+    const { browser, context, page } = await launch({ reducedMotion, width: 320, height: 568, mobile: true });
+    try {
+      await context.addInitScript((hidden) => {
+        localStorage.setItem("mini-dotan-quiet", "true");
+        localStorage.setItem("mini-dotan-hidden", String(hidden));
+        if (location.search) return;
+        sessionStorage.removeItem("vortex-ran");
+        new MutationObserver(() => {
+          if (document.documentElement?.hasAttribute("data-dv-entering-explore")) sessionStorage.setItem("vortex-ran", "yes");
+        }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-dv-entering-explore"] });
+      }, hidden);
+      await page.goto(BASE, { waitUntil: "networkidle" });
+      await page.locator("[data-mini-dotan]").waitFor();
+      const nav = page.waitForRequest((req) => req.isNavigationRequest() && new URL(req.url()).searchParams.get("mode") === "explore");
+      await page.getByRole("group", { name: "Site mode" }).getByRole("button", { name: "Explore" }).tap();
+      await nav;
+      await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+      assert.equal(await page.evaluate(() => sessionStorage.getItem("vortex-ran")), null);
+    } finally { await browser.close(); }
+  }
+});
+
+test("Explore navigation falls back once if the portal close event is suppressed", async () => {
+  const { browser, context, page } = await launch({ width: 390, height: 844, mobile: true });
+  try {
+    await context.addInitScript(() => localStorage.setItem("mini-dotan-quiet", "true"));
+    await page.goto(BASE, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Contact Dotan" }).waitFor();
+    await page.addStyleTag({ content: "[data-mini-dotan-exit-rim] { animation: none !important; }" });
+    let requests = 0;
+    page.on("request", (req) => {
+      if (req.isNavigationRequest() && new URL(req.url()).searchParams.get("mode") === "explore") requests++;
+    });
+    const nav = page.waitForRequest((req) => req.isNavigationRequest() && new URL(req.url()).searchParams.get("mode") === "explore");
+    const explore = page.getByRole("group", { name: "Site mode" }).getByRole("button", { name: "Explore" });
+    const started = Date.now();
+    await explore.evaluate((el) => { el.click(); el.click(); });
+    await page.locator("html[data-dv-entering-explore]").waitFor({ timeout: 500 });
+    await nav;
+    assert.ok(Date.now() - started < 1950, "missing animationend must not hold up navigation");
+    await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+    assert.equal(requests, 1);
   } finally { await browser.close(); }
 });
