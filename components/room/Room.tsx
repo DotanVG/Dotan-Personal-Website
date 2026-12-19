@@ -9,6 +9,7 @@ import type { Quality } from "./quality";
 import { ARCADE, ARCADE_SCREEN_LOCAL, WHITEBOARD, surfaceFor, type StationId, type Vec3 } from "./stations";
 import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
 import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, CONTROL_PANEL, LOUNGE, POSTERS } from "./layout";
+import { DiscoParty } from "./DiscoParty";
 import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
 import { breathe, neonLevel } from "./flicker";
 import { clickSuppressed, useRoom } from "./roomStore";
@@ -142,6 +143,7 @@ export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, 
       <Posters reduced={reduced} />
       <GrabProps reduced={reduced} mats={propMats} />
       <PendantLamps reduced={reduced} touch={touch} spot={spot} high={high} onTorn={(id, value) => setTorn((last) => ({ ...last, [id]: value }))} />
+      <DiscoParty reduced={reduced} bounds={[W, D, H, Z0]} />
       <StationGlow glow={rim} reduced={reduced} />
 
       <ContactShadows frames={1} position={[0, 0.002, 0]} scale={[W, D]} blur={2.4} far={1.6} opacity={0.65} resolution={high ? 512 : 256} color="#000" />

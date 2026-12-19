@@ -1488,3 +1488,34 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
     await browser.close();
   }
 });
+test("pulling down every lamp starts the disco, reduced motion holds it still, and Reset ends it", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const party = page.locator('[data-room][data-room-disco="true"]');
+    assert.equal(await party.count(), 0);
+    for (const [i, id] of LAMP_IDS.entries()) {
+      const home = await at(page, id);
+      await drag(page, [home[0], home[1] + 8], [0, 265], { steps: 21, hold: 2700 });
+      await page.waitForFunction(([id, home]) => window.__roomScreenOf(id)?.[1] > home[1] + 140, [id, home]);
+      if (i < 2) assert.equal(await party.count(), 0);
+    }
+    await party.waitFor();
+    const top = await at(page, "disco-ball-top");
+    const bottom = await at(page, "disco-ball-bottom");
+    const [, signY] = await at(page, "neon-sign");
+    assert.ok(top[1] > 0 && bottom[1] < signY - 18, "the ball fits above the neon sign");
+    for (let i = 0; i < 6; i++) {
+      const head = await at(page, `disco-head-${i}`);
+      assert.ok(head && head[0] > 0 && head[0] < 1280 && head[1] > 0 && head[1] < signY - 18, "all six heads fit above the sign");
+    }
+    const still = await at(page, "disco-debug-tile");
+    await sleep(550);
+    const next = await at(page, "disco-debug-tile");
+    assert.ok(dist(still, next) < 1, "reduced motion leaves the ball stationary");
+    await shot(page, "man-cave-disco-desktop");
+    await reset(page).click();
+    await party.waitFor({ state: "detached" });
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
