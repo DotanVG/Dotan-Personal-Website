@@ -1529,6 +1529,14 @@ test("pulling down every lamp starts the disco, reduced motion holds it still, a
       if (i < 2) assert.equal(await party.count(), 0);
     }
     await party.waitFor();
+    const top = await at(page, "disco-ball-top");
+    const bottom = await at(page, "disco-ball-bottom");
+    const [, signY] = await at(page, "neon-sign");
+    assert.ok(top[1] > 0 && bottom[1] < signY - 18, "the ball fits above the neon sign");
+    for (let i = 0; i < 6; i++) {
+      const head = await at(page, `disco-head-${i}`);
+      assert.ok(head && head[0] > 0 && head[0] < 1280 && head[1] > 0 && head[1] < signY - 18, "all six heads fit above the sign");
+    }
     const still = await at(page, "disco-debug-tile");
     await sleep(550);
     const next = await at(page, "disco-debug-tile");
