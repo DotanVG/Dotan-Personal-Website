@@ -11,7 +11,7 @@ const RADIUS = 0.29;
 const CENTER_Z = -0.72;
 const COLORS = ["#68baff", "#ff80db", "#dcecff", "#c2a2ff"];
 const SPECKLES = 128;
-const MOUNTS = [-0.94, 0.94];
+const MOUNTS = [-0.68, 0.68];
 const shades = ["#b5c8dd", "#eef7ff", "#83a9c5", "#d1bdde", "#91a0ba"];
 
 function surfaceMap() {
