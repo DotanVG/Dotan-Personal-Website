@@ -290,15 +290,16 @@ function PanelTracker({ station, panel, picker = false, embedded = false, roomCl
       // commit as the iframe, rather than painting it in the old picker shell.
       const game = embedChromeRect(screen, size.height, safeTop.current, true);
       el.style.setProperty("--arcade-left", `${screen.left}px`);
+      el.style.setProperty("--arcade-layout-width", `${screen.width}px`);
       el.style.setProperty("--arcade-picker-top", `${screen.top}px`);
       el.style.setProperty("--arcade-picker-height", `${screen.height}px`);
       el.style.setProperty("--arcade-game-top", `${game.top}px`);
       el.style.setProperty("--arcade-game-height", `${game.height}px`);
-      el.style.transform = "translate(var(--arcade-left), var(--arcade-active-top))";
+      el.style.transform = "translate(var(--arcade-active-left, var(--arcade-left)), var(--arcade-active-top))";
       el.style.height = "var(--arcade-active-height)";
       // The cabinet glass is in front of the recessed CRT and its side trim,
       // but still behind the deck's raised joystick and buttons.
-      alignScreenAperture(aperture.current, camera, size, s, rectQuad(embedded ? game : screen), 0.06);
+      alignScreenAperture(aperture.current, camera, size, s, rectQuad(embedded ? el.getBoundingClientRect() : screen), 0.06);
     } else if (station === "computer") {
       el.style.setProperty("--desk-active-top", `${r.top}px`);
       el.style.transform = `translateX(${r.left}px)`;
