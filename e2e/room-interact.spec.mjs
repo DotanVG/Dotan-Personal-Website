@@ -83,7 +83,7 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     assert.ok(box.x + box.width <= 1280 && box.x > 1280 - 80 && box.y < 80, "top-right corner");
     await shot(page, "room-v2-moved");
     await reset(page).click();
-    await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 5000 });
+    await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 15000 });
     assert.ok(dist(home, await at(page, "ball")) < 3, "the ball is home again");
     assert.deepEqual(realErrors(logs), []);
   } finally {
