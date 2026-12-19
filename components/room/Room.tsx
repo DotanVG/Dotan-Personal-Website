@@ -398,6 +398,10 @@ function ArcadeControls({ m, reduced }: { m: Mats; reduced: boolean }) {
     [m],
   );
   useEffect(() => () => mats.forEach((x) => (x.mat.dispose(), x.glow.dispose())), [mats]);
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => useRoom.subscribe((state, before) => {
+    if (state.arcade !== before.arcade) invalidate();
+  }), [invalidate]);
   const tilt = useRef({ x: 0, y: 0, b: [0, 0, 0, 0] });
   useFrame((_, delta) => {
     const a = useRoom.getState().arcade;
@@ -417,6 +421,8 @@ function ArcadeControls({ m, reduced }: { m: Mats; reduced: boolean }) {
       const g = glows.current[i];
       if (g) g.visible = t.b[i] > 0.01;
     }
+    // Live iframes use demand rendering; finish each stick/button transition on demand.
+    if (Math.abs(t.x - a.x) + Math.abs(t.y - a.y) + t.b.reduce((sum, v, i) => sum + Math.abs(v - ((a.buttons >> i) & 1)), 0) > .003) invalidate();
   });
   const [sx, , sz] = CONTROL_PANEL.stick;
   return (
