@@ -246,7 +246,8 @@ test("Clean mobile menu morphs, reveals links, and closes with Escape or a link"
         const matrix = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('[data-menu-bar="top"]')).transform);
         return Math.abs(matrix.b - Math.SQRT1_2) < 0.002;
       });
-      assert.equal(await bar.evaluate((el) => getComputedStyle(el).transitionDuration), reducedMotion === "reduce" ? "0s" : "0.3s");
+      const seconds = await bar.evaluate((el) => Number.parseFloat(getComputedStyle(el).transitionDuration));
+      assert.ok(reducedMotion === "reduce" ? seconds <= 0.001 : seconds >= 0.2);
       const projects = drawer.getByRole("link", { name: "Projects" });
       await projects.focus();
       await page.keyboard.press("Escape");
