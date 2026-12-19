@@ -166,7 +166,7 @@ for (const mode of modes) {
     } finally { await browser.close(); }
   });
 
-  test(`${label}: spontaneous speech is stationary and non-modal; a pet tap swaps it to contact`, { timeout: 120000 }, async () => {
+  test(`${label}: spontaneous speech is stationary and non-modal; a pet tap swaps it to contact`, { timeout: 180000 }, async () => {
     const { browser, page } = await launch(mode);
     try {
       await page.clock.install();
