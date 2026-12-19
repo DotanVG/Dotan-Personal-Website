@@ -108,7 +108,8 @@ test("Reset shines after a real drag and stops when reset", { timeout: 120000 },
     assert.equal(await page.locator("[data-room-reset-shine]").count(), 0);
     await drag(page, await at(page, "ball"), [180, -45]);
     await page.waitForSelector('[data-room-reset="shown"]');
-    await page.waitForSelector("[data-room-reset-shine][data-sweeps]", { state: "attached", timeout: 3000 });
+    // Software-rendered CI can delay delivering the animation observation.
+    await page.waitForSelector("[data-room-reset-shine][data-sweeps]", { state: "attached", timeout: 15000 });
     await reset(page).click();
     await page.waitForSelector('[data-room-reset="hidden"]');
     await page.locator("[data-room-reset-shine]").waitFor({ state: "detached" });
