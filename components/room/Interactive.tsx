@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { body, nudge, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type Rope, type V3 } from "./physics";
+import { body, nudge, ROOM, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type Rope, type V3 } from "./physics";
 import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, type PropDef } from "./layout";
 import { ARCADE, SURFACES, WHITEBOARD, deskRimPose, type StationId } from "./stations";
 import { claimPointer, clickSuppressed, releaseClaim, suppressClick, useRoom } from "./roomStore";
@@ -37,13 +37,16 @@ const setCursor = (c: string) => (document.body.style.cursor = c);
 type DragHandlers = {
   /** The pointer moved past the tap threshold: this is a drag. */
   start: (touch: boolean) => void;
-  move: (point: THREE.Vector3) => void;
+  move: (point: THREE.Vector3, onFloor: boolean) => void;
+  /** Lowest possible height of the originally grabbed point, for loose props only. */
+  floorHeight?: () => number;
   end: (tap: boolean) => void;
 };
 
 /**
  * Pointer drag on a plane facing the camera through the grabbed point. A press that
  * barely moves is a tap (on touch a slightly bigger slop, so it never fights a swipe).
+ * If a prop's target reaches the floor, follow the pointer ray along the floor instead.
  */
 function useDrag() {
   const camera = useThree((s) => s.camera);
@@ -59,6 +62,8 @@ function useDrag() {
     const ray = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     const hit = new THREE.Vector3();
+    const floorHit = new THREE.Vector3();
+    const floor = new THREE.Plane(UP, 0);
     let dragging = false;
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
@@ -70,7 +75,17 @@ function useDrag() {
       const r = gl.domElement.getBoundingClientRect();
       ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
-      if (ray.ray.intersectPlane(plane, hit)) h.move(hit);
+      if (!ray.ray.intersectPlane(plane, hit)) return;
+      const floorHeight = h.floorHeight?.();
+      if (floorHeight !== undefined && hit.y < floorHeight) {
+        // Match the two projections at the floor boundary and keep the original grab offset.
+        floor.constant = -floorHeight;
+        if (ray.ray.intersectPlane(floor, floorHit)) {
+          h.move(floorHit, true);
+          return;
+        }
+      }
+      h.move(hit, false);
     };
     const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
@@ -220,8 +235,14 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
                 setDragging(true);
                 setCursor("grabbing");
               },
-              move: (pt) => {
-                s.target = [pt.x + s.offset[0], Math.max(s.def.r, pt.y + s.offset[1]), pt.z + s.offset[2]];
+              floorHeight: () => s.def.r - s.offset[1],
+              move: (pt, onFloor) => {
+                const x = pt.x + s.offset[0];
+                const z = pt.z + s.offset[2];
+                const r = s.def.r;
+                s.target = onFloor
+                  ? [THREE.MathUtils.clamp(x, ROOM.minX + r, ROOM.maxX - r), r, THREE.MathUtils.clamp(z, ROOM.minZ + r, ROOM.maxZ - r)]
+                  : [x, Math.max(r, pt.y + s.offset[1]), z];
               },
               end: (tap) => {
                 const b = s.body;

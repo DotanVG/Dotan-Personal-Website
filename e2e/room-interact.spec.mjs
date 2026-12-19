@@ -91,6 +91,49 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
   }
 });
 
+for (const { width, height, mobile } of [
+  { width: 1280, height: 800, mobile: false },
+  { width: 390, height: 844, mobile: true },
+  { width: 844, height: 390, mobile: true },
+]) {
+  test(`grounded ball follows a downward ${mobile ? "touch" : "mouse"} drag at ${width}x${height}`, { timeout: 180000 }, async () => {
+    const { browser, page } = await launch({ width, height, mobile, reducedMotion: "reduce" });
+    try {
+      await openRoom(page);
+      const [x, y] = await at(page, "ball");
+      const touch = mobile ? await touchSession(page) : null;
+      if (touch) await touch.down(1, x, y);
+      else {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+      }
+      const offset = height < 500 ? 45 : 70;
+      const move = (dy) => touch ? touch.move(1, x, y + dy) : page.mouse.move(x, y + dy);
+      for (let i = 1; i <= 8; i++) {
+        await move(offset * i / 8);
+        await sleep(35);
+      }
+      // The old camera-plane clamp barely moved the ball towards the viewer.
+      await page.waitForFunction(([start, delta]) => window.__roomScreenOf("ball")[1] > start + delta, [y, offset * 0.48], { timeout: 10000 });
+      assert.equal(await attr(page, "station"), "overview");
+      for (let i = 7; i >= -5; i--) {
+        await move(offset * i / 8);
+        await sleep(35);
+      }
+      await page.waitForFunction((start) => window.__roomScreenOf("ball")[1] < start - 15, y, { timeout: 10000 });
+      if (touch) await touch.up(1);
+      else await page.mouse.up();
+      await reset(page).click();
+      await page.waitForFunction(([hx, hy]) => {
+        const [bx, by] = window.__roomScreenOf("ball");
+        return Math.hypot(bx - hx, by - hy) < 2;
+      }, [x, y], { timeout: 10000 });
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
 test("Reset shines after a real drag and stops when reset", { timeout: 120000 }, async () => {
   const { browser, page } = await launch({ width: 1280, height: 800, reducedMotion: "no-preference" });
   try {
