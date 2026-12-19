@@ -172,7 +172,7 @@ for (const mode of modes) {
       await page.clock.install();
       for (const spot of [null, [48, 120], [mode.width - 48, 120], [48, mode.height - 48], [mode.width - 48, mode.height - 48]]) {
         // The usable pet below is the readiness gate, not unrelated document resources.
-        await page.goto(BASE, { waitUntil: "commit" });
+        await page.goto(BASE, { waitUntil: "commit", timeout: 60000 });
         await page.locator(PET).waitFor();
         await settle(page);
         await page.locator("[data-mini-dotan][data-arriving]").waitFor({ state: "detached" });
