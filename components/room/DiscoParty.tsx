@@ -116,7 +116,13 @@ function DiscoRig({ active, reduced, bounds }: { active: boolean; reduced: boole
       const group = rig.current;
       const wasVisible = group.visible;
       group.visible = true;
-      try { void gl.compileAsync(group, camera, scene).catch(() => {}); }
+      try {
+        if (gl.extensions.has("KHR_parallel_shader_compile")) {
+          void gl.compileAsync(group, camera, scene).catch(() => {});
+        } else {
+          gl.compile(group, camera, scene);
+        }
+      }
       finally { group.visible = wasVisible; }
     };
     const id = window.setTimeout(warm, 800);
