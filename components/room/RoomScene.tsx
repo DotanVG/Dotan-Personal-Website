@@ -1244,12 +1244,12 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         <p data-room-hint className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/70 max-sm:top-[calc(max(12px,env(safe-area-inset-top))+52px)] max-sm:px-3 [@media(max-height:420px)]:hidden">
           {touch ? (
             <>
-              Tap a station ┬╖ Pinch to zoom
+              Tap a station &middot; Pinch to zoom
               {/* Only where the overview crops the room (see overviewYawLimit) does a drag turn it. */}
-              <span className="hidden [@media(max-aspect-ratio:3/2)]:inline"> ┬╖ Drag to look around</span>
+              <span className="hidden [@media(max-aspect-ratio:3/2)]:inline"> &middot; Drag to look around</span>
             </>
           ) : (
-            "Click a station ┬╖ ΓåÉ ΓåÆ to move ┬╖ Enter to open ┬╖ Esc to step back"
+            <>Click a station &middot; &larr; &rarr; to move &middot; Enter to open &middot; Esc to step back</>
           )}
         </p>
       )}
