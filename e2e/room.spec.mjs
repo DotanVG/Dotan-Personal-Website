@@ -330,11 +330,11 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
               (kind !== "arcade" || width < 640 || (f.width >= 400 && f.height >= 200));
           }, {kind,width,height}, { timeout: 6000 }).catch(async (err) => { throw new Error(JSON.stringify({browserName,kind,width,height,frame:await iframe.boundingBox(),chrome:await chrome.boundingBox(),viewport:await page.evaluate(() => [innerWidth, innerHeight, document.querySelector("canvas").getBoundingClientRect().toJSON()]),station:await station.evaluate(e=>[e.style.cssText,e.getBoundingClientRect().toJSON(),getComputedStyle(e.firstElementChild).gridTemplateRows])}), {cause:err}); });
           // Read all rectangles in the same frame; separate WebKit locator calls can straddle a resize paint.
-          const [c,f,n,cleanBounds] = await page.evaluate((kind) => {
+          const [c,f,n,modeBounds] = await page.evaluate((kind) => {
             const root = document.querySelector('[data-room-panel="'+kind+'"]');
-            return [root.querySelector("[data-embed-chrome]"), root.querySelector("iframe"), document.querySelector('[aria-label="Room stations"]'), document.querySelector('[aria-label="Room stations"] button')].map((e) => e.getBoundingClientRect().toJSON());
+            return [root.querySelector("[data-embed-chrome]"), root.querySelector("iframe"), document.querySelector('[aria-label="Room stations"]'), document.querySelector('[data-mode-glass]')].map((e) => e.getBoundingClientRect().toJSON());
           }, kind);
-          assert.ok(c && f && n && cleanBounds);
+          assert.ok(c && f && n && modeBounds);
           assert.ok(c.y + c.height <= f.y + 1 && f.y + f.height <= n.y + 1, JSON.stringify({browserName,kind,width,c,f,n}));
           if (kind === "arcade") {
             // The previous projection can paint for one frame during a resize, even after
@@ -371,7 +371,7 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
             });
             assert.ok(stale.bottom <= stale.dock + 1 && stale.host <= stale.dock + 1 && !stale.coversDock, JSON.stringify(stale));
           }
-          if(width === 390) assert.ok(cleanBounds.y + cleanBounds.height < c.y, "portrait room controls clear the embed toolbar");
+          assert.ok(modeBounds.bottom < c.top, JSON.stringify({ browserName, kind, width, modeBounds, chrome: c }));
           if(kind === "arcade" && width === 844) assert.ok(f.width >= 400 && f.height >= 200, JSON.stringify(f));
           for(const btn of await chrome.locator("button,a").all()) {
             const b=await btn.boundingBox();
