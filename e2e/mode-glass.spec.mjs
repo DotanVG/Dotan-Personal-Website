@@ -90,6 +90,9 @@ test("desktop hover keeps the released Explore lens on the selected side", async
     await page.mouse.move(bounds.x + bounds.width / 4, center);
     await page.mouse.down();
     await page.mouse.move(bounds.x + bounds.width - 2, center, { steps: 8 });
+    let receiveSamples;
+    const sampled = new Promise((resolve) => { receiveSamples = resolve; });
+    await page.exposeFunction("__reportModeHoverSamples", receiveSamples);
     await group.locator(".mode-glass-lens").evaluate((lens) => {
       const group = lens.closest("[data-mode-glass]");
       window.__modeHoverSamples = [];
@@ -102,12 +105,14 @@ test("desktop hover keeps the released Explore lens on the selected side", async
           });
         }
         if (window.__modeHoverSamples.length < 4) requestAnimationFrame(sample);
+        else void window.__reportModeHoverSamples(window.__modeHoverSamples);
       }
       requestAnimationFrame(sample);
     });
     await page.mouse.up();
-    await page.waitForFunction(() => window.__modeHoverSamples?.length === 4);
-    const samples = await page.evaluate(() => window.__modeHoverSamples);
+    const samples = await Promise.race([sampled, page.waitForTimeout(12000).then(() => {
+      throw new Error("Missing four pending Explore frames before navigation");
+    })]);
     assert.ok(samples.every(({hovered, x, width}) => hovered && x >= width - 1),
       JSON.stringify(samples));
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
