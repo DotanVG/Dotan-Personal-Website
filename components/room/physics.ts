@@ -70,6 +70,23 @@ export function sphereBox(p: V3, r: number, b: Box, out: V3): number {
   return depth;
 }
 
+/** Horizontal support under the prop's centre when a drag starts. Room floor is the fallback. */
+export function dragSupportHeight(p: V3, r: number, boxes: readonly Box[]) {
+  let height = r;
+  const bottom = p[1] - r;
+  for (const b of boxes) {
+    const top = b.c[1] + b.h[1];
+    // A small tolerance covers sleeping props and the distance from a tap's landing.
+    if (top <= 0 || Math.abs(bottom - top) > 0.035) continue;
+    const dx = p[0] - b.c[0], dz = p[2] - b.c[2];
+    const cos = Math.cos(b.rotY), sin = Math.sin(b.rotY);
+    if (Math.abs(dx * cos - dz * sin) <= b.h[0] && Math.abs(dx * sin + dz * cos) <= b.h[2]) {
+      height = Math.max(height, top + r);
+    }
+  }
+  return height;
+}
+
 /** True when the sphere overlaps the box at all. */
 export const overlaps = (p: V3, r: number, b: Box) => sphereBox(p, r, b, n) > 0;
 

@@ -134,6 +134,45 @@ for (const { width, height, mobile } of [
   });
 }
 
+
+for (const { width, height, mobile } of [
+  { width: 1280, height: 800, mobile: false },
+  { width: 390, height: 844, mobile: true },
+]) {
+  test(`tabletop controller follows a downward ${mobile ? "touch" : "mouse"} drag`, { timeout: 180000 }, async () => {
+    const { browser, page } = await launch({ width, height, mobile, reducedMotion: "reduce" });
+    try {
+      await openRoom(page);
+      const [x, y] = await at(page, "controller");
+      const touch = mobile ? await touchSession(page) : null;
+      if (touch) await touch.down(1, x, y);
+      else {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+      }
+      const offset = mobile ? 44 : 62;
+      for (let i = 1; i <= 8; i++) {
+        const nextY = y + offset * i / 8;
+        if (touch) await touch.move(1, x, nextY);
+        else await page.mouse.move(x, nextY);
+        await sleep(35);
+      }
+      await page.waitForFunction(([start, delta]) =>
+        window.__roomScreenOf("controller")[1] > start + delta, [y, offset * .5], { timeout: 10000 });
+      assert.equal(await attr(page, "station"), "overview");
+      if (touch) await touch.up(1);
+      else await page.mouse.up();
+      await reset(page).click();
+      await page.waitForFunction(([hx, hy]) => {
+        const [bx, by] = window.__roomScreenOf("controller");
+        return Math.hypot(bx - hx, by - hy) < 2;
+      }, [x, y], { timeout: 10000 });
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
 test("Reset shines after a real drag and stops when reset", { timeout: 120000 }, async () => {
   const { browser, page } = await launch({ width: 1280, height: 800, reducedMotion: "no-preference" });
   try {
