@@ -151,11 +151,29 @@ test("releasing a fully dragged lens never returns it to Clean before the jump",
     const x = () => lens.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m41);
     const end = await x();
     assert.ok(end >= bounds.width / 2 - 1);
+    // The next document has its own switch. Capture the first four frames
+    // from this document's release, before cross-document Playwright calls.
+    let receiveFrames;
+    const sampled = new Promise((resolve) => { receiveFrames = resolve; });
+    await page.exposeFunction("__reportModeTouchFrames", receiveFrames);
+    await lens.evaluate((el) => {
+      const rail = el.closest("[data-mode-glass]");
+      rail.addEventListener("pointerup", () => {
+        const frames = [];
+        function sample() {
+          frames.push(new DOMMatrix(getComputedStyle(el).transform).m41);
+          if (frames.length < 4) requestAnimationFrame(sample);
+          else void window.__reportModeTouchFrames(frames);
+        }
+        requestAnimationFrame(sample);
+      }, { capture: true, once: true });
+    });
     await input.up(1);
-    for (let i = 0; i < 4; i++) {
-      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok())));
-      assert.ok(await x() >= end - 1, "the lens must not snap or ease toward Clean during departure");
-    }
+    const frames = await Promise.race([sampled, page.waitForTimeout(12000).then(() => {
+      throw new Error("Missing the four touch-release frames before navigation");
+    })]);
+    assert.ok(frames.every((position) => position >= end - 1),
+      "the lens must not snap or ease toward Clean during departure: " + JSON.stringify({ end, frames }));
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
   } finally { await browser.close(); }
 });
