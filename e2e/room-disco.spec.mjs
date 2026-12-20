@@ -29,26 +29,33 @@ test("pulling down every lamp starts the disco, reduced motion holds it still, a
     });
 
     await openRoom(page);
+    console.log("[disco] room settled");
     const party = page.locator('[data-room][data-room-disco="true"]');
     assert.equal(await party.count(), 0);
     for (const [i, id] of LAMP_IDS.entries()) {
       const home = await at(page, id);
+      console.log("[disco] drag", id, home);
       await drag(page, [home[0], home[1] + 8], [0, 265], { steps: 21, hold: 2700 });
-      await page.waitForFunction(([id, home]) => window.__roomScreenOf(id)?.[1] > home[1] + 140, [id, home]);
+      await page.waitForFunction(([id, home]) => window.__roomScreenOf(id)?.[1] > home[1] + 140, [id, home], { timeout: 25000 });
+      console.log("[disco] lamp displaced", id);
       if (i < 2) { assert.equal(await party.count(), 0); assert.equal(musicRequests, 0); }
     }
-    await party.waitFor();
-    await page.waitForFunction(() => window.__discoLoops.started === 1);
+    await party.waitFor({ timeout: 25000 });
+    console.log("[disco] party visible", { musicRequests });
+    await page.waitForFunction(() => window.__discoLoops.started === 1, null, { timeout: 25000 });
+    console.log("[disco] loop started");
     assert.equal(musicRequests, 1, "download and decode only when the party starts");
     await page.getByRole("button", { name: "Room sound settings" }).click();
     const mute = page.getByRole("checkbox", { name: "Mute room sounds" });
-    await mute.check();
-    await page.waitForFunction(() => window.__discoLoops.stopped === 1);
-    await mute.uncheck();
-    await page.waitForFunction(() => window.__discoLoops.started === 2);
+    await mute.check({ timeout: 20000 });
+    await page.waitForFunction(() => window.__discoLoops.stopped === 1, null, { timeout: 20000 });
+    console.log("[disco] loop stopped by mute");
+    await mute.uncheck({ timeout: 20000 });
+    await page.waitForFunction(() => window.__discoLoops.started === 2, null, { timeout: 20000 });
     assert.equal(musicRequests, 1, "unmute reuses the already fetched loop");
     await page.getByRole("button", { name: "Room sound settings" }).click();
 
+    console.log("[disco] mute/unmute passed");
     const top = await at(page, "disco-ball-top");
     const bottom = await at(page, "disco-ball-bottom");
     const [, signY] = await at(page, "neon-sign");
@@ -61,10 +68,13 @@ test("pulling down every lamp starts the disco, reduced motion holds it still, a
     await sleep(550);
     const next = await at(page, "disco-debug-tile");
     assert.ok(dist(still, next) < 1, "reduced motion leaves the ball stationary");
+    console.log("[disco] geometry verified, capturing screenshot");
     await shot(page, "man-cave-disco-desktop");
-    await reset(page).click();
-    await party.waitFor({ state: "detached" });
-    await page.waitForFunction(() => window.__discoLoops.stopped === 2);
+    console.log("[disco] screenshot captured");
+    await reset(page).click({ timeout: 20000 });
+    await party.waitFor({ state: "detached", timeout: 20000 });
+    console.log("[disco] Reset exited party");
+    await page.waitForFunction(() => window.__discoLoops.stopped === 2, null, { timeout: 20000 });
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
