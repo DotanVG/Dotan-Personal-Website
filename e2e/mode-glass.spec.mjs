@@ -145,16 +145,40 @@ test("releasing a fully dragged lens never returns it to Clean before the jump",
     await page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']").waitFor();
     const bounds = await group.boundingBox();
     const input = await touchSession(page);
+    const lens = group.locator(".mode-glass-lens");
+    await lens.evaluate(() => {
+      window.__lensReleaseEvents = [];
+      for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        document.addEventListener(name, (event) => {
+          if (window.__lensReleaseEvents.length >= 8) return;
+          window.__lensReleaseEvents.push({
+            name, target: event.target.tagName, x: event.clientX, y: event.clientY,
+          });
+        }, true);
+      }
+    });
+    const sample = () => lens.evaluate((el) => {
+      const css = getComputedStyle(el);
+      const rail = el.closest("[data-mode-glass]");
+      return {
+        x: new DOMMatrix(css.transform).m41, width: css.width,
+        railWidth: rail.getBoundingClientRect().width,
+        sliding: rail.hasAttribute("data-sliding"),
+        pending: rail.getAttribute("data-mode-pending"),
+        cssX: el.style.getPropertyValue("--x"), cssIndex: el.style.getPropertyValue("--i"),
+        pointerEvents: window.__lensReleaseEvents,
+      };
+    });
     await input.down(1, bounds.x + bounds.width / 4, bounds.y + bounds.height / 2);
     await input.move(1, bounds.x + bounds.width - 2, 220);
-    const lens = group.locator(".mode-glass-lens");
-    const x = () => lens.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m41);
-    const end = await x();
-    assert.ok(end >= bounds.width / 2 - 1);
+    const end = await sample();
+    assert.ok(end.x >= bounds.width / 2 - 1, "lens reaches Explore: " + JSON.stringify(end));
     await input.up(1);
     for (let i = 0; i < 4; i++) {
       await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok())));
-      assert.ok(await x() >= end - 1, "the lens must not snap or ease toward Clean during departure");
+      const frame = await sample();
+      assert.ok(frame.x >= end.x - 1, "the lens must not snap or ease toward Clean during departure: " +
+        JSON.stringify({ frame: i + 1, before: end, after: frame }));
     }
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
   } finally { await browser.close(); }
