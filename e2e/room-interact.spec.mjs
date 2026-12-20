@@ -431,7 +431,9 @@ test("touch arcade cabinet: joystick highlights games and each physical button c
       const selected = panel.locator('[data-cabinet-selected="true"]');
       const tiles = panel.locator("ul button");
       const joystick = panel.locator("[data-cabinet-joystick]");
-      await joystick.waitFor();
+      // Sample coordinates only after the control is stable and receives events.
+      // Trial performs actionability checks only; the native touch gesture below is unchanged.
+      await joystick.click({ trial: true });
       const initial = (await selected.textContent()).trim();
       const next = (await tiles.nth(1).textContent()).trim();
       const down = (await tiles.nth(3).textContent()).trim();
@@ -455,6 +457,7 @@ test("touch arcade cabinet: joystick highlights games and each physical button c
       await page.waitForFunction(() => window.__roomArcade().y === 0);
       assert.equal(await panel.locator("iframe").count(), 0, "moving the joystick alone doesn't launch");
       const button = panel.locator(`[data-cabinet-button="${action}"]`);
+      await button.click({ trial: true });
       const b = await button.boundingBox();
       await touch.down(2, b.x + b.width / 2, b.y + b.height / 2);
       await page.waitForFunction((i) => window.__roomArcade().buttons === (1 << (i - 1)), action);
@@ -1545,14 +1548,25 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
       contentType: "text/html",
       body: `<!doctype html><button id="hold">Move up and press B</button><script>
         function controls(y,buttons){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons},${parentOrigin})}
-        document.getElementById("hold").addEventListener("click",()=>{controls(1,2);setTimeout(()=>controls(1,2),180);setTimeout(()=>controls(1,2),360);setTimeout(()=>controls(1,2),540);});
+        let heartbeat;
+        const hold = document.getElementById("hold");
+        hold.addEventListener("click", () => {
+          if (heartbeat !== undefined) return;
+          controls(1,2);
+          heartbeat = setInterval(() => controls(1,2), 100);
+        });
+        // Simulate a lost release: stop input packets without sending neutral.
+        hold.addEventListener("fixture:lose-release", () => clearInterval(heartbeat));
       </script>`,
     }));
     await page.getByRole("button", { name: /^Arcade:/ }).tap();
     await page.getByRole("option", { name: "Count Dawn", exact: true }).tap();
     const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
-    await frame.getByRole("button", {name:"Move up and press B"}).tap();
+    const hold = frame.getByRole("button", {name:"Move up and press B"});
+    await hold.tap();
+    // A slow runner must still observe held input before testing the watchdog.
     await page.waitForFunction(() => window.__roomArcade().y === 1 && window.__roomArcade().buttons === 2);
+    await hold.dispatchEvent("fixture:lose-release");
     await page.waitForFunction(() => window.__roomArcade().y === 0 && window.__roomArcade().buttons === 0);
     assert.deepEqual(realErrors(logs), []);
   } finally {
