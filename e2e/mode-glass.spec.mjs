@@ -146,7 +146,7 @@ test("desktop hover keeps the released Explore lens on the selected side", async
     assert.ok(samples.every(({hovered, x, width}) => hovered && x >= width - 1),
       JSON.stringify(samples));
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
-    await group.getByRole("button", { name: /^clean$/i }).tap({ timeout: 25000 });
+    await group.getByRole("button", { name: /^clean$/i }).click({ timeout: 25000 });
     await page.waitForURL((url) => !url.searchParams.has("mode"));
   } finally { await browser.close(); }
 });
