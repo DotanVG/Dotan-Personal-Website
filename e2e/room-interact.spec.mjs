@@ -1548,14 +1548,25 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
       contentType: "text/html",
       body: `<!doctype html><button id="hold">Move up and press B</button><script>
         function controls(y,buttons){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons},${parentOrigin})}
-        document.getElementById("hold").addEventListener("click",()=>{controls(1,2);setTimeout(()=>controls(1,2),180);setTimeout(()=>controls(1,2),360);setTimeout(()=>controls(1,2),540);});
+        let heartbeat;
+        const hold = document.getElementById("hold");
+        hold.addEventListener("click", () => {
+          if (heartbeat !== undefined) return;
+          controls(1,2);
+          heartbeat = setInterval(() => controls(1,2), 100);
+        });
+        // Simulate a lost release: stop input packets without sending neutral.
+        hold.addEventListener("fixture:lose-release", () => clearInterval(heartbeat));
       </script>`,
     }));
     await page.getByRole("button", { name: /^Arcade:/ }).tap();
     await page.getByRole("option", { name: "Count Dawn", exact: true }).tap();
     const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
-    await frame.getByRole("button", {name:"Move up and press B"}).tap();
+    const hold = frame.getByRole("button", {name:"Move up and press B"});
+    await hold.tap();
+    // A slow runner must still observe held input before testing the watchdog.
     await page.waitForFunction(() => window.__roomArcade().y === 1 && window.__roomArcade().buttons === 2);
+    await hold.dispatchEvent("fixture:lose-release");
     await page.waitForFunction(() => window.__roomArcade().y === 0 && window.__roomArcade().buttons === 0);
     assert.deepEqual(realErrors(logs), []);
   } finally {
