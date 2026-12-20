@@ -168,37 +168,45 @@ test("arcade picker shows every tile without scrolling at 844x390, and the game 
   }
 });
 
-test("the first arcade iframe waits out a stale short-landscape picker box", { timeout: 120000 }, async () => {
-  const { browser, page } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce" });
-  try {
-    await openRoom(page);
-    await page.getByRole("button", { name: /^Arcade/ }).tap();
-    await settled(page, "arcade");
-    const panel = page.locator('[data-room-panel="arcade"]');
-    const tile = panel.getByRole("option", { name: "Count Dawn", exact: true });
-    await tile.waitFor();
-    // Reproduce a browser exposing the old picker dimensions after the mode commit.
-    await panel.evaluate((el) => {
-      const { width, height } = el.getBoundingClientRect();
-      el.style.setProperty("width", width + "px");
-      el.style.setProperty("height", height + "px");
-    });
-    await tile.tap();
-    await panel.locator("[data-embed-player]").waitFor();
-    const frame = panel.locator("iframe");
-    assert.equal(await frame.count(), 0, "the game must not mount in the picker-sized shell");
-    await panel.evaluate((el) => {
-      el.style.removeProperty("width");
-      el.style.removeProperty("height");
-    });
-    await frame.waitFor();
-    const { width, height } = await frame.boundingBox();
-    assert.ok(width >= 400 && height >= 200, `first game frame ${width}×${height}`);
-    assert.ok(Math.abs(width / height - 16 / 9) < 0.02, "first game frame stays 16:9");
-  } finally {
-    await browser.close();
-  }
-});
+for (const browserName of ["chromium", "webkit"]) {
+  test(`the first arcade iframe and Close wait out a stale short-landscape picker box (${browserName})`, { timeout: 120000 }, async () => {
+    const { browser, page } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce", browserName });
+    try {
+      await openRoom(page);
+      await page.getByRole("button", { name: /^Arcade/ }).tap();
+      await settled(page, "arcade");
+      const panel = page.locator('[data-room-panel="arcade"]');
+      const tile = panel.getByRole("option", { name: "Count Dawn", exact: true });
+      await tile.waitFor();
+      // Reproduce a browser exposing the old picker dimensions after the mode commit.
+      await panel.evaluate((el) => {
+        const { width, height } = el.getBoundingClientRect();
+        el.style.setProperty("width", width + "px");
+        el.style.setProperty("height", height + "px");
+      });
+      await tile.tap();
+      await panel.locator("[data-embed-player]").waitFor();
+      const frame = panel.locator("iframe");
+      const close = panel.getByRole("button", { name: "Close game and go back to the game list" });
+      assert.equal(await frame.count(), 0, "the game must not mount in the picker-sized shell");
+      assert.equal(await close.count(), 0, "Close must not be exposed at stale picker coordinates");
+      await panel.evaluate((el) => {
+        el.style.removeProperty("width");
+        el.style.removeProperty("height");
+      });
+      await frame.waitFor();
+      const { width, height } = await frame.boundingBox();
+      assert.ok(width >= 400 && height >= 200, `first game frame ${width}×${height}`);
+      assert.ok(Math.abs(width / height - 16 / 9) < 0.02, "first game frame stays 16:9");
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Fullscreen");
+      await close.tap();
+      await tile.waitFor();
+      assert.equal(await frame.count(), 0, "Close immediately restores the picker and removes the game");
+    } finally {
+      await browser.close();
+    }
+  });
+}
 
 test("clicking a station in the 3D scene flies there and opens it", { timeout: 90000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });

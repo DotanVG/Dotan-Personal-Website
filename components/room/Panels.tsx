@@ -177,7 +177,7 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
           : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"}
         referrerPolicy="strict-origin-when-cross-origin"
       />}
-      <div data-embed-chrome className="row-start-1 flex min-w-0 items-center justify-end gap-0.5 border-b border-white/15 bg-[#10131e] px-1.5">
+      {frameReady && <div data-embed-chrome className="row-start-1 flex min-w-0 items-center justify-end gap-0.5 border-b border-white/15 bg-[#10131e] px-1.5">
         <h2 className="sr-only mr-auto min-w-0 flex-1 truncate pl-1 text-sm font-semibold [@container(min-width:440px)]:not-sr-only">{item.title}</h2>
         <button type="button" onClick={toggleFullscreen} className={btn} data-autofocus>
           {full ? "Exit fullscreen" : "Fullscreen"}
@@ -188,7 +188,7 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
         <button type="button" onClick={onClose} className={btn} aria-label={isGame ? "Close game and go back to the game list" : "Close project and go back to the project list"}>
           Close
         </button>
-      </div>
+      </div>}
     </div>
   );
 }
