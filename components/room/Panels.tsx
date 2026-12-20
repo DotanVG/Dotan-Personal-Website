@@ -142,9 +142,6 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
   return (
     <div ref={shell} data-embed-player className="relative grid h-full w-full overflow-hidden rounded-md bg-black font-sans text-white" style={{
       gridTemplateRows: `${EMBED_CHROME_PX}px minmax(0,1fr)`,
-      // The game can paint before the browser resolves the outer size query;
-      // give its grid the projected height directly, including the toolbar.
-      height: isGame && !full ? "var(--arcade-active-height, 100%)" : undefined,
     }} data-game={isGame ? item.title : undefined}>
       <iframe
         onLoad={onFrameLoad ? (event) => onFrameLoad(event.currentTarget) : undefined}

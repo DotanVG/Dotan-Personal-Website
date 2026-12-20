@@ -292,7 +292,6 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       ? embedChromeRect(screen, size.height, safeTop.current, true, size.height < 500 && size.width > size.height)
       : null;
     const r = embedded ? (game ?? embedChromeRect(screen, size.height, safeTop.current, false)) : screen;
-    el.style.width = `${r.width}px`;
     if (game) {
       // Compute both frames even while picking. CSS switches them in the same
       // commit as the iframe, rather than painting it in the old picker shell.
@@ -300,22 +299,21 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       el.style.setProperty("--arcade-layout-width", `${screen.width}px`);
       el.style.setProperty("--arcade-game-left", `${game.left}px`);
       el.style.setProperty("--arcade-game-width", `${game.width}px`);
-      el.style.width = "var(--arcade-active-width, var(--arcade-layout-width))";
       el.style.setProperty("--arcade-picker-top", `${screen.top}px`);
       el.style.setProperty("--arcade-picker-height", `${screen.height}px`);
       el.style.setProperty("--arcade-game-top", `${game.top}px`);
       el.style.setProperty("--arcade-game-height", `${game.height}px`);
-      el.style.transform = "translate(var(--arcade-active-left, var(--arcade-left)), var(--arcade-active-top))";
-      el.style.height = "var(--arcade-active-height)";
       // The cabinet glass is in front of the recessed CRT and its side trim,
       // but still behind the deck's raised joystick and buttons.
       alignScreenAperture(aperture.current, camera, size, s, rectQuad(embedded ? el.getBoundingClientRect() : screen), embedded && size.height < 500 && size.width > size.height ? 0.085 : 0.06);
     } else if (station === "computer") {
+      el.style.width = `${r.width}px`;
       el.style.setProperty("--desk-active-top", `${r.top}px`);
       el.style.transform = `translateX(${r.left}px)`;
       el.style.height = `${r.height}px`;
       el.dataset.deskOrientation = computerPortrait(size.width, size.height) ? "portrait" : "landscape";
     } else {
+      el.style.width = `${r.width}px`;
       el.style.transform = `translate(${r.left}px, ${r.top}px)`;
       el.style.height = `${r.height}px`;
     }
@@ -1099,7 +1097,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           role="region" aria-label={STATION_LABEL.arcade} tabIndex={-1}
           hidden={!arcadeActive} inert={!arcadeActive || !!scrubStation}
           className={cn("absolute left-0 top-0 z-[6] outline-none", scrubStation && "invisible", arcadeActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
-          style={{ width: 0, height: 0 }}>
+          >
           {arcadeGame ? (
             <>
               <EmbedPlayer item={arcadeGame} isGame onClose={stopArcade} onFrameLoad={bindArcade} />
