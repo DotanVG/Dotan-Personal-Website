@@ -363,7 +363,18 @@ test("a dock slide follows the finger off the rail and is called off only in the
     const y = Math.round(box.y + box.height / 2);
     const lower = Math.round(844 * 0.62);
     const upper = Math.round(844 * 0.4);
-    const t = await touchSession(page);
+    // Keep the one-finger slide and subsequent tap in the same native input stream.
+    // Mixing CDP touch with the simulated locator tap can drop Back's click.
+    const touch = await page.context().newCDPSession(page);
+    const send = (type, id, x, y) => touch.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" ? [] : [{ id, x, y, radiusX: 8, radiusY: 8, force: 1 }],
+    });
+    const t = {
+      down: (id, x, y) => send("touchStart", id, x, y),
+      move: (id, x, y) => send("touchMove", id, x, y),
+      up: () => send("touchEnd"),
+    };
 
     // Up and away from the rail, still in the lower half: the slide keeps choosing by x.
     await t.down(1, x[0], y);
@@ -371,9 +382,15 @@ test("a dock slide follows the finger off the rail and is called off only in the
     await t.move(1, x[0], Math.round((y + lower) / 2));
     await t.move(1, x[2], lower);
     await page.waitForSelector('[data-room-rail][data-sliding]:not([data-slide-off]) .room-seg[data-hover]:has-text("Whiteboard")');
-    await t.up(1);
+    await t.up();
     await page.waitForSelector('[data-room][data-station="whiteboard"][data-open="true"][data-settled="true"]');
-    await page.getByRole("button", { name: "Back", exact: true }).tap();
+    const back = page.getByRole("button", { name: "Back", exact: true });
+    await back.tap({ trial: true }); // verify the target without dispatching another tap
+    const b = await back.boundingBox();
+    assert.ok(b, "Back is touchable");
+    await t.down(4, Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2));
+    await sleep(75); // a short physical tap, not down/up in one simulated frame
+    await t.up();
     await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
 
     // Into the top half: marked as called off, and a release there opens nothing.
@@ -382,7 +399,7 @@ test("a dock slide follows the finger off the rail and is called off only in the
     await t.move(2, x[2], upper);
     await page.waitForSelector("[data-room-rail][data-sliding][data-slide-off]");
     assert.equal(await rail.locator(".room-seg[data-hover]").count(), 0);
-    await t.up(2);
+    await t.up();
     await page.waitForSelector("[data-room-rail]:not([data-sliding])");
     await sleep(300);
     assert.equal(await attr(page, "station"), "overview");
@@ -393,7 +410,7 @@ test("a dock slide follows the finger off the rail and is called off only in the
     await page.waitForSelector("[data-room-rail][data-slide-off]");
     await t.move(3, x[1], lower);
     await page.waitForSelector("[data-room-rail][data-sliding]:not([data-slide-off])");
-    await t.up(3);
+    await t.up();
     await page.waitForSelector('[data-room][data-station="computer"][data-open="true"]');
     assert.deepEqual(realErrors(logs), []);
   } finally {
