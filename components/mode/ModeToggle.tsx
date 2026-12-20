@@ -10,9 +10,11 @@ const EXPLORE_EXIT_FALLBACK_MS = 950;
 const MODES = ["clean", "explore"] as const;
 type Mode = (typeof MODES)[number];
 
+export const modeHeaderLayout = "mx-auto flex h-16 max-w-page items-center gap-1.5 px-3 sm:px-4 md:px-8";
+export const modeHeaderControls = "flex shrink-0 items-center gap-1.5 sm:gap-2";
+
 export function ModeToggle({ className }: { className?: string }) {
   const mode = useApp((s) => s.mode);
-  const setMode = useApp((s) => s.setMode);
   const prefetched = useRef(false);
   const railId = useId();
   const [drag, setDrag] = useState<number | null>(null);
@@ -87,8 +89,8 @@ export function ModeToggle({ className }: { className?: string }) {
       return;
     }
     url.searchParams.delete("mode");
-    window.history.replaceState({}, "", url.toString());
-    setMode(next);
+    url.hash = "";
+    window.location.assign(url.toString());
   }
 
   function move(e: PointerEvent<HTMLDivElement>) {
@@ -148,7 +150,7 @@ export function ModeToggle({ className }: { className?: string }) {
       <span
         aria-hidden
         className="room-lens mode-glass-lens w-1/2"
-        style={{ "--i": (pending ?? mode) === "explore" ? 1 : 0, "--x": `${drag ?? 0}px` } as CSSProperties}
+        style={{ "--i": (pending ?? mode) === "explore" ? 1 : 0, "--x": drag === null ? undefined : `${drag}px` } as CSSProperties}
       >
         {/* CSS material only: refraction samples the header and can ghost the labels on iOS. */}
         <span className="room-lens-skin" />

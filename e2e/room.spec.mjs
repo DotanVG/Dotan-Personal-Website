@@ -200,7 +200,7 @@ test("mode toggle: clean -> room -> clean keeps other query params", { timeout: 
     await page.waitForURL(/mode=explore/);
     await page.waitForSelector('[data-room][data-ready="true"]', { timeout: 60000 });
     assert.equal(await page.locator("#top").count(), 0, "the clean page is gone");
-    await page.getByRole("button", { name: "Clean view", exact: true }).click();
+    await page.getByRole("group", { name: "Site mode" }).getByRole("button", { name: /^clean$/i }).click();
     await page.waitForURL((u) => !u.searchParams.has("mode"));
     assert.equal(new URL(page.url()).searchParams.get("ref"), "test");
     await page.locator("#top").waitFor();

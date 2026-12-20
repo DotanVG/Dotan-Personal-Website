@@ -30,8 +30,20 @@ test("Clean Liquid Glass switch fits a narrow phone and changes views by touch a
     assert.equal(await page.evaluate(() => window.scrollY), 0);
     await input.up(1);
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
-    await page.getByRole("button", { name: "Clean view", exact: true }).click({ timeout: 20000 });
+    await page.locator('[data-room][data-ready="true"]').waitFor({ timeout: 45000 });
+    const roomRail = await group.boundingBox();
+    assert.ok(roomRail);
+    for (const key of ["x", "y", "width", "height"]) {
+      assert.ok(Math.abs(roomRail[key] - b[key]) <= 1, key + " changes between headers");
+    }
+    assert.equal(await explore.getAttribute("aria-pressed"), "true");
+    const roomInput = await touchSession(page);
+    await roomInput.down(1, roomRail.x + roomRail.width * 0.75, roomRail.y + roomRail.height / 2);
+    await roomInput.move(1, roomRail.x + roomRail.width * 0.25, 290);
+    await page.locator("[data-mode-glass][data-sliding]").waitFor();
+    await roomInput.up(1);
     await page.waitForURL((url) => !url.searchParams.has("mode"));
+    await clean.waitFor();
     const backRail = await group.boundingBox();
     await input.down(2, backRail.x + backRail.width / 4, backRail.y + backRail.height / 2);
     await input.move(2, backRail.x + backRail.width * 0.78, 410);
@@ -73,7 +85,7 @@ test("Clean mode glass fits iPhone-style WebKit portrait and landscape; taps nav
     assert.ok(await request);
     assert.ok(Date.now() - started < 2000, "the intro cannot hold navigation for two seconds");
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
-    await page.getByRole("button", { name: "Clean view", exact: true }).tap({ timeout: 25000 });
+    await page.getByRole("group", { name: "Site mode" }).getByRole("button", { name: /^clean$/i }).tap({ timeout: 25000 });
     await page.waitForURL((url) => !url.searchParams.has("mode"));
   } finally { await browser.close(); }
 });
