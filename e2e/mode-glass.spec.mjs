@@ -321,6 +321,49 @@ test("a hidden pet or reduced motion opens Explore without starting an exit", as
   }
 });
 
+for (const browserName of ["chromium", "webkit"]) {
+  test(`Explore starts its own exit in ${browserName} when Mini Dotan is still arriving`, async (context) => {
+    const { browser, page } = await launch({ width: 390, height: 844, mobile: true, browserName });
+    try {
+      await page.goto(BASE, { waitUntil: "domcontentloaded" });
+      const lip = page.locator("[data-mini-dotan][data-arriving] [data-mini-dotan-exit-rim]");
+      await lip.waitFor();
+      await lip.evaluate((rim) => {
+        const [arrival] = rim.getAnimations();
+        if (!arrival) throw new Error("The arrival rim animation was not active");
+        // Replay the last part of a real dock animation without a wall-clock race.
+        arrival.currentTime = 620;
+        const layers = () => [
+          getComputedStyle(rim).animationName,
+          getComputedStyle(rim.parentElement, "::before").animationName,
+          getComputedStyle(rim.parentElement, "::after").animationName,
+        ];
+        const oldNames = layers();
+        const start = performance.now();
+        const report = { oldNames, exitNames: null, startedAt: performance.timeOrigin + start, endedAt: null };
+        const save = () => sessionStorage.setItem("__e2e_arrival_overlap", JSON.stringify(report));
+        rim.addEventListener("animationend", (event) => {
+          if (event.target !== rim || event.pseudoElement) return;
+          report.endedAt = performance.now() - start;
+          save();
+        });
+        document.querySelector('[data-mode-glass] button:last-child').click();
+        report.exitNames = layers();
+        save();
+      });
+      await page.waitForURL((url) => url.searchParams.get("mode") === "explore", { timeout: 12000 });
+      const report = await page.evaluate(() => {
+        const fromDeparture = JSON.parse(sessionStorage.getItem("__e2e_arrival_overlap"));
+        return { ...fromDeparture, navigationMs: performance.timeOrigin - fromDeparture.startedAt };
+      });
+      context.diagnostic("Overlapping Explore navigation started after " + report.navigationMs + "ms (browser clock)");
+      assert.ok(report.exitNames.every((name, i) => name !== report.oldNames[i]),
+        "Explore must restart all three portal layers: " + JSON.stringify(report));
+      assert.ok(report.navigationMs >= 750 && report.navigationMs < 2000, "Explore must finish its full exit in less than 2s: " + JSON.stringify(report));
+    } finally { await browser.close(); }
+  });
+}
+
 test("Explore navigation falls back once if the portal close event is suppressed", async () => {
   const { browser, context, page } = await launch({ width: 390, height: 844, mobile: true });
   try {
