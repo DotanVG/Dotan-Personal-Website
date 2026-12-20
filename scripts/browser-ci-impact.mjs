@@ -9,8 +9,10 @@ const routes = [
   [/^components\/clean\/(?:Contact|ContactForm|PrivacySettingsButton)\.tsx$/, ["clean", "privacy-seo"]],
   [/^components\/clean\/(?:About|AiWork|EducationTimeline|ExperienceTimeline|TimelineItem|Projects)\.tsx$/, ["clean", "privacy-seo"]],
   [/^components\/mode\/(?:ModeRouter|ModeToggle)\.tsx$/, ["clean", "mode", "room", "stations", "privacy-seo"]],
-  [/^components\/room\/(?:DiscoParty\.tsx|RoomAudio\.tsx|audioManager\.ts|lava\.ts|waxMaterial\.ts|flicker\.ts)$/, ["room"]],
-  [/^components\/room\/(?:ArcadePickerControls\.tsx|ArcadePlayControls\.tsx|arcadeInput\.ts|arcadeLifecycle\.ts|arcadePicker\.ts|cabinetSender\.ts|games\.ts|deskProjection\.ts|ScreenDepth\.tsx|WhiteboardMarker\.tsx|Panels\.tsx)$/, ["stations", "room"]],
+  [/^components\/room\/RoomAudio\.tsx$/, ["mode", "room"]],
+  [/^components\/room\/games\.ts$/, ["room", "stations", "privacy-seo"]],
+  [/^components\/room\/(?:DiscoParty\.tsx|audioManager\.ts|lava\.ts|waxMaterial\.ts|flicker\.ts)$/, ["room"]],
+  [/^components\/room\/(?:ArcadePickerControls\.tsx|ArcadePlayControls\.tsx|arcadeInput\.ts|arcadeLifecycle\.ts|arcadePicker\.ts|cabinetSender\.ts|deskProjection\.ts|ScreenDepth\.tsx|WhiteboardMarker\.tsx|Panels\.tsx)$/, ["stations", "room"]],
   [/^app\/(?:robots|sitemap)\.ts$/, ["privacy-seo"]],
   [/^e2e\/bubble-(?:rest|scroll|tail)\.spec\.mjs$/, ["clean", "privacy-seo"]],
   [/^e2e\/popup-no-move\.spec\.mjs$/, ["clean", "privacy-seo"]],
@@ -21,14 +23,42 @@ const routes = [
 ];
 
 export function plan(paths) {
-  if (!paths?.length) return { groups, reason: "No reliable changed-file list" };
+  if (!paths?.length) return { groups, reason: "No reliable changed-file list", files: [] };
   const selected = new Set(["smoke"]);
-  for (const path of paths) {
-    const match = routes.find(([pattern]) => pattern.test(path));
-    if (!match) return { groups, reason: "At least one shared or unmapped path" };
-    for (const group of match[1]) selected.add(group);
+  const files = [...new Set(paths)].map((path) => ({
+    path,
+    match: routes.find(([pattern]) => pattern.test(path))?.[1] ?? null,
+  }));
+  for (const file of files) {
+    for (const group of file.match ?? []) selected.add(group);
   }
-  return { groups: groups.filter((group) => selected.has(group)), reason: "Mapped paths and dependencies" };
+  const fallback = files.some((file) => !file.match);
+  return {
+    groups: fallback ? groups : groups.filter((group) => selected.has(group)),
+    reason: fallback ? "At least one shared or unmapped path" : "Mapped paths and dependencies",
+    files,
+  };
+}
+
+export function formatReport(result) {
+  // Prioritize the paths that triggered full fallback. Treat all paths as untrusted text.
+  const sorted = [...result.files].sort((a, b) => Number(!!a.match) - Number(!!b.match));
+  return [
+    "### Browser CI impact (shadow only)",
+    "",
+    "**Would run:** " + result.groups.join(", "),
+    "",
+    "**Why:** " + result.reason + ".",
+    "",
+    ...sorted.slice(0, 10).map(({path, match}) =>
+      "    " + JSON.stringify(path.slice(0, 240)).replace(/[<>&:]/g, (ch) =>
+        "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0")) +
+      " -> " + (match ? match.join(", ") : "full coverage (unmapped/shared)")),
+    ...(sorted.length > 10 ? ["    " + (sorted.length - 10) + " more changed paths not displayed"] : []),
+    "",
+    "The existing full browser suite still runs. This report does not skip any test.",
+    "",
+  ].join("\n");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -43,19 +73,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       encoding: "utf8",
     }).split("\0").filter(Boolean);
   } catch {
-    // Read/diff failures must never produce a narrow plan.
+    // Report a bounded warning without echoing external data or the Git error.
+    console.warn("Browser CI impact: could not read the PR diff; recommending all groups.");
   }
-  const result = plan(paths);
-  const report = [
-    "### Browser CI impact (shadow only)",
-    "",
-    "**Would run:** " + result.groups.join(", "),
-    "",
-    "**Why:** " + result.reason + ".",
-    "",
-    "The existing full browser suite still runs. This report does not skip any test.",
-    "",
-  ].join("\n");
+  const report = formatReport(plan(paths));
   console.log(report);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
 }
