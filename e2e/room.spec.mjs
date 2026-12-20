@@ -178,11 +178,15 @@ for (const browserName of ["chromium", "webkit"]) {
       const panel = page.locator('[data-room-panel="arcade"]');
       const tile = panel.getByRole("option", { name: "Count Dawn", exact: true });
       await tile.waitFor();
-      // Reproduce a browser exposing the old picker dimensions after the mode commit.
+      // Freeze the outgoing box at the real click, after hit-testing the
+      // picker. This simulates stale projection without moving the tile
+      // before the browser delivers the input.
       await panel.evaluate((el) => {
-        const { width, height } = el.getBoundingClientRect();
-        el.style.setProperty("width", width + "px");
-        el.style.setProperty("height", height + "px");
+        el.addEventListener("click", () => {
+          const { width, height } = el.getBoundingClientRect();
+          el.style.setProperty("width", width + "px");
+          el.style.setProperty("height", height + "px");
+        }, { capture: true, once: true });
       });
       await tile.tap();
       await panel.locator("[data-embed-player]").waitFor();
