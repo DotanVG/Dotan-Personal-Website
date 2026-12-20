@@ -47,37 +47,54 @@ test("Clean Liquid Glass switch fits a narrow phone and changes views by touch a
   } finally { await browser.close(); }
 });
 
-test("Clean mode glass fits iPhone-style WebKit portrait and landscape; taps navigate both ways", async () => {
-  const { browser, page } = await launch({ width: 390, height: 844, mobile: true, browserName: "webkit" });
-  try {
-    await page.goto(BASE, { waitUntil: "networkidle" });
-    const group = page.getByRole("group", { name: "Site mode" });
-    for (const [width, height] of [[390, 844], [844, 390]]) {
-      await page.setViewportSize({ width, height });
-      await group.waitFor();
-      const rail = await group.boundingBox();
-      const menu = await page.getByRole("button", { name: "Toggle menu" }).boundingBox();
-      assert.ok(rail.x >= 0 && rail.x + rail.width <= menu.x && menu.x + menu.width <= width + 1);
-    }
-    await page.setViewportSize({ width: 390, height: 844 });
-    const pet = page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']");
-    await pet.waitFor();
-    const started = Date.now();
-    const request = page.waitForRequest((req) => req.isNavigationRequest() && new URL(req.url()).searchParams.get("mode") === "explore").catch(() => null);
-    await group.getByRole("button", { name: "Explore" }).tap();
-    await page.locator("[data-mode-pending=explore]").waitFor({ timeout: 1800 });
-    assert.equal(await group.getByRole("button", { name: "Explore" }).getAttribute("aria-pressed"), "true");
-    const animation = await pet.evaluate((el) => getComputedStyle(el, "::before").animationName);
-    assert.notEqual(animation, "none", "the vortex animation is playing");
-    assert.equal(new URL(page.url()).searchParams.has("mode"), false, "let the jump play before navigation");
-    assert.ok(await request);
-    const navigationMs = Date.now() - started;
-    assert.ok(navigationMs < 4000, `the intro must start navigation within four seconds (measured ${navigationMs}ms)`);
-    await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
-    await page.getByRole("button", { name: "Clean view", exact: true }).tap({ timeout: 25000 });
-    await page.waitForURL((url) => !url.searchParams.has("mode"));
-  } finally { await browser.close(); }
-});
+for (const browserName of ["webkit", "chromium"]) {
+  test(`Clean mode glass fits ${browserName} phone portrait and landscape; taps navigate both ways`, async (context) => {
+    const { browser, page } = await launch({ width: 390, height: 844, mobile: true, browserName });
+    try {
+      await page.goto(BASE, { waitUntil: "networkidle" });
+      const group = page.getByRole("group", { name: "Site mode" });
+      for (const [width, height] of [[390, 844], [844, 390]]) {
+        await page.setViewportSize({ width, height });
+        await group.waitFor();
+        const rail = await group.boundingBox();
+        const menu = await page.getByRole("button", { name: "Toggle menu" }).boundingBox();
+        assert.ok(rail.x >= 0 && rail.x + rail.width <= menu.x && menu.x + menu.width <= width + 1);
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      const pet = page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']");
+      await pet.waitFor();
+      const explore = group.getByRole("button", { name: "Explore" });
+      await explore.tap({ trial: true });
+      // Measure from the real click, excluding Playwright's pre-tap actionability wait.
+      await explore.evaluate((button) => {
+        sessionStorage.removeItem("e2e:explore-click-time");
+        button.addEventListener("click", (event) => {
+          sessionStorage.setItem("e2e:explore-click-time", String(performance.timeOrigin + event.timeStamp));
+        }, { capture: true, once: true });
+      });
+      const request = page.waitForRequest((req) => req.isNavigationRequest() && new URL(req.url()).searchParams.get("mode") === "explore", { timeout: 4000 }).catch(() => null);
+      await explore.tap();
+      await page.locator("[data-mode-pending=explore]").waitFor({ timeout: 1800 });
+      assert.equal(await group.getByRole("button", { name: "Explore" }).getAttribute("aria-pressed"), "true");
+      const animation = await pet.evaluate((el) => getComputedStyle(el, "::before").animationName);
+      assert.notEqual(animation, "none", "the vortex animation is playing");
+      assert.equal(new URL(page.url()).searchParams.has("mode"), false, "let the jump play before navigation");
+      assert.ok(await request);
+      await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+      const navigationMs = await page.evaluate(() => {
+        const started = sessionStorage.getItem("e2e:explore-click-time");
+        sessionStorage.removeItem("e2e:explore-click-time");
+        // On the new document timeOrigin is the start, not the completion, of navigation.
+        return started === null ? null : performance.timeOrigin - Number(started);
+      });
+      context.diagnostic(`Explore navigation started after ${navigationMs}ms (browser clock)`);
+    assert.ok(Number.isFinite(navigationMs) && navigationMs >= 0 && navigationMs < 2000,
+        `the intro must start navigation within two seconds (measured ${navigationMs}ms)`);
+      await page.getByRole("button", { name: "Clean view", exact: true }).tap({ timeout: 25000 });
+      await page.waitForURL((url) => !url.searchParams.has("mode"));
+    } finally { await browser.close(); }
+  });
+}
 
 test("desktop hover keeps the released Explore lens on the selected side", async () => {
   const { browser, page } = await launch({ width: 1280, height: 800 });
