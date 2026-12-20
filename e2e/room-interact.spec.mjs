@@ -464,8 +464,19 @@ test("touch arcade cabinet: joystick highlights games and each physical button c
       await touch.up(2);
       await panel.locator("[data-game]").waitFor();
       assert.equal(await panel.locator("[data-game]").getAttribute("data-game"), down);
-      await panel.getByRole("button", { name: "Close game and go back to the game list" }).tap();
-      await tiles.first().tap();
+      // Don't switch to a second simulated input stream after the native
+      // joystick/buttons: Chromium can drop the resulting Close click.
+      async function tapWithCabinetTouch(target, id) {
+        await target.tap({ trial: true });
+        const box = await target.boundingBox();
+        assert.ok(box, "native touch target has a box");
+        await touch.down(id, Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2));
+        await sleep(75);
+        await touch.up(id);
+      }
+      const close = panel.getByRole("button", { name: "Close game and go back to the game list" });
+      await tapWithCabinetTouch(close, 3);
+      await tapWithCabinetTouch(tiles.first(), 4);
       await panel.locator("[data-game]").waitFor();
       assert.equal(await panel.locator("[data-game]").getAttribute("data-game"), initial, "direct touch on game tiles still works");
       assert.deepEqual(realErrors(logs), []);
