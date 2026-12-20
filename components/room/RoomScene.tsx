@@ -259,7 +259,7 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
   const aperture = useRef<THREE.Mesh>(null);
   useLayoutEffect(() => {
     safeTop.current = modeControl?.current
-      ? Math.max(12, Math.ceil(modeControl.current.getBoundingClientRect().bottom) + 6)
+      ? Math.max(12, Math.ceil(modeControl.current.getBoundingClientRect().bottom) + 2)
       : station === "arcade" && size.height < 500 && size.width > size.height ? 4 : 12;
     // Live embeds render on demand. Reproject after committed size/layout, not during the prior render.
     if (embedded) invalidate();
@@ -287,14 +287,20 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       : station === "computer"
         ? computerPanelRect(x0, y0, x1, y1, size.width, size.height)
         : raw;
-    const r = embedded ? embedChromeRect(screen, size.height, safeTop.current, station === "arcade") : screen;
+    const gamePanel = station === "arcade";
+    const game = gamePanel
+      ? embedChromeRect(screen, size.height, safeTop.current, true, size.height < 500 && size.width > size.height)
+      : null;
+    const r = embedded ? (game ?? embedChromeRect(screen, size.height, safeTop.current, false)) : screen;
     el.style.width = `${r.width}px`;
-    if (station === "arcade") {
+    if (game) {
       // Compute both frames even while picking. CSS switches them in the same
       // commit as the iframe, rather than painting it in the old picker shell.
-      const game = embedChromeRect(screen, size.height, safeTop.current, true);
       el.style.setProperty("--arcade-left", `${screen.left}px`);
       el.style.setProperty("--arcade-layout-width", `${screen.width}px`);
+      el.style.setProperty("--arcade-game-left", `${game.left}px`);
+      el.style.setProperty("--arcade-game-width", `${game.width}px`);
+      el.style.width = "var(--arcade-active-width, var(--arcade-layout-width))";
       el.style.setProperty("--arcade-picker-top", `${screen.top}px`);
       el.style.setProperty("--arcade-picker-height", `${screen.height}px`);
       el.style.setProperty("--arcade-game-top", `${game.top}px`);
@@ -303,7 +309,7 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       el.style.height = "var(--arcade-active-height)";
       // The cabinet glass is in front of the recessed CRT and its side trim,
       // but still behind the deck's raised joystick and buttons.
-      alignScreenAperture(aperture.current, camera, size, s, rectQuad(embedded ? el.getBoundingClientRect() : screen), 0.06);
+      alignScreenAperture(aperture.current, camera, size, s, rectQuad(embedded ? el.getBoundingClientRect() : screen), embedded && size.height < 500 && size.width > size.height ? 0.085 : 0.06);
     } else if (station === "computer") {
       el.style.setProperty("--desk-active-top", `${r.top}px`);
       el.style.transform = `translateX(${r.left}px)`;

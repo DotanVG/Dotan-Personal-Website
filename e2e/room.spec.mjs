@@ -343,8 +343,8 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
               const prior = el.getAttribute("style");
               try {
                 el.style.width = "950px";
-                el.style.setProperty("--arcade-layout-width", "950px");
-                el.style.setProperty("--arcade-left", "100px");
+                el.style.setProperty("--arcade-game-width", "950px");
+                el.style.setProperty("--arcade-game-left", "100px");
                 el.style.setProperty("--arcade-game-height", "720px");
                 const f = el.querySelector("iframe").getBoundingClientRect();
                 const host = el.getBoundingClientRect();
@@ -372,7 +372,10 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
             assert.ok(stale.bottom <= stale.dock + 1 && stale.host <= stale.dock + 1 && !stale.coversDock, JSON.stringify(stale));
           }
           assert.ok(modeBounds.bottom < c.top, JSON.stringify({ browserName, kind, width, modeBounds, chrome: c }));
-          if(kind === "arcade" && width === 844) assert.ok(f.width >= 400 && f.height >= 200, JSON.stringify(f));
+          if(kind === "arcade" && width === 844) {
+            assert.ok(f.width >= 400 && f.height >= 200, JSON.stringify(f));
+            assert.ok(Math.abs(f.width / f.height - 16 / 9) < 0.02, JSON.stringify(f));
+          }
           for(const btn of await chrome.locator("button,a").all()) {
             const b=await btn.boundingBox();
             assert.ok(b && b.width >= 44 && b.height >= 44);
