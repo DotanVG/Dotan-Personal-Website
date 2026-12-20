@@ -1048,7 +1048,7 @@ test("liquid glass lens tracks the pointer and compresses without shifting hit t
         assert.equal(activeX, 0);
         await page.mouse.move(last, y - 8);
         await page.waitForFunction(() => {
-          const el = document.querySelector(".room-lens-skin");
+          const el = document.querySelector("[data-room-rail] .room-lens-skin");
           const stretch = new DOMMatrix(getComputedStyle(el).transform);
           return stretch.a > 1.02 && stretch.d < 0.99;
         });

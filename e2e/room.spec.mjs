@@ -144,6 +144,23 @@ test("arcade picker shows every tile without scrolling at 844x390, and the game 
     await frame.waitFor();
     const box = await frame.boundingBox();
     assert.ok(box.width >= 400 && box.height >= 200, `game frame ${box.width.toFixed(0)}x${box.height.toFixed(0)}`);
+    if (Math.abs(box.width / box.height - 16 / 9) >= 0.02) {
+      const layout = await frame.evaluate((iframe) => {
+        const panel = iframe.closest("[data-arcade-view]");
+        const measure = (el) => {
+          const style = getComputedStyle(el);
+          return { width: style.width, height: style.height, rows: style.gridTemplateRows };
+        };
+        return {
+          viewport: [innerWidth, innerHeight, visualViewport?.height],
+          shortLandscape: matchMedia("(max-height: 499px) and (orientation: landscape)").matches,
+          iframe: measure(iframe), player: measure(iframe.parentElement), panel: measure(panel),
+          panelVars: ["--arcade-active-width", "--arcade-active-height", "--arcade-active-top", "--arcade-game-width", "--arcade-game-height"]
+            .map((name) => [name, getComputedStyle(panel).getPropertyValue(name)]),
+        };
+      });
+      console.error("Unexpected first-frame game geometry", { box, layout: JSON.stringify(layout) });
+    }
     assert.ok(Math.abs(box.width / box.height - 16 / 9) < 0.02, `game frame aspect ${ (box.width / box.height).toFixed(3) }`);
     assert.deepEqual(realErrors(logs), []);
   } finally {
