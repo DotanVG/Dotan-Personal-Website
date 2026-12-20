@@ -78,6 +78,42 @@ test("Clean mode glass fits iPhone-style WebKit portrait and landscape; taps nav
   } finally { await browser.close(); }
 });
 
+test("desktop hover keeps the released Explore lens on the selected side", async () => {
+  const { browser, page } = await launch({ width: 1280, height: 800 });
+  try {
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']").waitFor();
+    const group = page.getByRole("group", { name: "Site mode" });
+    assert.equal(await page.evaluate(() => matchMedia("(hover: hover)").matches), true);
+    const bounds = await group.boundingBox();
+    const center = bounds.y + bounds.height / 2;
+    await page.mouse.move(bounds.x + bounds.width / 4, center);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width - 2, center, { steps: 8 });
+    await group.locator(".mode-glass-lens").evaluate((lens) => {
+      const group = lens.closest("[data-mode-glass]");
+      window.__modeHoverSamples = [];
+      function sample() {
+        if (group.dataset.modePending === "explore") {
+          window.__modeHoverSamples.push({
+            hovered: group.matches(":hover"),
+            x: new DOMMatrix(getComputedStyle(lens).transform).m41,
+            width: lens.getBoundingClientRect().width,
+          });
+        }
+        if (window.__modeHoverSamples.length < 4) requestAnimationFrame(sample);
+      }
+      requestAnimationFrame(sample);
+    });
+    await page.mouse.up();
+    await page.waitForFunction(() => window.__modeHoverSamples?.length === 4);
+    const samples = await page.evaluate(() => window.__modeHoverSamples);
+    assert.ok(samples.every(({hovered, x, width}) => hovered && x >= width - 1),
+      JSON.stringify(samples));
+    await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+  } finally { await browser.close(); }
+});
+
 test("releasing a fully dragged lens never returns it to Clean before the jump", async () => {
   const { browser, page } = await launch({ width: 390, height: 844, mobile: true });
   try {
