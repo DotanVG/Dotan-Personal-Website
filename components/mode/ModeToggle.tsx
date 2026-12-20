@@ -10,9 +10,11 @@ const EXPLORE_EXIT_FALLBACK_MS = 950;
 const MODES = ["clean", "explore"] as const;
 type Mode = (typeof MODES)[number];
 
+export const modeHeaderLayout = "mx-auto flex h-16 max-w-page items-center gap-1.5 px-3 sm:px-4 md:px-8";
+export const modeHeaderControls = "flex shrink-0 items-center gap-1.5 sm:gap-2";
+
 export function ModeToggle({ className }: { className?: string }) {
   const mode = useApp((s) => s.mode);
-  const setMode = useApp((s) => s.setMode);
   const prefetched = useRef(false);
   const railId = useId();
   const [drag, setDrag] = useState<number | null>(null);
@@ -56,15 +58,16 @@ export function ModeToggle({ className }: { className?: string }) {
       setPending(next);
       url.searchParams.set("mode", "explore");
       const pet = document.querySelector("[data-mini-dotan] button[aria-label='Contact Dotan']:not([data-ghost])");
-      const rim = pet?.querySelector("[data-mini-dotan-exit-rim]");
+      const rim = pet?.querySelector<HTMLElement>("[data-mini-dotan-exit-rim]");
       const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
       if (!pet?.getClientRects().length || !rim || motion.matches || document.hidden) {
         window.location.assign(url.toString());
       } else {
         let done = false;
+        let exitAnimation = "";
         const cleanup = () => {
           window.clearTimeout(fallback);
-          rim.removeEventListener("animationend", go);
+          rim.removeEventListener("animationend", onAnimationEnd);
           motion.removeEventListener("change", onMotion);
           document.removeEventListener("visibilitychange", onVisibility);
         };
@@ -75,20 +78,25 @@ export function ModeToggle({ className }: { className?: string }) {
           cancelDeparture.current = null;
           window.location.assign(url.toString());
         };
+        const onAnimationEnd = (event: AnimationEvent) => {
+          // Do not let a queued end from the dock or a pseudo-element finish Explore.
+          if (event.target === rim && !event.pseudoElement && event.animationName === exitAnimation) go();
+        };
         const onVisibility = () => { if (document.hidden) go(); };
         const onMotion = () => { if (motion.matches) go(); };
         const fallback = window.setTimeout(go, EXPLORE_EXIT_FALLBACK_MS);
         cancelDeparture.current = cleanup;
-        rim.addEventListener("animationend", go);
+        rim.addEventListener("animationend", onAnimationEnd);
         motion.addEventListener("change", onMotion);
         document.addEventListener("visibilitychange", onVisibility);
         document.documentElement.setAttribute("data-dv-entering-explore", "");
+        exitAnimation = getComputedStyle(rim).animationName;
       }
       return;
     }
     url.searchParams.delete("mode");
-    window.history.replaceState({}, "", url.toString());
-    setMode(next);
+    url.hash = "";
+    window.location.assign(url.toString());
   }
 
   function move(e: PointerEvent<HTMLDivElement>) {
@@ -148,7 +156,7 @@ export function ModeToggle({ className }: { className?: string }) {
       <span
         aria-hidden
         className="room-lens mode-glass-lens w-1/2"
-        style={{ "--i": (pending ?? mode) === "explore" ? 1 : 0, "--x": `${drag ?? 0}px` } as CSSProperties}
+        style={{ "--i": (pending ?? mode) === "explore" ? 1 : 0, "--x": drag === null ? undefined : `${drag}px` } as CSSProperties}
       >
         {/* CSS material only: refraction samples the header and can ghost the labels on iOS. */}
         <span className="room-lens-skin" />

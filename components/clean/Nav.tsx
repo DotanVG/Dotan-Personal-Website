@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { cn } from "@/lib/cn";
-import { ModeToggle } from "@/components/mode/ModeToggle";
+import { ModeToggle, modeHeaderLayout, modeHeaderControls } from "@/components/mode/ModeToggle";
 
 const links = [
   { href: "#about", label: "About" },
@@ -59,7 +59,7 @@ export function Nav() {
           : "border-b border-transparent",
       )}
     >
-      <nav className="mx-auto flex h-16 max-w-page items-center justify-between gap-1.5 px-3 sm:px-4 md:px-8">
+      <nav className={cn(modeHeaderLayout, "justify-between")}>
         <Link
           href="#top"
           className="group relative min-w-0 truncate font-display text-sm font-semibold tracking-tight sm:text-base"
@@ -106,7 +106,7 @@ export function Nav() {
           })}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className={modeHeaderControls}>
           <ModeToggle />
           <ThemeToggle />
           <button

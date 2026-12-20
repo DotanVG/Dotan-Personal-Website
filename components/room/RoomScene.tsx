@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 import { useReducedMotion } from "@/lib/useReducedMotion";
+import { ModeToggle, modeHeaderLayout, modeHeaderControls } from "@/components/mode/ModeToggle";
 import { LoadingScreen } from "./LoadingScreen";
 import { RoomAudio } from "./RoomAudio";
 import { DeskWelcome } from "./DeskWelcome";
@@ -251,18 +252,18 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
 
 const corner = new THREE.Vector3();
 /** Pins the open panel to the station surface's on-screen rectangle. */
-function PanelTracker({ station, panel, picker = false, playControls = false, embedded = false, roomClean }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null>; picker?: boolean; playControls?: boolean; embedded?: boolean; roomClean?: React.RefObject<HTMLButtonElement | null> }) {
+function PanelTracker({ station, panel, picker = false, playControls = false, embedded = false, modeControl }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null>; picker?: boolean; playControls?: boolean; embedded?: boolean; modeControl?: React.RefObject<HTMLDivElement | null> }) {
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
   const safeTop = useRef(12);
   const aperture = useRef<THREE.Mesh>(null);
   useLayoutEffect(() => {
-    safeTop.current = size.width < 640 && roomClean?.current
-      ? Math.max(12, Math.ceil(roomClean.current.getBoundingClientRect().bottom) + 6)
+    safeTop.current = modeControl?.current
+      ? Math.max(12, Math.ceil(modeControl.current.getBoundingClientRect().bottom) + 2)
       : station === "arcade" && size.height < 500 && size.width > size.height ? 4 : 12;
     // Live embeds render on demand. Reproject after committed size/layout, not during the prior render.
     if (embedded) invalidate();
-  }, [size.width, size.height, embedded, roomClean, station, invalidate, playControls]);
+  }, [size.width, size.height, embedded, modeControl, station, invalidate, playControls]);
   useFrame(({ camera, size }) => {
     const el = panel.current;
     if (!el || !station) return;
@@ -286,29 +287,33 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       : station === "computer"
         ? computerPanelRect(x0, y0, x1, y1, size.width, size.height)
         : raw;
-    const r = embedded ? embedChromeRect(screen, size.height, safeTop.current, station === "arcade") : screen;
-    el.style.width = `${r.width}px`;
-    if (station === "arcade") {
+    const gamePanel = station === "arcade";
+    const game = gamePanel
+      ? embedChromeRect(screen, size.height, safeTop.current, true, size.height < 500 && size.width > size.height)
+      : null;
+    const r = embedded ? (game ?? embedChromeRect(screen, size.height, safeTop.current, false)) : screen;
+    if (game) {
       // Compute both frames even while picking. CSS switches them in the same
       // commit as the iframe, rather than painting it in the old picker shell.
-      const game = embedChromeRect(screen, size.height, safeTop.current, true);
       el.style.setProperty("--arcade-left", `${screen.left}px`);
       el.style.setProperty("--arcade-layout-width", `${screen.width}px`);
+      el.style.setProperty("--arcade-game-left", `${game.left}px`);
+      el.style.setProperty("--arcade-game-width", `${game.width}px`);
       el.style.setProperty("--arcade-picker-top", `${screen.top}px`);
       el.style.setProperty("--arcade-picker-height", `${screen.height}px`);
       el.style.setProperty("--arcade-game-top", `${game.top}px`);
       el.style.setProperty("--arcade-game-height", `${game.height}px`);
-      el.style.transform = "translate(var(--arcade-active-left, var(--arcade-left)), var(--arcade-active-top))";
-      el.style.height = "var(--arcade-active-height)";
       // The cabinet glass is in front of the recessed CRT and its side trim,
       // but still behind the deck's raised joystick and buttons.
-      alignScreenAperture(aperture.current, camera, size, s, rectQuad(embedded ? el.getBoundingClientRect() : screen), 0.06);
+      alignScreenAperture(aperture.current, camera, size, s, rectQuad(embedded ? el.getBoundingClientRect() : screen), embedded && size.height < 500 && size.width > size.height ? 0.085 : 0.06);
     } else if (station === "computer") {
+      el.style.width = `${r.width}px`;
       el.style.setProperty("--desk-active-top", `${r.top}px`);
       el.style.transform = `translateX(${r.left}px)`;
       el.style.height = `${r.height}px`;
       el.dataset.deskOrientation = computerPortrait(size.width, size.height) ? "portrait" : "landscape";
     } else {
+      el.style.width = `${r.width}px`;
       el.style.transform = `translate(${r.left}px, ${r.top}px)`;
       el.style.height = `${r.height}px`;
     }
@@ -490,7 +495,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const roomRoot = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const deskPanel = useRef<HTMLDivElement>(null);
-  const roomClean = useRef<HTMLButtonElement>(null);
+  const modeControl = useRef<HTMLDivElement>(null);
   const arcadePanel = useRef<HTMLDivElement>(null);
   const wheelScene = useRef<{ canvas: HTMLCanvasElement; pick: (x: number, y: number) => StationId | null } | null>(null);
   const dock = useRef<Partial<Record<StationId | "overview", HTMLButtonElement | null>>>({});
@@ -1057,8 +1062,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         >
           <CameraRig station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
-          <PanelTracker station={arcadeActive && !scrubStation ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} playControls={cabinetReady} embedded={!!arcadeGame} roomClean={roomClean} />
-          <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} roomClean={roomClean} />
+          <PanelTracker station={arcadeActive && !scrubStation ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} playControls={cabinetReady} embedded={!!arcadeGame} modeControl={modeControl} />
+          <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} modeControl={modeControl} />
           <DeskMonitorTracker active={deskInteractive} unlocked={deskUnlocked} visible={!arcadeActive} panel={deskPanel} />
           <ScreenDepthInput active={depthInputActive} input={depthInput} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
@@ -1092,7 +1097,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           role="region" aria-label={STATION_LABEL.arcade} tabIndex={-1}
           hidden={!arcadeActive} inert={!arcadeActive || !!scrubStation}
           className={cn("absolute left-0 top-0 z-[6] outline-none", scrubStation && "invisible", arcadeActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
-          style={{ width: 0, height: 0 }}>
+          >
           {arcadeGame ? (
             <>
               <EmbedPlayer item={arcadeGame} isGame onClose={stopArcade} onFrameLoad={bindArcade} />
@@ -1133,21 +1138,21 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         )}
       </div>
 
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30">
+        <div className={cn(modeHeaderLayout, "justify-end")}>
+          <div className={modeHeaderControls}>
+            <div ref={modeControl} className="pointer-events-auto"><ModeToggle /></div>
+            {/* Reserve the same slots that follow the switch in the Clean header. */}
+            <span aria-hidden className="w-[60px] shrink-0" />
+            <span aria-hidden className="w-11 shrink-0 lg:hidden" />
+          </div>
+        </div>
+      </div>
+
       <nav
         aria-label="Room stations"
         className="absolute inset-x-0 bottom-0 z-30 flex min-h-[84px] items-center justify-center gap-2 pb-[max(12px,env(safe-area-inset-bottom))] pl-[max(12px,env(safe-area-inset-left))] pr-[max(12px,env(safe-area-inset-right))] pt-2 [@media(max-height:499px)]:min-h-[60px] [@media(max-height:499px)]:pb-2"
       >
-        {/* Narrow screens: top-left, mirroring Reset, so the stations get the whole dock. */}
-        <button
-          type="button"
-          ref={roomClean}
-          onClick={() => window.location.assign(cleanUrl())}
-          data-glass-host=""
-          className="room-chip room-glass max-sm:fixed max-sm:left-[max(12px,env(safe-area-inset-left))] max-sm:top-[max(12px,env(safe-area-inset-top))] sm:absolute sm:left-[max(16px,env(safe-area-inset-left))]"
-        >
-          <RoomGlass />
-          Clean view
-        </button>
         <button
           ref={(el) => {
             dock.current.overview = el;
@@ -1250,7 +1255,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       </button>
 
       {station === null && ready && (
-        <p data-room-hint className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/70 max-sm:top-[calc(max(12px,env(safe-area-inset-top))+52px)] max-sm:px-3 [@media(max-height:420px)]:hidden">
+        <p data-room-hint className="pointer-events-none absolute inset-x-0 top-[calc(max(12px,env(safe-area-inset-top))+52px)] z-20 text-center text-xs tracking-wide text-white/70 max-sm:px-3 [@media(max-height:420px)]:hidden">
           {touch ? (
             <>
               Tap a station &middot; Pinch to zoom

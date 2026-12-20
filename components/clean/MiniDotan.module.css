@@ -528,6 +528,12 @@
     filter: drop-shadow(0 0 3px #69dfff);
     animation: explore-lip 870ms ease-in-out both;
   }
+  /* The dock can still be opening when Explore is selected. Give the
+     outgoing portal distinct animation names so the browser restarts all
+     three layers instead of completing the already-running dock timeline. */
+  .dock[data-portal] .pet::before { animation-name: dock-vortex; }
+  .dock[data-portal] .pet::after { animation-name: dock-ripple; }
+  .dock[data-portal] .exitRim { animation-name: dock-lip; }
   :global(html[data-dv-entering-explore]) .dock .sprite {
     z-index: 2;
     transform-origin: center 58%;
@@ -638,6 +644,28 @@
   100% { transform: scale(.08) rotate(42deg); opacity: 0; }
 }
 @keyframes explore-ripple {
+  0%, 61% { transform: scale(.58); opacity: 0; }
+  77% { opacity: .66; }
+  100% { transform: scale(1.47); opacity: 0; }
+}
+
+/* Dock and Explore use identical geometry but intentionally distinct timelines. */
+@keyframes dock-vortex {
+  0% { transform: rotate(-42deg) scale(.12); opacity: 0; }
+  14% { opacity: .86; }
+  46% { transform: rotate(75deg) scale(1); opacity: 1; }
+  70% { transform: rotate(207deg) scale(.94); opacity: 1; }
+  84% { transform: rotate(302deg) scale(.67); opacity: .95; }
+  100% { transform: rotate(410deg) scale(.08); opacity: 0; }
+}
+@keyframes dock-lip {
+  0% { transform: scale(.12) rotate(-15deg); opacity: 0; }
+  22% { opacity: 1; }
+  46% { transform: scale(1) rotate(-14deg); opacity: 1; }
+  77% { transform: scale(.91) rotate(12deg); opacity: 1; }
+  100% { transform: scale(.08) rotate(42deg); opacity: 0; }
+}
+@keyframes dock-ripple {
   0%, 61% { transform: scale(.58); opacity: 0; }
   77% { opacity: .66; }
   100% { transform: scale(1.47); opacity: 0; }
