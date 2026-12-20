@@ -1,4 +1,5 @@
 import { roomPublicUrls } from "@/content/room-embed";
+import { ORBITAL_ROOM_PLAYER, POSEIDON_ITCH_PAGE, POSEIDON_STAGE_PLAYER } from "@/content/poseidon-stage";
 import { roomProjects, selectedProjects } from "@/content/selected-projects";
 import { selectedProjectImages, type SelectedProjectImage } from "@/content/selected-project-images";
 import type { Controls } from "./arcadeInput";
@@ -27,10 +28,22 @@ export const games: Game[] = roomPublicUrls.slice(0, 4).map((url) => {
   return { title: p.title, url, description: p.description, image: selectedProjectImages[url], controls: CONTROLS[url] };
 });
 
+const poseidonGame: Game = {
+  title: "Poseidon\u2019s Bubble Jam", url: POSEIDON_STAGE_PLAYER, controls: "keys",
+  image: selectedProjectImages[POSEIDON_ITCH_PAGE],
+};
+const poseidonRoster = games.map((g) => g.url === ORBITAL_ROOM_PLAYER ? poseidonGame : g);
+
+/** Review-only roster. Regular arcade and prod are unchanged until a later release. */
+export const roomPickerGames = (preview: boolean) => preview ? poseidonRoster : games;
+
 export const GAME_ORIGINS = games.map((g) => new URL(g.url).origin);
 
 /** Selected projects that are not arcade games: shown on the computer, playable in place. */
 export const deskProjects = selectedProjects.filter((p) => !games.some((g) => g.url === p.url));
 
 /** More public work on the computer. Their hosts refuse iframes, so these open in a new tab. */
+const poseidonDeskProjects = selectedProjects.filter((p) => !poseidonRoster.some((g) => g.url === p.url));
+export const roomDeskProjects = (preview: boolean) => preview ? poseidonDeskProjects : deskProjects;
+
 export const deskLinks = roomProjects.filter((p) => !games.some((g) => g.url === p.url));

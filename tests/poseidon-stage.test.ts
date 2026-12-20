@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { roomCabinetActions, roomFrameOrigins, roomPlayerUrl, roomPublicUrls } from "../content/room-embed";
-import { POSEIDON_STAGE_PARENT, POSEIDON_STAGE_PLAYER, poseidonStageCspEnabled, poseidonStageOptIn } from "../content/poseidon-stage";
+import { roomDeskProjects, roomPickerGames } from "../components/room/games";
+import { ORBITAL_ROOM_PLAYER, POSEIDON_STAGE_PARENT, POSEIDON_STAGE_PLAYER, poseidonStageCspEnabled, poseidonStageOptIn } from "../content/poseidon-stage";
 
 test("Poseidon preview requires explicit staging build, exact parent, and opt-in query", () => {
   const search = "?mode=explore&arcade-preview=poseidon";
@@ -26,4 +27,17 @@ test("Poseidon player is distinct from the normal roster and uses the exact cabi
   assert.equal(poseidonStageCspEnabled("preview", "other-branch", "1"), false);
   assert.equal(roomPlayerUrl(POSEIDON_STAGE_PLAYER), POSEIDON_STAGE_PLAYER);
   assert.deepEqual(roomCabinetActions(POSEIDON_STAGE_PLAYER), ["Start / Z", "Charge / X", ""]);
+});
+
+test("review-only roster keeps four slots and moves Orbital exclusively into the computer", () => {
+  const normalArcade = roomPickerGames(false);
+  const reviewArcade = roomPickerGames(true);
+  assert.equal(normalArcade.length, 4);
+  assert.equal(reviewArcade.length, 4);
+  assert.equal(normalArcade[2].url, ORBITAL_ROOM_PLAYER);
+  assert.equal(reviewArcade[2].url, POSEIDON_STAGE_PLAYER);
+  assert.deepEqual(reviewArcade.map((item, i) => i === 2 ? normalArcade[i] : item), normalArcade);
+  assert.equal(roomDeskProjects(false).some(({ url }) => url === ORBITAL_ROOM_PLAYER), false);
+  assert.equal(roomDeskProjects(true).filter(({ url }) => url === ORBITAL_ROOM_PLAYER).length, 1);
+  assert.equal(roomDeskProjects(true).some(({ url }) => url === POSEIDON_STAGE_PLAYER), false);
 });

@@ -7,11 +7,11 @@ import { education } from "@/content/education";
 import { experience } from "@/content/experience";
 import { githubProfile } from "@/content/github-profile";
 import { selectedProjectImages } from "@/content/selected-project-images";
-import { roomPlayerUrl } from "@/content/room-embed";
-import { POSEIDON_STAGE_PLAYER, poseidonStageOptIn } from "@/content/poseidon-stage";
+import { frameUrl, roomPlayerUrl } from "@/content/room-embed";
+import { ORBITAL_ROOM_PLAYER, POSEIDON_ITCH_PAGE, POSEIDON_STAGE_PLAYER, poseidonStageRosterEnabled } from "@/content/poseidon-stage";
 import { site } from "@/content/site";
 import { cn } from "@/lib/cn";
-import { deskLinks, deskProjects, games, type Game } from "./games";
+import { deskLinks, deskProjects, roomDeskProjects, roomPickerGames, type Game } from "./games";
 import { createMapper, isArcadeKey } from "./arcadeInput";
 import { ArcadePickerControls } from "./ArcadePickerControls";
 import { EMBED_CHROME_PX, GAME_ASPECT } from "./stations";
@@ -28,10 +28,8 @@ const years = (start: string, end: string) => (start === end ? start : `${start}
 
 export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
   const [selected, setSelected] = useState(0);
-  const [poseidonPreview, setPoseidonPreview] = useState(false);
-  useEffect(() => {
-    setPoseidonPreview(poseidonStageOptIn(window.location, process.env.NEXT_PUBLIC_ROOM_POSEIDON_STAGING === "1"));
-  }, []);
+  const [poseidonPreview] = useState(poseidonStageRosterEnabled);
+  const games = roomPickerGames(poseidonPreview);
   const [failedArt, setFailedArt] = useState<Set<string>>(() => new Set());
   const list = useRef<HTMLUListElement>(null);
   const tiles = useRef<(HTMLButtonElement | null)[]>([]);
@@ -117,13 +115,6 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
         Play {games[selected].title}
       </p>
     </div>
-    {poseidonPreview && (
-      <button type="button" data-poseidon-stage-play
-        className="absolute bottom-2 left-2 z-10 rounded bg-slate-950 p-2 text-sm text-white focus-visible:outline focus-visible:outline-white"
-        onClick={() => onPick({ title: "Poseidon’s Bubble Jam", url: POSEIDON_STAGE_PLAYER, controls: "keys" })}>
-        Test Poseidon’s Bubble Jam
-      </button>
-    )}
     <ArcadePickerControls move={(direction) => setSelected((i) => movePicker(i, direction, games.length))} press={press} confirm={() => onPick(games[selected])} />
     </>
   );
@@ -131,6 +122,7 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
 
 export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick<Game, "title" | "url">; isGame: boolean; onClose: () => void; onFrameLoad?: (frame: HTMLIFrameElement) => void }) {
   const poseidonPlayer = item.url === POSEIDON_STAGE_PLAYER;
+  const orbitalOnDesk = !isGame && item.url === ORBITAL_ROOM_PLAYER;
   const shell = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [frameReady, setFrameReady] = useState(!isGame);
@@ -179,7 +171,7 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
     }} data-game={isGame ? item.title : undefined}>
       {frameReady && <iframe
         onLoad={onFrameLoad ? (event) => onFrameLoad(event.currentTarget) : undefined}
-        src={roomPlayerUrl(item.url)}
+        src={isGame ? roomPlayerUrl(item.url) : frameUrl(item.url)}
         title={item.title + (isGame ? " (playable game)" : " (live project)")}
         className="row-start-2 block h-full min-h-0 w-full border-0"
         // A game's own requestFullscreen would cover this whole page, including Open in new tab.
@@ -187,7 +179,7 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
         allow={isGame ? "gamepad; autoplay" + (poseidonPlayer ? "" : "; clipboard-write") : "fullscreen; clipboard-write"}
         sandbox={poseidonPlayer ? "allow-scripts allow-same-origin" : isGame
           ? `allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms${orientationLock}`
-          : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"}
+          : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads" + (orbitalOnDesk ? " allow-pointer-lock" : "")}
         referrerPolicy="strict-origin-when-cross-origin"
       />}
       {frameReady && <div data-embed-chrome className="row-start-1 flex min-w-0 items-center justify-end gap-0.5 border-b border-white/15 bg-[#10131e] px-1.5">
@@ -331,9 +323,10 @@ function ProjectsApp({ onPick, onBrowse }: {
   onPick: (project: (typeof deskProjects)[number]) => void;
   onBrowse: (project: (typeof deskLinks)[number]) => void;
 }) {
+  const [poseidonPreview] = useState(poseidonStageRosterEnabled);
   return (
     <ul className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))]">
-      {deskProjects.map((p) => (
+      {roomDeskProjects(poseidonPreview).map((p) => (
         <ProjectCard key={p.url} title={p.title} description={p.description} tags={p.tags} url={p.url} note={p.role}>
           <button type="button" onClick={() => onPick(p)} className={cn(pill, "bg-white text-black")}>
             Open project
@@ -343,7 +336,7 @@ function ProjectsApp({ onPick, onBrowse }: {
           </a>
         </ProjectCard>
       ))}
-      {deskLinks.map((p) => (
+      {deskLinks.filter((p) => !poseidonPreview || p.url !== POSEIDON_ITCH_PAGE).map((p) => (
         <ProjectCard key={p.url} title={p.title} description={p.description} tags={p.tags} url={p.url}>
           <button type="button" data-desk-source={p.url} onClick={() => onBrowse(p)} className={cn(pill, "bg-white text-black")}>View project</button>
           {p.sourceUrl && p.sourceUrl !== p.url && (
