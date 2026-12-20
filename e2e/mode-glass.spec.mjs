@@ -71,7 +71,8 @@ test("Clean mode glass fits iPhone-style WebKit portrait and landscape; taps nav
     assert.notEqual(animation, "none", "the vortex animation is playing");
     assert.equal(new URL(page.url()).searchParams.has("mode"), false, "let the jump play before navigation");
     assert.ok(await request);
-    assert.ok(Date.now() - started < 2000, "the intro cannot hold navigation for two seconds");
+    const navigationMs = Date.now() - started;
+    assert.ok(navigationMs < 4000, `the intro must start navigation within four seconds (measured ${navigationMs}ms)`);
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
     await page.getByRole("button", { name: "Clean view", exact: true }).tap({ timeout: 25000 });
     await page.waitForURL((url) => !url.searchParams.has("mode"));

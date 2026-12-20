@@ -431,7 +431,9 @@ test("touch arcade cabinet: joystick highlights games and each physical button c
       const selected = panel.locator('[data-cabinet-selected="true"]');
       const tiles = panel.locator("ul button");
       const joystick = panel.locator("[data-cabinet-joystick]");
-      await joystick.waitFor();
+      // Sample coordinates only after the control is stable and receives events.
+      // Trial performs actionability checks only; the native touch gesture below is unchanged.
+      await joystick.click({ trial: true });
       const initial = (await selected.textContent()).trim();
       const next = (await tiles.nth(1).textContent()).trim();
       const down = (await tiles.nth(3).textContent()).trim();
@@ -455,6 +457,7 @@ test("touch arcade cabinet: joystick highlights games and each physical button c
       await page.waitForFunction(() => window.__roomArcade().y === 0);
       assert.equal(await panel.locator("iframe").count(), 0, "moving the joystick alone doesn't launch");
       const button = panel.locator(`[data-cabinet-button="${action}"]`);
+      await button.click({ trial: true });
       const b = await button.boundingBox();
       await touch.down(2, b.x + b.width / 2, b.y + b.height / 2);
       await page.waitForFunction((i) => window.__roomArcade().buttons === (1 << (i - 1)), action);
