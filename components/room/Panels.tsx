@@ -13,7 +13,7 @@ import { cn } from "@/lib/cn";
 import { deskLinks, deskProjects, games, type Game } from "./games";
 import { createMapper, isArcadeKey } from "./arcadeInput";
 import { ArcadePickerControls } from "./ArcadePickerControls";
-import { EMBED_CHROME_PX } from "./stations";
+import { EMBED_CHROME_PX, GAME_ASPECT } from "./stations";
 import { cabinetTileSelection, focusSelectedCabinetTile, movePicker, pickerStep, type PickerDirection } from "./arcadePicker";
 import { useRoom } from "./roomStore";
 import { WhiteboardMarker } from "./WhiteboardMarker";
@@ -120,6 +120,7 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
 export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick<Game, "title" | "url">; isGame: boolean; onClose: () => void; onFrameLoad?: (frame: HTMLIFrameElement) => void }) {
   const shell = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
+  const [frameReady, setFrameReady] = useState(!isGame);
   // WebKit rejects this sandbox token; only grant it where the browser recognizes it.
   const orientationLock = isGame && typeof document !== 'undefined' && document.createElement('iframe').sandbox.supports('allow-orientation-lock')
     ? ' allow-orientation-lock'
@@ -129,6 +130,26 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
     document.addEventListener("fullscreenchange", on);
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
+
+  useEffect(() => {
+    const el = shell.current;
+    if (!isGame || !el) return;
+    const landscape = window.matchMedia("(max-height: 499px) and (orientation: landscape)");
+    // The browser may still expose the preceding picker box after the React
+    // commit. Start the iframe only once the actual shell can hold its game.
+    const check = () => {
+      const { width, height } = el.getBoundingClientRect();
+      const pictureHeight = height - EMBED_CHROME_PX;
+      if (width <= 0 || pictureHeight <= 0) return;
+      if (landscape.matches && Math.abs(width / pictureHeight - GAME_ASPECT) >= 0.015) return;
+      setFrameReady(true);
+      observer.disconnect();
+    };
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    check();
+    return () => observer.disconnect();
+  }, [isGame]);
 
   function toggleFullscreen() {
     if (document.fullscreenElement) return void document.exitFullscreen();
@@ -142,11 +163,8 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
   return (
     <div ref={shell} data-embed-player className="relative grid h-full w-full overflow-hidden rounded-md bg-black font-sans text-white" style={{
       gridTemplateRows: `${EMBED_CHROME_PX}px minmax(0,1fr)`,
-      // The game can paint before the browser resolves the outer size query;
-      // give its grid the projected height directly, including the toolbar.
-      height: isGame && !full ? "var(--arcade-active-height, 100%)" : undefined,
     }} data-game={isGame ? item.title : undefined}>
-      <iframe
+      {frameReady && <iframe
         onLoad={onFrameLoad ? (event) => onFrameLoad(event.currentTarget) : undefined}
         src={roomPlayerUrl(item.url)}
         title={item.title + (isGame ? " (playable game)" : " (live project)")}
@@ -158,8 +176,8 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
           ? `allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms${orientationLock}`
           : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"}
         referrerPolicy="strict-origin-when-cross-origin"
-      />
-      <div data-embed-chrome className="row-start-1 flex min-w-0 items-center justify-end gap-0.5 border-b border-white/15 bg-[#10131e] px-1.5">
+      />}
+      {frameReady && <div data-embed-chrome className="row-start-1 flex min-w-0 items-center justify-end gap-0.5 border-b border-white/15 bg-[#10131e] px-1.5">
         <h2 className="sr-only mr-auto min-w-0 flex-1 truncate pl-1 text-sm font-semibold [@container(min-width:440px)]:not-sr-only">{item.title}</h2>
         <button type="button" onClick={toggleFullscreen} className={btn} data-autofocus>
           {full ? "Exit fullscreen" : "Fullscreen"}
@@ -170,7 +188,7 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
         <button type="button" onClick={onClose} className={btn} aria-label={isGame ? "Close game and go back to the game list" : "Close project and go back to the project list"}>
           Close
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

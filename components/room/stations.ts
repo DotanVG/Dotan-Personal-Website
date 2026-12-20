@@ -201,13 +201,20 @@ export function embedChromeRect(
   height: number,
   safeTop: number,
   preserveGameHeight: boolean,
+  fitLandscapeGame = false,
 ) {
   const frameTop = Math.max(screen.top, safeTop + EMBED_CHROME_PX);
   const frameBottom = preserveGameHeight
     ? Math.min(height - dockPx(height), frameTop + screen.height)
     : screen.top + screen.height;
   const top = frameTop - EMBED_CHROME_PX;
-  return { ...screen, top, height: Math.max(EMBED_CHROME_PX, frameBottom - top) };
+  const playerHeight = Math.max(EMBED_CHROME_PX, frameBottom - top);
+  // Reserve the rail and toolbar first, then fit the picture without stretching it.
+  if (fitLandscapeGame) {
+    const width = Math.min(screen.width, (playerHeight - EMBED_CHROME_PX) * GAME_ASPECT);
+    return { left: screen.left + (screen.width - width) / 2, top, width, height: EMBED_CHROME_PX + width / GAME_ASPECT };
+  }
+  return { ...screen, top, height: playerHeight };
 }
 
 

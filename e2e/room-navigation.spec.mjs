@@ -235,7 +235,7 @@ test("liquid glass lens tracks the pointer and compresses without shifting hit t
         assert.equal(activeX, 0);
         await page.mouse.move(last, y - 8);
         await page.waitForFunction(() => {
-          const el = document.querySelector(".room-lens-skin");
+          const el = document.querySelector("[data-room-rail] .room-lens-skin");
           const stretch = new DOMMatrix(getComputedStyle(el).transform);
           return stretch.a > 1.02 && stretch.d < 0.99;
         });
@@ -265,7 +265,7 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
   try {
     await openRoom(page);
     const hint = await page.locator("[data-room-hint]").boundingBox();
-    const clean = await page.getByRole("button", { name: "Clean view", exact: true }).boundingBox();
+    const clean = await page.getByRole("group", { name: "Site mode" }).getByRole("button", { name: /^clean$/i }).boundingBox();
     assert.ok(hint && clean && hint.y >= clean.y + clean.height, "portrait help clears the top buttons");
     const rail = page.locator("[data-room-rail]");
     const segments = rail.getByRole("button");
@@ -332,7 +332,7 @@ test("room controls are Liquid Glass UI glass that reads the 3D room behind it",
         const c = document.querySelector("[data-room-canvas] canvas");
         return (c.getContext("webgl2") ?? c.getContext("webgl"))?.getContextAttributes()?.preserveDrawingBuffer;
       }), true);
-      const hosts = ["Clean view", "Overview", "Room sound settings"].map((name) => page.getByRole("button", { name, exact: true }));
+      const hosts = ["Overview", "Room sound settings"].map((name) => page.getByRole("button", { name, exact: true }));
       for (const host of hosts) assert.equal(await host.getAttribute("data-glass-host"), "");
       const glass = await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"));
       if (glass) {

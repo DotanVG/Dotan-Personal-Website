@@ -30,8 +30,20 @@ test("Clean Liquid Glass switch fits a narrow phone and changes views by touch a
     assert.equal(await page.evaluate(() => window.scrollY), 0);
     await input.up(1);
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
-    await page.getByRole("button", { name: "Clean view", exact: true }).click({ timeout: 20000 });
+    await page.locator('[data-room][data-ready="true"]').waitFor({ timeout: 45000 });
+    const roomRail = await group.boundingBox();
+    assert.ok(roomRail);
+    for (const key of ["x", "y", "width", "height"]) {
+      assert.ok(Math.abs(roomRail[key] - b[key]) <= 1, key + " changes between headers");
+    }
+    assert.equal(await explore.getAttribute("aria-pressed"), "true");
+    const roomInput = await touchSession(page);
+    await roomInput.down(1, roomRail.x + roomRail.width * 0.75, roomRail.y + roomRail.height / 2);
+    await roomInput.move(1, roomRail.x + roomRail.width * 0.25, 290);
+    await page.locator("[data-mode-glass][data-sliding]").waitFor();
+    await roomInput.up(1);
     await page.waitForURL((url) => !url.searchParams.has("mode"));
+    await clean.waitFor();
     const backRail = await group.boundingBox();
     await input.down(2, backRail.x + backRail.width / 4, backRail.y + backRail.height / 2);
     await input.move(2, backRail.x + backRail.width * 0.78, 410);
@@ -88,9 +100,9 @@ for (const browserName of ["webkit", "chromium"]) {
         return started === null ? null : performance.timeOrigin - Number(started);
       });
       context.diagnostic(`Explore navigation started after ${navigationMs}ms (browser clock)`);
-    assert.ok(Number.isFinite(navigationMs) && navigationMs >= 0 && navigationMs < 2000,
+      assert.ok(Number.isFinite(navigationMs) && navigationMs >= 0 && navigationMs < 2000,
         `the intro must start navigation within two seconds (measured ${navigationMs}ms)`);
-      await page.getByRole("button", { name: "Clean view", exact: true }).tap({ timeout: 25000 });
+      await group.getByRole("button", { name: /^clean$/i }).tap({ timeout: 25000 });
       await page.waitForURL((url) => !url.searchParams.has("mode"));
     } finally { await browser.close(); }
   });
@@ -177,6 +189,8 @@ test("desktop hover keeps the released Explore lens on the selected side", async
     assert.ok(samples.every(({hovered, x, width}) => hovered && x >= width - 1),
       JSON.stringify(samples));
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+    await group.getByRole("button", { name: /^clean$/i }).click({ timeout: 25000 });
+    await page.waitForURL((url) => !url.searchParams.has("mode"));
   } finally { await browser.close(); }
 });
 
@@ -306,6 +320,49 @@ test("a hidden pet or reduced motion opens Explore without starting an exit", as
     } finally { await browser.close(); }
   }
 });
+
+for (const browserName of ["chromium", "webkit"]) {
+  test(`Explore starts its own exit in ${browserName} when Mini Dotan is still arriving`, async (context) => {
+    const { browser, page } = await launch({ width: 390, height: 844, mobile: true, browserName });
+    try {
+      await page.goto(BASE, { waitUntil: "domcontentloaded" });
+      const lip = page.locator("[data-mini-dotan][data-arriving] [data-mini-dotan-exit-rim]");
+      await lip.waitFor();
+      await lip.evaluate((rim) => {
+        const [arrival] = rim.getAnimations();
+        if (!arrival) throw new Error("The arrival rim animation was not active");
+        // Replay the last part of a real dock animation without a wall-clock race.
+        arrival.currentTime = 620;
+        const layers = () => [
+          getComputedStyle(rim).animationName,
+          getComputedStyle(rim.parentElement, "::before").animationName,
+          getComputedStyle(rim.parentElement, "::after").animationName,
+        ];
+        const oldNames = layers();
+        const start = performance.now();
+        const report = { oldNames, exitNames: null, startedAt: performance.timeOrigin + start, endedAt: null };
+        const save = () => sessionStorage.setItem("__e2e_arrival_overlap", JSON.stringify(report));
+        rim.addEventListener("animationend", (event) => {
+          if (event.target !== rim || event.pseudoElement) return;
+          report.endedAt = performance.now() - start;
+          save();
+        });
+        document.querySelector('[data-mode-glass] button:last-child').click();
+        report.exitNames = layers();
+        save();
+      });
+      await page.waitForURL((url) => url.searchParams.get("mode") === "explore", { timeout: 12000 });
+      const report = await page.evaluate(() => {
+        const fromDeparture = JSON.parse(sessionStorage.getItem("__e2e_arrival_overlap"));
+        return { ...fromDeparture, navigationMs: performance.timeOrigin - fromDeparture.startedAt };
+      });
+      context.diagnostic("Overlapping Explore navigation started after " + report.navigationMs + "ms (browser clock)");
+      assert.ok(report.exitNames.every((name, i) => name !== report.oldNames[i]),
+        "Explore must restart all three portal layers: " + JSON.stringify(report));
+      assert.ok(report.navigationMs >= 750 && report.navigationMs < 2000, "Explore must finish its full exit in less than 2s: " + JSON.stringify(report));
+    } finally { await browser.close(); }
+  });
+}
 
 test("Explore navigation falls back once if the portal close event is suppressed", async () => {
   const { browser, context, page } = await launch({ width: 390, height: 844, mobile: true });
