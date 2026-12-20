@@ -1,5 +1,7 @@
 // Public game embeds are the default in every environment. Protected deployment previews
 // cannot be framed reliably; an explicitly enabled Preview build can use vetted alternatives.
+import { POSEIDON_STAGE_PLAYER } from "./poseidon-stage";
+
 const teamSuffix = "-dotanvgs-projects.vercel.app";
 const overrides = () => ({
   "count-dawn": process.env.NEXT_PUBLIC_ROOM_COUNT_DAWN,
@@ -25,6 +27,7 @@ export function frameUrl(publicUrl: string, buildEnvironment = process.env.NEXT_
 }
 
 const cabinetLabels = new Map<string, readonly [string, string, string]>([
+  [POSEIDON_STAGE_PLAYER, ["Start / Z", "Charge / X", ""]],
   ["https://count-dawn.vercel.app/", ["Strike", "Dash", "Ultimate"]],
   ["https://beat-em-pie.vercel.app/", ["Play / drop pie", "Dash", "Cycle pie"]],
 ]);
@@ -35,6 +38,7 @@ export function roomCabinetActions(publicUrl: string) {
 
 /** Only the cabinet launches supported arcade modes; normal links stay canonical. */
 export function roomPlayerUrl(publicUrl: string, buildEnvironment?: string): string {
+  if (publicUrl === POSEIDON_STAGE_PLAYER) return publicUrl;
   const src = frameUrl(publicUrl, buildEnvironment);
   const cabinet = roomCabinetActions(publicUrl);
   if (!cabinet && publicUrl !== "https://orbital-breach.vercel.app/") return src;
@@ -52,4 +56,7 @@ export const roomPublicUrls = [
   "https://react-node-url-mdata-fetch-dotanv.netlify.app/",
 ] as const;
 
-export const roomFrameOrigins = (buildEnvironment?: string) => [...new Set(roomPublicUrls.flatMap((url) => [new URL(url).origin, new URL(frameUrl(url, buildEnvironment)).origin]))];
+export const roomFrameOrigins = (buildEnvironment?: string, poseidonStage = false) => [...new Set([
+  ...roomPublicUrls.flatMap((url) => [new URL(url).origin, new URL(frameUrl(url, buildEnvironment)).origin]),
+  ...(buildEnvironment === "preview" && poseidonStage ? [new URL(POSEIDON_STAGE_PLAYER).origin] : []),
+])];

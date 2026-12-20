@@ -76,7 +76,7 @@ export function ArcadePlayControls({ input, actionLabels }: { input: (value: Arc
         onKeyUp={(e) => { if (keys.current.delete(e.key)) publish(); }}
         onBlur={() => { keys.current.clear(); publish(); }}
       />
-      {actionLabels.map((label, i) => (
+      {actionLabels.map((label, i) => label ? (
         <button key={label} type="button" data-play-button={i + 1} className={targetClass} style={target(i + 1)}
           aria-label={label} title={label}
           onPointerDown={(e) => {
@@ -89,7 +89,7 @@ export function ArcadePlayControls({ input, actionLabels }: { input: (value: Arc
           onPointerUp={buttonEnd} onPointerCancel={buttonEnd} onLostPointerCapture={buttonEnd}
           onClick={(e) => { if (e.detail === 0) { publish(1 << i); publish(); } }}
         />
-      ))}
+      ) : null)}
     </div>
   );
 }
