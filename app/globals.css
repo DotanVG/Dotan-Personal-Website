@@ -337,7 +337,7 @@
     transform: scale(0.92);
   }
   @media (hover: hover) {
-    .room-rail:hover:not([data-sliding]) .room-lens {
+    .room-rail:hover:not([data-sliding], [data-mode-pending]) .room-lens {
       transform: translate3d(var(--x, calc(var(--i, 0) * 100%)), 0, 0);
       opacity: 0.66;
     }

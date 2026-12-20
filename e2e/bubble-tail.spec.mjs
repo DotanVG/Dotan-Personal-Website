@@ -391,7 +391,7 @@ test("closing the keyboard restores the bubble beside the pet", { timeout: 60000
   }
 });
 
-test("F4 revert: repeated pet taps keep the current popup open", { timeout: 60000 }, async () => {
+test("Repeated pet taps leave consent open and toggle contact without losing the draft", { timeout: 60000 }, async () => {
   const { browser, page } = await launch({ width: 390, height: 844, consent: "prompt" });
   try {
     await ready(page);
@@ -408,8 +408,11 @@ test("F4 revert: repeated pet taps keep the current popup open", { timeout: 6000
     await pet.click();
     const form = page.getByRole("dialog");
     await form.getByLabel("Name", { exact: true }).fill("Draft survives taps");
-    for (let i = 0; i < 3; i++) await pet.click();
-    assert.equal(await form.isVisible(), true);
+    await pet.click();
+    await form.waitFor({ state: "hidden" });
+    assert.deepEqual(await pet.boundingBox(), before, "closing contact does not move the pet");
+    await pet.click();
+    await form.waitFor({ state: "visible" });
     assert.equal(await form.getByLabel("Name", { exact: true }).inputValue(), "Draft survives taps");
     assert.deepEqual(await pet.boundingBox(), before);
   } finally {
