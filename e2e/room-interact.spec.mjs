@@ -2,37 +2,9 @@
 // station hover glow, and the arcade cabinet mirroring a running game's input.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { BASE, launch, realErrors, shot, sleep, touchSession } from "./lib.mjs";
 
-const BRIDGE = readFileSync(new URL("../public/arcade-bridge.js", import.meta.url), "utf8");
-const room = (page) => page.locator("[data-room]");
-const reset = (page) => page.locator("[data-room-reset]");
-const attr = (page, name) => room(page).getAttribute(`data-${name}`);
-const at = (page, name) => page.evaluate((n) => window.__roomScreenOf(n), name);
-
-async function openRoom(page) {
-  // Every game origin answers with a stub that carries the real arcade bridge.
-  await page.route(/https:\/\/((count-dawn|beat-em-pie|orbital-breach|dotkemon)\.vercel\.app|react-node-url-mdata-fetch-dotanv\.netlify\.app)\//, (route) =>
-    route.fulfill({ contentType: "text/html", body: `<!doctype html><title>stub</title><body style="height:100vh;margin:0"><h1>game stub</h1><script>${BRIDGE}</script>` }),
-  );
-  await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
-  await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]', { timeout: 60000 });
-  await page.waitForFunction(() => typeof window.__roomScreenOf === "function");
-}
-
-async function drag(page, [x, y], [dx, dy], { steps = 12, hold = 0 } = {}) {
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  for (let i = 1; i <= steps; i++) {
-    await page.mouse.move(x + (dx * i) / steps, y + (dy * i) / steps);
-    await sleep(30);
-  }
-  if (hold) await sleep(hold);
-  await page.mouse.up();
-}
-
-const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+import { reset, attr, at, openRoom, drag, dist } from "./room-interaction-helpers.mjs";
 
 test("a dragged prop shows the reset control; reset brings it home and hides the control", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
@@ -104,6 +76,45 @@ for (const { width, height, mobile } of [
       await reset(page).click();
       await page.waitForFunction(([hx, hy]) => {
         const [bx, by] = window.__roomScreenOf("ball");
+        return Math.hypot(bx - hx, by - hy) < 2;
+      }, [x, y], { timeout: 10000 });
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+
+for (const { width, height, mobile } of [
+  { width: 1280, height: 800, mobile: false },
+  { width: 390, height: 844, mobile: true },
+]) {
+  test(`tabletop controller follows a downward ${mobile ? "touch" : "mouse"} drag`, { timeout: 180000 }, async () => {
+    const { browser, page } = await launch({ width, height, mobile, reducedMotion: "reduce" });
+    try {
+      await openRoom(page);
+      const [x, y] = await at(page, "controller");
+      const touch = mobile ? await touchSession(page) : null;
+      if (touch) await touch.down(1, x, y);
+      else {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+      }
+      const offset = mobile ? 44 : 62;
+      for (let i = 1; i <= 8; i++) {
+        const nextY = y + offset * i / 8;
+        if (touch) await touch.move(1, x, nextY);
+        else await page.mouse.move(x, nextY);
+        await sleep(35);
+      }
+      await page.waitForFunction(([start, delta]) =>
+        window.__roomScreenOf("controller")[1] > start + delta, [y, offset * .5], { timeout: 10000 });
+      assert.equal(await attr(page, "station"), "overview");
+      if (touch) await touch.up(1);
+      else await page.mouse.up();
+      await reset(page).click();
+      await page.waitForFunction(([hx, hy]) => {
+        const [bx, by] = window.__roomScreenOf("controller");
         return Math.hypot(bx - hx, by - hy) < 2;
       }, [x, y], { timeout: 10000 });
     } finally {
@@ -694,214 +705,6 @@ for (const [width, height, browserName] of [[1280, 800, "chromium"], [390, 844, 
     }
   });
 }
-
-async function readyBoardBox(page) {
-  // React mounts the panel before Three has projected it on the next frame.
-  await page.waitForSelector('[data-room][data-station="whiteboard"][data-settled="true"]');
-  await page.waitForFunction(() => {
-    const r = document.querySelector('[data-room-panel="whiteboard"] [aria-label="Career timeline"]')?.getBoundingClientRect();
-    return r && r.width > 100 && r.height > 80;
-  }, null, { timeout: 15000 });
-  const box = await page.getByLabel("Career timeline", { exact: true }).boundingBox();
-  assert.ok(box && box.width > 100 && box.height > 80);
-  return box;
-}
-
-function markerAt(page, x, y) {
-  return page.waitForFunction(({ x, y }) => {
-    const tip = document.querySelector("[data-marker-tip]");
-    if (!tip) return false;
-    const projected = new DOMPoint(0, 26).matrixTransform(tip.getScreenCTM());
-    return Math.abs(projected.x - x) < 1 && Math.abs(projected.y - y) < 1;
-  }, { x, y });
-}
-
-test("whiteboard marker stays visible while drawing, keeps three ink colors, and clears on Reset", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
-  try {
-    await openRoom(page);
-    const whiteboard = page.getByRole("button", { name: /^Whiteboard:/ });
-    const back = page.getByRole("button", { name: "Back", exact: true });
-    const marker = page.getByRole("button", { name: "Whiteboard marker" });
-    const ink = page.locator("[data-board-ink]");
-    const strokes = page.locator("[data-board-stroke]");
-    await whiteboard.click();
-    await marker.waitFor({ state: "visible" });
-    const r = await readyBoardBox(page);
-    const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
-    await page.mouse.click(x, y);
-    assert.equal(await strokes.count(), 0, "regular board click does not draw");
-    await marker.click();
-    assert.equal(await marker.getAttribute("aria-pressed"), "true");
-    await drag(page, [x, y], [65, 20], { steps: 4 });
-    await strokes.first().waitFor({ state: "attached" });
-    assert.match(await strokes.first().getAttribute("d"), /^M.+L/);
-    assert.equal(await strokes.first().getAttribute("stroke"), "#204ca0");
-    const black = page.getByRole("button", { name: "Black ink" });
-    await black.click();
-    assert.equal(await black.getAttribute("aria-pressed"), "true");
-    assert.equal(await marker.getAttribute("aria-pressed"), "true", "switch ink without returning the marker");
-    await page.mouse.move(x, y + 70);
-    await page.mouse.down();
-    const heldMarker = page.locator("[data-marker-in-hand]");
-    await heldMarker.waitFor({ state: "visible" });
-    await markerAt(page, x, y + 70);
-    assert.equal(await heldMarker.locator("[data-marker-tail]").evaluate((node) => getComputedStyle(node).animationName), "none", "reduced motion disables only the wiggle");
-    await page.mouse.move(x + 40, y + 76);
-    await markerAt(page, x + 40, y + 76);
-    await page.mouse.up();
-    assert.equal(await strokes.nth(1).getAttribute("stroke"), "#202127");
-    const red = page.getByRole("button", { name: "Red ink" });
-    await red.click();
-    assert.equal(await red.getAttribute("aria-pressed"), "true");
-    const cdp = await page.context().newCDPSession(page);
-    try {
-      const pen = (type, dx, button, buttons) => cdp.send("Input.dispatchMouseEvent", {
-        type, x: x + dx, y: y + 36, button, buttons, pointerType: "pen",
-        ...(type !== "mouseMoved" ? { clickCount: 1 } : {}),
-      });
-      await pen("mousePressed", 0, "left", 1);
-      await pen("mouseMoved", 45, "none", 1);
-      await pen("mouseReleased", 45, "left", 0);
-      await page.waitForFunction(() => document.querySelectorAll("[data-board-stroke]").length === 3);
-      assert.match(await strokes.last().getAttribute("d"), /^M.+L/);
-      assert.equal(await strokes.last().getAttribute("stroke"), "#b52535");
-    } finally {
-      await cdp.detach();
-    }
-    assert.equal(await attr(page, "station"), "whiteboard");
-    const before = await strokes.evaluateAll((nodes) => nodes.map((node) => [node.getAttribute("d"), node.getAttribute("stroke")]));
-    await back.click();
-    await page.waitForSelector('[data-room-reset="shown"]');
-    await whiteboard.click();
-    await ink.waitFor();
-    assert.deepEqual(await strokes.evaluateAll((nodes) => nodes.map((node) => [node.getAttribute("d"), node.getAttribute("stroke")])), before);
-    assert.equal(await marker.getAttribute("aria-pressed"), "false");
-    await back.click();
-    await reset(page).click();
-    await page.waitForSelector('[data-room-reset="hidden"]', { state: "attached" });
-    await whiteboard.click();
-    await ink.waitFor();
-    assert.equal(await strokes.count(), 0);
-    assert.deepEqual(realErrors(logs), []);
-  } finally {
-    await browser.close();
-  }
-});
-
-test("whiteboard ink keeps its size and place when the board resizes", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
-  try {
-    await openRoom(page);
-    await page.getByRole("button", { name: /^Whiteboard:/ }).click();
-    await page.getByRole("button", { name: "Whiteboard marker" }).click();
-    const r = await readyBoardBox(page);
-    await drag(page, [Math.round(r.x + r.width / 4), Math.round(r.y + r.height / 4)], [120, 60], { steps: 6 });
-    const stroke = page.locator("[data-board-stroke]");
-    await stroke.waitFor({ state: "attached" });
-    // The stroke's size and its offset from the board's content corner, in CSS px.
-    const measure = () => page.evaluate(() => {
-      const path = document.querySelector("[data-board-stroke]").getBoundingClientRect();
-      const svg = document.querySelector("[data-board-ink]").getBoundingClientRect();
-      return { d: document.querySelector("[data-board-stroke]").getAttribute("d"), w: path.width, h: path.height, x: path.left - svg.left, y: path.top - svg.top, boardW: svg.width };
-    });
-    const before = await measure();
-    await page.setViewportSize({ width: 1000, height: 700 });
-    await page.waitForFunction((w) => Math.abs(document.querySelector("[data-board-ink]").getBoundingClientRect().width - w) > 20, before.boardW, { timeout: 15000 });
-    const after = await measure();
-    assert.equal(after.d, before.d, "the stored stroke does not change");
-    for (const k of ["w", "h", "x", "y"]) assert.ok(Math.abs(after[k] - before[k]) < 1.5, k + " stays put: " + before[k] + " -> " + after[k]);
-    assert.deepEqual(realErrors(logs), []);
-  } finally {
-    await browser.close();
-  }
-});
-
-test("whiteboard marker draws without a hold and wiggles only behind the tip", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "no-preference" });
-  try {
-    await openRoom(page);
-    await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
-    const marker = page.getByRole("button", { name: "Whiteboard marker" });
-    assert.equal(await marker.getAttribute("data-marker-tray"), "holding");
-    await marker.tap();
-    assert.equal(await marker.getAttribute("data-marker-tray"), "empty");
-    const board = page.getByLabel("Career timeline", { exact: true });
-    const r = await readyBoardBox(page);
-    const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
-    const before = await board.evaluate((node) => node.scrollTop);
-    const t = await touchSession(page);
-    await t.down(1, x, y);
-    const heldMarker = page.locator("[data-marker-in-hand]");
-    assert.equal(await heldMarker.getAttribute("data-writing"), "", "first touch immediately starts writing");
-    await heldMarker.waitFor({ state: "visible" });
-    await markerAt(page, x, y);
-    const tail = heldMarker.locator("[data-marker-tail]");
-    const tailFrames = await tail.evaluate((node) => {
-      const animation = node.getAnimations()[0];
-      animation.pause();
-      return [0, 340].map((time) => { animation.currentTime = time; return getComputedStyle(node).transform; });
-    });
-    assert.notEqual(tailFrames[0], tailFrames[1], "the rear moves through two different angles");
-    await markerAt(page, x, y);
-    await t.move(1, x + 38, y + 20);
-    await t.move(1, x + 50, y + 24);
-    await markerAt(page, x + 50, y + 24);
-    await t.up(1);
-    await heldMarker.waitFor({ state: "hidden" });
-    const stroke = page.locator("[data-board-stroke]");
-    await stroke.waitFor({ state: "attached" });
-    assert.match(await stroke.getAttribute("d"), /^M.+L/);
-    assert.equal(await board.evaluate((node) => node.scrollTop), before);
-    assert.equal(await attr(page, "station"), "whiteboard");
-    await marker.tap();
-    assert.equal(await marker.getAttribute("data-marker-tray"), "holding");
-    assert.equal(await marker.getAttribute("aria-pressed"), "false");
-    await page.getByRole("button", { name: "Back", exact: true }).tap();
-    await page.waitForSelector('[data-room-reset="shown"]');
-    assert.deepEqual(realErrors(logs), []);
-  } finally {
-    await browser.close();
-  }
-});
-
-test("quick swipes draw with the marker picked up and scroll only after returning it", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
-  try {
-    await openRoom(page);
-    await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
-    const marker = page.getByRole("button", { name: "Whiteboard marker" });
-    await marker.tap();
-    assert.equal(await marker.getAttribute("data-marker-tray"), "empty");
-    const board = page.getByLabel("Career timeline", { exact: true });
-    const r = await readyBoardBox(page);
-    assert.ok(await board.evaluate((node) => node.scrollHeight > node.clientHeight + 100), "the board is taller than its frame");
-    const x = Math.round(r.x + r.width / 2);
-    const y = Math.round(r.y + r.height * 0.8);
-    const t = await touchSession(page);
-    async function swipe(id) {
-      await t.down(id, x, y);
-      for (let i = 1; i <= 10; i++) {
-        await t.move(id, x, y - i * 12);
-        await sleep(16);
-      }
-      await t.up(id);
-    }
-    await swipe(1);
-    assert.equal(await board.evaluate((node) => node.scrollTop), 0, "armed swipes never scroll the board");
-    const stroke = page.locator("[data-board-stroke]");
-    assert.match(await stroke.getAttribute("d"), /^M.+L/, "a quick swipe draws a continuous stroke");
-    await marker.tap();
-    await swipe(2);
-    await page.waitForFunction(() => document.querySelector('[aria-label="Career timeline"]').scrollTop > 40, null, { timeout: 5000 });
-    assert.equal(await stroke.count(), 1, "a swipe with the marker parked does not add ink");
-    assert.equal(await marker.getAttribute("data-marker-tray"), "holding");
-    assert.equal(await attr(page, "station"), "whiteboard");
-    assert.deepEqual(realErrors(logs), []);
-  } finally {
-    await browser.close();
-  }
-});
 
 test("portrait touch pans the room without opening a station", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
@@ -1517,48 +1320,28 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
       contentType: "text/html",
       body: `<!doctype html><button id="hold">Move up and press B</button><script>
         function controls(y,buttons){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons},${parentOrigin})}
-        document.getElementById("hold").addEventListener("click",()=>{controls(1,2);setTimeout(()=>controls(1,2),180);setTimeout(()=>controls(1,2),360);setTimeout(()=>controls(1,2),540);});
+        let heartbeat;
+        const hold = document.getElementById("hold");
+        hold.addEventListener("click", () => {
+          if (heartbeat !== undefined) return;
+          controls(1,2);
+          heartbeat = setInterval(() => controls(1,2), 100);
+        });
+        // Simulate a lost release: stop input packets without sending neutral.
+        hold.addEventListener("fixture:lose-release", () => clearInterval(heartbeat));
       </script>`,
     }));
     await page.getByRole("button", { name: /^Arcade:/ }).tap();
     await page.getByRole("option", { name: "Count Dawn", exact: true }).tap();
     const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
-    await frame.getByRole("button", {name:"Move up and press B"}).tap();
+    const hold = frame.getByRole("button", {name:"Move up and press B"});
+    await hold.tap();
+    // A slow runner must still observe held input before testing the watchdog.
     await page.waitForFunction(() => window.__roomArcade().y === 1 && window.__roomArcade().buttons === 2);
+    await hold.dispatchEvent("fixture:lose-release");
     await page.waitForFunction(() => window.__roomArcade().y === 0 && window.__roomArcade().buttons === 0);
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
   }
-});
-test("pulling down every lamp starts the disco, reduced motion holds it still, and Reset ends it", { timeout: 180000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
-  try {
-    await openRoom(page);
-    const party = page.locator('[data-room][data-room-disco="true"]');
-    assert.equal(await party.count(), 0);
-    for (const [i, id] of LAMP_IDS.entries()) {
-      const home = await at(page, id);
-      await drag(page, [home[0], home[1] + 8], [0, 265], { steps: 21, hold: 2700 });
-      await page.waitForFunction(([id, home]) => window.__roomScreenOf(id)?.[1] > home[1] + 140, [id, home]);
-      if (i < 2) assert.equal(await party.count(), 0);
-    }
-    await party.waitFor();
-    const top = await at(page, "disco-ball-top");
-    const bottom = await at(page, "disco-ball-bottom");
-    const [, signY] = await at(page, "neon-sign");
-    assert.ok(top[1] > 0 && bottom[1] < signY - 18, "the ball fits above the neon sign");
-    for (let i = 0; i < 6; i++) {
-      const head = await at(page, `disco-head-${i}`);
-      assert.ok(head && head[0] > 0 && head[0] < 1280 && head[1] > 0 && head[1] < signY - 18, "all six heads fit above the sign");
-    }
-    const still = await at(page, "disco-debug-tile");
-    await sleep(550);
-    const next = await at(page, "disco-debug-tile");
-    assert.ok(dist(still, next) < 1, "reduced motion leaves the ball stationary");
-    await shot(page, "man-cave-disco-desktop");
-    await reset(page).click();
-    await party.waitFor({ state: "detached" });
-    assert.deepEqual(realErrors(logs), []);
-  } finally { await browser.close(); }
 });

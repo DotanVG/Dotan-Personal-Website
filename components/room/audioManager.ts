@@ -66,9 +66,12 @@ const MAX_VOICES = 7;
 const SETTINGS = "man-cave-audio-v1";
 type Settings = { volume: number; muted: boolean };
 
-/** One SFX bus, lazy gesture activation and a bounded pool of short one-shots. */
+/** One room audio bus, with gesture activation, one-shots, and a quiet disco loop. */
 export class AudioManager {
   private context?: AudioContext;
+  private discoActive = false;
+  private discoBuffer?: Promise<AudioBuffer>;
+  private discoSource?: AudioBufferSourceNode;
   private bus?: GainNode;
   private buffers = new Map<string, AudioBuffer>();
   private voices = new Set<AudioBufferSourceNode>();
@@ -95,6 +98,7 @@ export class AudioManager {
   update(settings: Settings) {
     this.settings = settings;
     this.applyGain();
+    this.syncDisco();
     if (settings.muted || settings.volume === 0) this.stopVoices();
     try { localStorage.setItem(SETTINGS, JSON.stringify(settings)); } catch { /* Session only. */ }
   }
@@ -106,6 +110,7 @@ export class AudioManager {
         const Context = window.AudioContext ?? (window as AudioWindow).webkitAudioContext;
         if (!Context) { this.failed = true; return; }
         const context = this.context = new Context();
+        context.addEventListener("statechange", this.syncDisco);
         this.bus = context.createGain();
         const limiter = context.createDynamicsCompressor();
         limiter.threshold.value = -8;
@@ -116,12 +121,14 @@ export class AudioManager {
         limiter.connect(context.destination);
         this.applyGain();
       }
+      this.syncDisco();
       if (this.context.state !== "running" && this.context.state !== "closed") void this.context.resume().catch(() => {});
     } catch { this.failed = true; }
   }
 
   visibility(hidden: boolean) {
     this.hidden = hidden;
+    this.syncDisco();
     if (hidden) {
       this.stopVoices();
       void this.context?.suspend().catch(() => {});
@@ -141,6 +148,10 @@ export class AudioManager {
 
   dispose() {
     this.enabled = false;
+    this.discoActive = false;
+    this.stopDisco();
+    this.discoBuffer = undefined;
+    this.context?.removeEventListener("statechange", this.syncDisco);
     this.stopVoices();
     this.buffers.clear();
     this.last.clear();
@@ -149,6 +160,53 @@ export class AudioManager {
     this.bus = undefined;
     this.context = undefined;
   }
+
+  setDisco(active: boolean) {
+    this.discoActive = active;
+    this.syncDisco();
+  }
+
+  private stopDisco() {
+    const source = this.discoSource;
+    this.discoSource = undefined;
+    if (!source) return;
+    source.stop();
+    source.disconnect();
+  }
+
+  private canPlayDisco(ctx: AudioContext) {
+    return this.context === ctx && ctx.state === "running" && this.enabled &&
+      this.discoActive && !this.hidden && !this.settings.muted && this.settings.volume > 0;
+  }
+
+  private syncDisco = () => {
+    const ctx = this.context;
+    if (!ctx || !this.canPlayDisco(ctx)) {
+      this.stopDisco();
+      return;
+    }
+    if (this.discoSource) return;
+    const pending = this.discoBuffer ??= fetch("/audio/man-cave-disco.mp3")
+      .then((response) => {
+        if (!response.ok) throw new Error("Disco audio unavailable");
+        return response.arrayBuffer();
+      }).then((bytes) => ctx.decodeAudioData(bytes));
+    void pending.then((buffer) => {
+      if (!this.canPlayDisco(ctx) || !this.bus || this.discoSource) return;
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      gain.gain.value = 0.28;
+      source.buffer = buffer;
+      source.loop = true;
+      source.connect(gain);
+      gain.connect(this.bus);
+      source.onended = () => { source.disconnect(); gain.disconnect(); };
+      source.start();
+      this.discoSource = source;
+    }).catch(() => {
+      if (this.discoBuffer === pending) this.discoBuffer = undefined;
+    });
+  };
 
   private applyGain() {
     if (!this.bus || !this.context) return;
