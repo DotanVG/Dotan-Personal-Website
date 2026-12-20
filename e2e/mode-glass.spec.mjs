@@ -96,6 +96,69 @@ for (const browserName of ["webkit", "chromium"]) {
   });
 }
 
+// Freeze the report to the departing document, not to a Playwright binding
+// that has to survive that document's teardown. Keep partial reports so CI
+// can distinguish a missing pointer release, skipped animation, or low FPS.
+const departureReportKey = "__e2e_mode_departure";
+async function recordDeparture(group) {
+  await group.evaluate((rail, key) => {
+    const root = document.documentElement;
+    const lens = rail.querySelector(".mode-glass-lens");
+    const pet = document.querySelector("[data-mini-dotan] button[aria-label='Contact Dotan']:not([data-ghost])");
+    const rim = pet?.querySelector("[data-mini-dotan-exit-rim]");
+    const report = { release: null, frames: [], portalEnd: null, leaving: null };
+    const save = () => sessionStorage.setItem(key, JSON.stringify(report));
+    const state = () => ({
+      pending: rail.dataset.modePending ?? null,
+      portal: root.hasAttribute("data-dv-entering-explore"),
+      hidden: document.hidden,
+      reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      petHasRect: Boolean(pet?.getClientRects().length),
+      rim: Boolean(rim),
+    });
+    save();
+    rim?.addEventListener("animationend", () => {
+      report.portalEnd = performance.now();
+      save();
+    }, { capture: true, once: true });
+    window.addEventListener("pagehide", () => {
+      report.leaving = { t: performance.now(), ...state() };
+      save();
+    }, { once: true });
+    rail.addEventListener("pointerup", (event) => {
+      report.release = { t: performance.now(), type: event.pointerType, ...state() };
+      save();
+      function sample(t) {
+        report.frames.push({
+          t,
+          hovered: rail.matches(":hover"),
+          x: new DOMMatrix(getComputedStyle(lens).transform).m41,
+          width: lens.getBoundingClientRect().width,
+          pending: rail.dataset.modePending ?? null,
+        });
+        save();
+        if (report.frames.length < 4) requestAnimationFrame(sample);
+      }
+      requestAnimationFrame(sample);
+    }, { capture: true, once: true });
+  }, departureReportKey);
+}
+
+async function readDeparture(page, pointerType) {
+  try {
+    await page.waitForURL((url) => url.searchParams.get("mode") === "explore", { waitUntil: "commit", timeout: 12000 });
+  } catch (error) {
+    const report = await page.evaluate((key) => sessionStorage.getItem(key), departureReportKey).catch(() => null);
+    throw new Error("Explore navigation was not observed: " + report, { cause: error });
+  }
+  const raw = await page.evaluate((key) => sessionStorage.getItem(key), departureReportKey);
+  const report = JSON.parse(raw);
+  assert.equal(report?.release?.type, pointerType, "No matching pointer release: " + raw);
+  assert.equal(report.frames.length, 4, "Missing four Explore departure frames: " + raw);
+  assert.ok(report.frames.every(({pending}) => pending === "explore"), "Explore did not remain pending: " + raw);
+  return report;
+}
+
 test("desktop hover keeps the released Explore lens on the selected side", async () => {
   const { browser, page } = await launch({ width: 1280, height: 800 });
   try {
@@ -108,29 +171,9 @@ test("desktop hover keeps the released Explore lens on the selected side", async
     await page.mouse.move(bounds.x + bounds.width / 4, center);
     await page.mouse.down();
     await page.mouse.move(bounds.x + bounds.width - 2, center, { steps: 8 });
-    let receiveSamples;
-    const sampled = new Promise((resolve) => { receiveSamples = resolve; });
-    await page.exposeFunction("__reportModeHoverSamples", receiveSamples);
-    await group.locator(".mode-glass-lens").evaluate((lens) => {
-      const group = lens.closest("[data-mode-glass]");
-      window.__modeHoverSamples = [];
-      function sample() {
-        if (group.dataset.modePending === "explore") {
-          window.__modeHoverSamples.push({
-            hovered: group.matches(":hover"),
-            x: new DOMMatrix(getComputedStyle(lens).transform).m41,
-            width: lens.getBoundingClientRect().width,
-          });
-        }
-        if (window.__modeHoverSamples.length < 4) requestAnimationFrame(sample);
-        else void window.__reportModeHoverSamples(window.__modeHoverSamples);
-      }
-      requestAnimationFrame(sample);
-    });
+    await recordDeparture(group);
     await page.mouse.up();
-    const samples = await Promise.race([sampled, page.waitForTimeout(12000).then(() => {
-      throw new Error("Missing four pending Explore frames before navigation");
-    })]);
+    const { frames: samples } = await readDeparture(page, "mouse");
     assert.ok(samples.every(({hovered, x, width}) => hovered && x >= width - 1),
       JSON.stringify(samples));
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
@@ -151,28 +194,11 @@ test("releasing a fully dragged lens never returns it to Clean before the jump",
     const x = () => lens.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m41);
     const end = await x();
     assert.ok(end >= bounds.width / 2 - 1);
-    // The next document has its own switch. Capture the first four frames
-    // from this document's release, before cross-document Playwright calls.
-    let receiveFrames;
-    const sampled = new Promise((resolve) => { receiveFrames = resolve; });
-    await page.exposeFunction("__reportModeTouchFrames", receiveFrames);
-    await lens.evaluate((el) => {
-      const rail = el.closest("[data-mode-glass]");
-      rail.addEventListener("pointerup", () => {
-        const frames = [];
-        function sample() {
-          frames.push(new DOMMatrix(getComputedStyle(el).transform).m41);
-          if (frames.length < 4) requestAnimationFrame(sample);
-          else void window.__reportModeTouchFrames(frames);
-        }
-        requestAnimationFrame(sample);
-      }, { capture: true, once: true });
-    });
+    // Measure pointer release and the frames in the old page, never the next rail.
+    await recordDeparture(group);
     await input.up(1);
-    const frames = await Promise.race([sampled, page.waitForTimeout(12000).then(() => {
-      throw new Error("Missing the four touch-release frames before navigation");
-    })]);
-    assert.ok(frames.every((position) => position >= end - 1),
+    const { frames } = await readDeparture(page, "touch");
+    assert.ok(frames.every(({x: position}) => position >= end - 1),
       "the lens must not snap or ease toward Clean during departure: " + JSON.stringify({ end, frames }));
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
   } finally { await browser.close(); }
