@@ -506,6 +506,7 @@ test("hero boxes do not move between a pending prompt and a stored choice", { ti
   try {
     await pending.page.goto(BASE, { waitUntil: "domcontentloaded" });
     await pending.page.locator("[data-dv-consent]").waitFor();
+    await pending.page.locator("[data-hero-ctas][data-settled]").waitFor();
     openBoxes = await pending.page.evaluate(() => {
       const rect = (sel) => {
         const node = document.querySelector(sel);
@@ -524,7 +525,7 @@ test("hero boxes do not move between a pending prompt and a stored choice", { ti
     });
     await stored.page.goto(BASE, { waitUntil: "domcontentloaded" });
     await stored.page.locator("[data-mini-dotan]").waitFor();
-    await stored.page.waitForTimeout(300);
+    await stored.page.locator("[data-hero-ctas][data-settled]").waitFor();
     assert.equal(await stored.page.locator("[data-dv-consent]").count(), 0);
     const closed = await stored.page.evaluate(() => {
       const rect = (sel) => {
