@@ -1,0 +1,31 @@
+import { readFileSync } from "node:fs";
+import { BASE, sleep } from "./lib.mjs";
+
+const BRIDGE = readFileSync(new URL("../public/arcade-bridge.js", import.meta.url), "utf8");
+export const room = (page) => page.locator("[data-room]");
+export const reset = (page) => page.locator("[data-room-reset]");
+export const attr = (page, name) => room(page).getAttribute(`data-${name}`);
+export const at = (page, name) => page.evaluate((n) => window.__roomScreenOf(n), name);
+
+export async function openRoom(page) {
+  // Every game origin answers with a stub that carries the real arcade bridge.
+  await page.route(/https:\/\/((count-dawn|beat-em-pie|orbital-breach|dotkemon)\.vercel\.app|react-node-url-mdata-fetch-dotanv\.netlify\.app)\//, (route) =>
+    route.fulfill({ contentType: "text/html", body: `<!doctype html><title>stub</title><body style="height:100vh;margin:0"><h1>game stub</h1><script>${BRIDGE}</script>` }),
+  );
+  await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
+  await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]', { timeout: 60000 });
+  await page.waitForFunction(() => typeof window.__roomScreenOf === "function");
+}
+
+export async function drag(page, [x, y], [dx, dy], { steps = 12, hold = 0 } = {}) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(x + (dx * i) / steps, y + (dy * i) / steps);
+    await sleep(30);
+  }
+  if (hold) await sleep(hold);
+  await page.mouse.up();
+}
+
+export const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
