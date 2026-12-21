@@ -40,6 +40,8 @@ type DragHandlers = {
   move: (point: THREE.Vector3, onSupport: boolean) => void;
   /** Lowest possible height of the originally grabbed point, for loose props only. */
   supportHeight?: () => number;
+  lockToSupport?: () => boolean;
+  onCleanup?: () => void;
   end: (tap: boolean) => void;
 };
 
@@ -77,7 +79,7 @@ function useDrag() {
       ray.setFromCamera(ndc, camera);
       if (!ray.ray.intersectPlane(plane, hit)) return;
       const supportHeight = h.supportHeight?.();
-      if (supportHeight !== undefined && hit.y < supportHeight) {
+      if (supportHeight !== undefined && (hit.y < supportHeight || h.lockToSupport?.())) {
         // Match the two projections at the support boundary and keep the original grab offset.
         support.constant = -supportHeight;
         if (ray.ray.intersectPlane(support, supportHit)) {
@@ -87,11 +89,16 @@ function useDrag() {
       }
       h.move(hit, false);
     };
+    let finished = false;
     const cleanup = () => {
+      if (finished) return false;
+      finished = true;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
       releaseClaim(id);
+      h.onCleanup?.();
+      return true;
     };
     const onUp = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
@@ -99,10 +106,18 @@ function useDrag() {
       if (dragging) suppressClick();
       if (dragging || ev.type !== "pointercancel") h.end(!dragging);
     };
-    claimPointer(id, cleanup);
+    const cancel = () => {
+      if (!cleanup()) return;
+      if (dragging) {
+        suppressClick();
+        h.end(false);
+      }
+    };
+    claimPointer(id, cancel);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
+    return cancel;
   };
 }
 
@@ -123,6 +138,14 @@ function useOnReset(fn: () => void) {
 
 // ---------------------------------------------------------------------------
 // Grabbable props (tier B)
+
+function looseBodyTarget(pt: THREE.Vector3, offset: V3, r: number, onFloor: boolean): V3 {
+  const x = pt.x + offset[0];
+  const z = pt.z + offset[2];
+  return onFloor
+    ? [THREE.MathUtils.clamp(x, ROOM.minX + r, ROOM.maxX - r), r, THREE.MathUtils.clamp(z, ROOM.minZ + r, ROOM.maxZ - r)]
+    : [x, Math.max(r, pt.y + offset[1]), z];
+}
 
 type PropSim = {
   def: PropDef;
@@ -581,6 +604,7 @@ type LampSim = {
   pull: number;
   torn: boolean;
   fixture: Body | null;
+  fixtureTarget?: V3;
   fq: THREE.Quaternion;
   glass: boolean;
   shards: Shard[] | null;
@@ -614,6 +638,9 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
   useLiveLayer(root);
   const sims = useMemo(() => LAMPS.map((_, i) => lampSim(i)), []);
   const drag = useDrag();
+  const cancelFixtureDrag = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => cancelFixtureDrag.current?.(), []);
+
   const setChanged = useRoom((s) => s.setChanged);
   const setDragging = useRoom((s) => s.setDragging);
   const camera = useThree((s) => s.camera);
@@ -720,6 +747,8 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
   };
 
   useOnReset(() => {
+    cancelFixtureDrag.current?.();
+    cancelFixtureDrag.current = undefined;
     for (const [i, s] of sims.entries()) {
       if (!s.changed && !s.shards && s.rope.asleep) continue;
       const fresh = lampSim(i);
@@ -817,7 +846,7 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
         if (s.fixture) {
           const fb = s.fixture;
           const vy = fb.v[1];
-          stepBody(fb, SUB, COLLIDERS, []);
+          stepBody(fb, SUB, COLLIDERS, [], fb.held ? s.fixtureTarget : undefined);
           // The glass breaks on the first hard contact.
           if (s.glass && (fb.grounded || Math.abs(fb.v[1] - vy) > 1.2)) {
             v2.set(0, -0.08, 0).applyQuaternion(s.fq).add(v1.set(...fb.p));
@@ -851,7 +880,7 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
       const f = r.p[last];
       if (s.fixture) {
         const fb = s.fixture;
-        if (fb.grounded) {
+        if (fb.grounded || (fb.held && s.fixtureTarget?.[1] === fb.r)) {
           // Lying on its side.
           v1.set(0, -1, 0).applyQuaternion(s.fq);
           v1.y = 0;
@@ -968,7 +997,36 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
               onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => {
                 const st = s();
-                if (st.torn) return e.stopPropagation();
+                if (st.torn) {
+                  const fb = st.fixture;
+                  if (!fb || cancelFixtureDrag.current || (e.pointerType === "mouse" ? e.button !== 0 : !e.isPrimary)) return e.stopPropagation();
+                  const offset: V3 = [fb.p[0] - e.point.x, fb.p[1] - e.point.y, fb.p[2] - e.point.z];
+                  // A floor drag should slide the debris even if the pointer moves upward.
+                  const onFloor = fb.grounded && fb.p[1] <= fb.r + 0.015;
+                  cancelFixtureDrag.current = drag(e, {
+                    start: () => {
+                      st.fixtureTarget = [...fb.p];
+                      fb.held = true;
+                      fb.asleep = false;
+                      fb.still = 0;
+                      st.rope.asleep = false;
+                      setDragging(true);
+                      setCursor("grabbing");
+                    },
+                    supportHeight: () => fb.r - offset[1],
+                    lockToSupport: () => onFloor,
+                    move: (pt, floor) => { st.fixtureTarget = looseBodyTarget(pt, offset, fb.r, floor); },
+                    onCleanup: () => { cancelFixtureDrag.current = undefined; },
+                    end: (tap) => {
+                      if (tap) return;
+                      fb.held = false;
+                      st.fixtureTarget = undefined;
+                      setDragging(false);
+                      setCursor("");
+                    },
+                  });
+                  return;
+                }
                 drag(e, {
                   start: (isTouch) => {
                     const f = st.rope.p[st.rope.p.length - 1];
@@ -1007,6 +1065,7 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
                 }}
                 position-y={-0.115}
                 material={m.glass[i]}
+                raycast={function (this: THREE.Mesh, ray, hits) { if (this.visible) THREE.Mesh.prototype.raycast.call(this, ray, hits); }}
               >
                 <sphereGeometry args={[0.07, 24, 16]} />
               </mesh>
@@ -1017,6 +1076,7 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
                 position-y={-0.12}
                 scale={0.75}
                 material={m.glowMat[i]}
+                raycast={function (this: THREE.Sprite, ray, hits) { if (!s().torn) THREE.Sprite.prototype.raycast.call(this, ray, hits); }}
               />
               {/* Hit area a bit larger than the shade, easier on touch. */}
               <mesh position-y={-0.08} visible={false}>
