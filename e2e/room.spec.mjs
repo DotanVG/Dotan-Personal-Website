@@ -216,8 +216,13 @@ test("clicking a station in the 3D scene flies there and opens it", { timeout: 9
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {
     await openRoom(page);
-    // The monitor sits at the centre of the overview.
-    await page.mouse.click(660, 330);
+    // Click the actual monitor surface: responsive framing and Overview zoom can move it.
+    await page.waitForFunction(() => window.__roomScreenOf?.("computer-monitor-face"));
+    const [x, y] = await page.evaluate(() => window.__roomScreenOf("computer-monitor-face"));
+    assert.ok(x >= 0 && x < 1280 && y >= 0 && y < 800, "monitor is in the overview viewport");
+    assert.ok(await page.evaluate(([x, y]) => document.elementFromPoint(x, y) instanceof HTMLCanvasElement, [x, y]),
+      "the projected monitor is not covered by any HTML controls");
+    await page.mouse.click(x, y);
     await settled(page, "computer");
     await page.locator('[data-room-panel="computer"]').waitFor();
     assert.deepEqual(realErrors(logs), []);
