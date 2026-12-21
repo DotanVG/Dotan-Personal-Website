@@ -218,6 +218,40 @@ test("releasing a fully dragged lens never returns it to Clean before the jump",
   } finally { await browser.close(); }
 });
 
+test("the phone lens stays on Clean while the old Explore document is visible", async () => {
+  const { browser, page } = await launch({ width: 390, height: 844, mobile: true });
+  try {
+    await page.goto(new URL("?mode=explore", BASE).href, { waitUntil: "domcontentloaded" });
+    await page.locator('[data-room][data-ready="true"]').waitFor({ timeout: 45000 });
+    // Leave the old document visible long enough to observe a rebound.
+    await page.route((url) => url.pathname === "/" && !url.searchParams.has("mode"), async (route) => {
+      if (route.request().isNavigationRequest()) await new Promise((resolve) => setTimeout(resolve, 750));
+      await route.continue();
+    });
+    const group = page.getByRole("group", { name: "Site mode" });
+    const clean = group.getByRole("button", { name: "Clean" });
+    const explore = group.getByRole("button", { name: "Explore" });
+    assert.equal(await explore.getAttribute("aria-pressed"), "true");
+    const { x, y, width, height } = await group.boundingBox();
+    const input = await touchSession(page);
+    await input.down(1, x + width * 0.75, y + height / 2);
+    await input.move(1, x + 2, 260);
+    const end = await group.locator(".mode-glass-lens").evaluate((lens) => new DOMMatrix(getComputedStyle(lens).transform).m41);
+    assert.ok(Math.abs(end) <= 1, "touch did not reach Clean");
+    await recordDeparture(group);
+    await input.up(1);
+    // Read the old document's samples only after the new document commits;
+    // Playwright evaluation can block while a navigation is in flight.
+    await page.waitForURL((url) => !url.searchParams.has("mode"), { waitUntil: "commit", timeout: 15000 });
+    const { frames } = await page.evaluate((key) => JSON.parse(sessionStorage.getItem(key)), departureReportKey);
+    assert.equal(frames.length, 4, "expected four frames from the departing Explore document");
+    assert.ok(frames.every(({ x, pending }) => Math.abs(x - end) <= 1 && pending === "clean"),
+      "the lens returned to Explore while Clean was loading: " + JSON.stringify(frames));
+    assert.equal(await clean.getAttribute("aria-pressed"), "true");
+    assert.equal(await explore.getAttribute("aria-pressed"), "false");
+  } finally { await browser.close(); }
+});
+
 test("Mini Dotan crouches, leaps inward and enters the portal from every dock", { timeout: 120000 }, async () => {
   const cases = [
     ["chromium", 320, 568, "bottom", "left"],
