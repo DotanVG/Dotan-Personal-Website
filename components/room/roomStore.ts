@@ -26,6 +26,7 @@ type RoomState = {
   setDragging: (d: boolean) => void;
   /** Read every frame with getState(), so updates never re-render React. */
   arcade: ArcadeInput;
+  arcadeGutters: boolean;
   setArcade: (a: ArcadeInput) => void;
 };
 
@@ -69,6 +70,7 @@ export const useRoom = create<RoomState>((set, get) => ({
   dragging: false,
   setDragging: (dragging) => set({ dragging }),
   arcade: IDLE,
+  arcadeGutters: false,
   setArcade: (arcade) => set({ arcade }),
 }));
 

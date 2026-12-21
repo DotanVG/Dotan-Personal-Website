@@ -264,6 +264,10 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
     // Live embeds render on demand. Reproject after committed size/layout, not during the prior render.
     if (embedded) invalidate();
   }, [size.width, size.height, embedded, modeControl, station, invalidate, playControls]);
+  useLayoutEffect(() => {
+    if (!playControls && useRoom.getState().arcadeGutters) useRoom.setState({ arcadeGutters: false });
+    return () => { if (playControls && useRoom.getState().arcadeGutters) useRoom.setState({ arcadeGutters: false }); };
+  }, [playControls]);
   useFrame(({ camera, size }) => {
     const el = panel.current;
     if (!el || !station) return;
@@ -320,6 +324,7 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
     if (picker || playControls) {
       // Native touch targets move with the cabinet hardware, rather than floating in the screen.
       const gutter = playControls ? cabinetGutterLayout(r, size.width, size.height) : null;
+      if (useRoom.getState().arcadeGutters !== Boolean(gutter)) useRoom.setState({ arcadeGutters: Boolean(gutter) });
       el.dataset.cabinetPlacement = gutter ? "side" : "deck";
       el.style.setProperty("--cabinet-side-stick", gutter ? `${gutter.stick}px` : "52px");
       el.style.setProperty("--cabinet-side-button", gutter ? `${gutter.button}px` : "44px");
