@@ -10,9 +10,6 @@ const EXPLORE_EXIT_FALLBACK_MS = 950;
 const MODES = ["clean", "explore"] as const;
 type Mode = (typeof MODES)[number];
 
-export const modeHeaderLayout = "mx-auto flex h-16 max-w-page items-center gap-1.5 px-3 sm:px-4 md:px-8";
-export const modeHeaderControls = "flex shrink-0 items-center gap-1.5 sm:gap-2";
-
 export function ModeToggle({ className }: { className?: string }) {
   const mode = useApp((s) => s.mode);
   const prefetched = useRef(false);
@@ -31,7 +28,8 @@ export function ModeToggle({ className }: { className?: string }) {
       committing.current = false;
       document.documentElement.removeAttribute("data-dv-entering-explore");
     }
-    const restored = () => {
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
       reset();
       setPending(null);
       setDrag(null);
@@ -51,11 +49,13 @@ export function ModeToggle({ className }: { className?: string }) {
 
   function setTo(next: Mode) {
     if (next === mode || committing.current) return;
+    // Hold the requested side while the old document can still paint. Clean
+    // has no portal delay, but the destination response can still take time.
+    committing.current = true;
+    setPending(next);
     trackEvent("mode_toggle", { to: next });
     const url = new URL(window.location.href);
     if (next === "explore") {
-      committing.current = true;
-      setPending(next);
       url.searchParams.set("mode", "explore");
       const pet = document.querySelector("[data-mini-dotan] button[aria-label='Contact Dotan']:not([data-ghost])");
       const rim = pet?.querySelector<HTMLElement>("[data-mini-dotan-exit-rim]");

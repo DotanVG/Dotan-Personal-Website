@@ -7,10 +7,11 @@ import { education } from "@/content/education";
 import { experience } from "@/content/experience";
 import { githubProfile } from "@/content/github-profile";
 import { selectedProjectImages } from "@/content/selected-project-images";
-import { roomPlayerUrl } from "@/content/room-embed";
+import { frameUrl, roomPlayerUrl } from "@/content/room-embed";
+import { ORBITAL_ROOM_PLAYER, POSEIDON_ITCH_PAGE, POSEIDON_STAGE_PLAYER, WHACK_GODOT_PLAYER, WHACK_UNITY_PAGE, poseidonStageRosterEnabled } from "@/content/poseidon-stage";
 import { site } from "@/content/site";
 import { cn } from "@/lib/cn";
-import { deskLinks, deskProjects, games, type Game } from "./games";
+import { deskLinks, roomDeskProjects, roomPickerGames, type Game } from "./games";
 import { createMapper, isArcadeKey } from "./arcadeInput";
 import { ArcadePickerControls } from "./ArcadePickerControls";
 import { EMBED_CHROME_PX, GAME_ASPECT } from "./stations";
@@ -27,6 +28,8 @@ const years = (start: string, end: string) => (start === end ? start : `${start}
 
 export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
   const [selected, setSelected] = useState(0);
+  const [poseidonPreview] = useState(poseidonStageRosterEnabled);
+  const games = roomPickerGames(poseidonPreview);
   const [failedArt, setFailedArt] = useState<Set<string>>(() => new Set());
   const list = useRef<HTMLUListElement>(null);
   const tiles = useRef<(HTMLButtonElement | null)[]>([]);
@@ -118,6 +121,9 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
 }
 
 export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick<Game, "title" | "url">; isGame: boolean; onClose: () => void; onFrameLoad?: (frame: HTMLIFrameElement) => void }) {
+  const poseidonPlayer = item.url === POSEIDON_STAGE_PLAYER;
+  const orbitalOnDesk = !isGame && item.url === ORBITAL_ROOM_PLAYER;
+  const whackOnDesk = !isGame && item.url === WHACK_GODOT_PLAYER;
   const shell = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [frameReady, setFrameReady] = useState(!isGame);
@@ -166,15 +172,15 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
     }} data-game={isGame ? item.title : undefined}>
       {frameReady && <iframe
         onLoad={onFrameLoad ? (event) => onFrameLoad(event.currentTarget) : undefined}
-        src={roomPlayerUrl(item.url)}
+        src={isGame ? roomPlayerUrl(item.url) : frameUrl(item.url)}
         title={item.title + (isGame ? " (playable game)" : " (live project)")}
         className="row-start-2 block h-full min-h-0 w-full border-0"
         // A game's own requestFullscreen would cover this whole page, including Open in new tab.
         // The button above fullscreens the shell instead, so the link stays on screen.
-        allow={isGame ? "gamepad; autoplay; clipboard-write" : "fullscreen; clipboard-write"}
-        sandbox={isGame
+        allow={isGame ? "gamepad; autoplay" + (poseidonPlayer ? "" : "; clipboard-write") : whackOnDesk ? "gamepad; autoplay" : "fullscreen; clipboard-write"}
+        sandbox={poseidonPlayer ? "allow-scripts allow-same-origin" : whackOnDesk ? "allow-scripts allow-same-origin" : isGame
           ? `allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms${orientationLock}`
-          : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"}
+          : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads" + (orbitalOnDesk ? " allow-pointer-lock" : "")}
         referrerPolicy="strict-origin-when-cross-origin"
       />}
       {frameReady && <div data-embed-chrome className="row-start-1 flex min-w-0 items-center justify-end gap-0.5 border-b border-white/15 bg-[#10131e] px-1.5">
@@ -196,7 +202,7 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
 type Tab = "projects" | "github" | "linkedin";
 const TABS: [Tab, string][] = [["projects", "Projects"], ["github", "GitHub"], ["linkedin", "LinkedIn"]];
 
-export function ComputerPanel({ onPick }: { onPick: (project: (typeof deskProjects)[number]) => void }) {
+export function ComputerPanel({ onPick }: { onPick: (project: ReturnType<typeof roomDeskProjects>[number]) => void }) {
   const [tab, setTab] = useState<Tab>("projects");
   const [projectDetail, setProjectDetail] = useState<(typeof deskLinks)[number] | null>(null);
   const [repoDetail, setRepoDetail] = useState<(typeof githubProfile.repos)[number] | null>(null);
@@ -315,22 +321,21 @@ function DeskDetail({ title, description, url, metadata, note, sourceUrl }: {
 }
 
 function ProjectsApp({ onPick, onBrowse }: {
-  onPick: (project: (typeof deskProjects)[number]) => void;
+  onPick: (project: ReturnType<typeof roomDeskProjects>[number]) => void;
   onBrowse: (project: (typeof deskLinks)[number]) => void;
 }) {
+  const [poseidonPreview] = useState(poseidonStageRosterEnabled);
   return (
     <ul className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))]">
-      {deskProjects.map((p) => (
+      {roomDeskProjects(poseidonPreview).map((p) => (
         <ProjectCard key={p.url} title={p.title} description={p.description} tags={p.tags} url={p.url} note={p.role}>
           <button type="button" onClick={() => onPick(p)} className={cn(pill, "bg-white text-black")}>
             Open project
           </button>
-          <a href={p.sourceUrl} target="_blank" rel="noopener" className={cn(pill, "border border-white/25")}>
-            Source ↗
-          </a>
+          {p.sourceUrl && <a href={p.sourceUrl} target="_blank" rel="noopener" className={cn(pill, "border border-white/25")}>Source</a>}
         </ProjectCard>
       ))}
-      {deskLinks.map((p) => (
+      {deskLinks.filter((p) => !poseidonPreview || (p.url !== POSEIDON_ITCH_PAGE && p.url !== WHACK_UNITY_PAGE)).map((p) => (
         <ProjectCard key={p.url} title={p.title} description={p.description} tags={p.tags} url={p.url}>
           <button type="button" data-desk-source={p.url} onClick={() => onBrowse(p)} className={cn(pill, "bg-white text-black")}>View project</button>
           {p.sourceUrl && p.sourceUrl !== p.url && (
@@ -345,7 +350,7 @@ function ProjectsApp({ onPick, onBrowse }: {
 }
 
 function ProjectCard({ title, description, tags, url, note, children }: { title: string; description: string; tags: string[]; url: string; note?: string; children: React.ReactNode }) {
-  const img = selectedProjectImages[url];
+  const img = selectedProjectImages[url === WHACK_GODOT_PLAYER ? WHACK_UNITY_PAGE : url];
   return (
     <li className="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-black/55 backdrop-blur">
       <div className="relative aspect-video bg-black/40">

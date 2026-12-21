@@ -218,6 +218,40 @@ test("releasing a fully dragged lens never returns it to Clean before the jump",
   } finally { await browser.close(); }
 });
 
+test("the phone lens stays on Clean while the old Explore document is visible", async () => {
+  const { browser, page } = await launch({ width: 390, height: 844, mobile: true });
+  try {
+    await page.goto(new URL("?mode=explore", BASE).href, { waitUntil: "domcontentloaded" });
+    await page.locator('[data-room][data-ready="true"]').waitFor({ timeout: 45000 });
+    // Leave the old document visible long enough to observe a rebound.
+    await page.route((url) => url.pathname === "/" && !url.searchParams.has("mode"), async (route) => {
+      if (route.request().isNavigationRequest()) await new Promise((resolve) => setTimeout(resolve, 750));
+      await route.continue();
+    });
+    const group = page.getByRole("group", { name: "Site mode" });
+    const clean = group.getByRole("button", { name: "Clean" });
+    const explore = group.getByRole("button", { name: "Explore" });
+    assert.equal(await explore.getAttribute("aria-pressed"), "true");
+    const { x, y, width, height } = await group.boundingBox();
+    const input = await touchSession(page);
+    await input.down(1, x + width * 0.75, y + height / 2);
+    await input.move(1, x + 2, 260);
+    const end = await group.locator(".mode-glass-lens").evaluate((lens) => new DOMMatrix(getComputedStyle(lens).transform).m41);
+    assert.ok(Math.abs(end) <= 1, "touch did not reach Clean");
+    await recordDeparture(group);
+    await input.up(1);
+    // Read the old document's samples only after the new document commits;
+    // Playwright evaluation can block while a navigation is in flight.
+    await page.waitForURL((url) => !url.searchParams.has("mode"), { waitUntil: "commit", timeout: 15000 });
+    const { frames } = await page.evaluate((key) => JSON.parse(sessionStorage.getItem(key)), departureReportKey);
+    assert.equal(frames.length, 4, "expected four frames from the departing Explore document");
+    assert.ok(frames.every(({ x, pending }) => Math.abs(x - end) <= 1 && pending === "clean"),
+      "the lens returned to Explore while Clean was loading: " + JSON.stringify(frames));
+    assert.equal(await clean.getAttribute("aria-pressed"), "true");
+    assert.equal(await explore.getAttribute("aria-pressed"), "false");
+  } finally { await browser.close(); }
+});
+
 test("Mini Dotan crouches, leaps inward and enters the portal from every dock", { timeout: 120000 }, async () => {
   const cases = [
     ["chromium", 320, 568, "bottom", "left"],
@@ -422,3 +456,83 @@ test("Clean mobile menu morphs, reveals links, and closes with Escape or a link"
     }
   }
 });
+
+// The reserved utility and action slots must not jump across views or when Reset appears.
+for (const { width, height, mobile } of [
+  { width: 390, height: 844, mobile: true },
+  { width: 844, height: 390, mobile: true },
+  { width: 1280, height: 800, mobile: false },
+]) {
+  test(`shared mode header aligns and keeps its controls at ${width}x${height}`, { timeout: 120000 }, async () => {
+    const { browser, page } = await launch({ width, height, mobile, reducedMotion: "reduce" });
+    try {
+      const loc = (s) => page.locator(s);
+      const group = () => page.getByRole("group", { name: "Site mode" });
+      const clickMode = (name) => group().getByRole("button", { name: new RegExp("^" + name + "$", "i") }).click();
+      const rects = () => Promise.all(["brand", "mode", "utility", "action"].map((key) =>
+        loc(`[data-header-${key}]`).boundingBox()));
+      function compare(before, after) {
+        for (const [i, keys] of [["x","y"], ["x","y","width","height"], ["x","y","width","height"], ["x","y","width","height"]].entries()) {
+          assert.ok(before[i] && after[i]);
+          for (const key of keys) assert.ok(Math.abs(before[i][key] - after[i][key]) <= 1,
+            `slot ${i} ${key}: ${before[i][key]} versus ${after[i][key]}`);
+        }
+      }
+      await page.goto(BASE);
+      await group().waitFor();
+      const theme = page.getByRole("switch", { name: "Dark mode" });
+      const previousTheme = await theme.getAttribute("aria-checked");
+      await theme.click();
+      await page.waitForFunction((old) => document.querySelector('[aria-label="Dark mode"]').getAttribute("aria-checked") !== old, previousTheme);
+      const clean = await rects();
+      if (mobile) {
+        const menu = page.getByRole("button", { name: "Toggle menu" });
+        await menu.click();
+        assert.equal(await menu.getAttribute("aria-expanded"), "true");
+        await page.keyboard.press("Escape");
+        assert.equal(await menu.getAttribute("aria-expanded"), "false");
+      }
+      await clickMode("Explore");
+      await page.waitForURL((u) => u.searchParams.get("mode") === "explore");
+      await loc('[data-room][data-ready="true"][data-settled="true"]').waitFor({ timeout: 45000 });
+      const sound = page.getByRole("switch", { name: "Room sound", exact: true });
+      await sound.waitFor();
+      const room = await rects();
+      compare(clean, room);
+      assert.equal(await loc("[data-room-reset]").getAttribute("data-room-reset"), "hidden");
+      const priorSound = await sound.getAttribute("aria-checked");
+      await sound.click();
+      assert.notEqual(await sound.getAttribute("aria-checked"), priorSound);
+      await page.getByRole("button", { name: "Room sound settings" }).click();
+      const slider = page.getByRole("slider", { name: "Volume" });
+      const priorVolume = Number(await slider.inputValue());
+      await slider.press("ArrowRight");
+      assert.equal(Number(await slider.inputValue()), priorVolume + 1);
+      await page.keyboard.press("Escape");
+      await slider.waitFor({ state: "hidden" });
+      const [x, y] = await page.evaluate(() => window.__roomScreenOf("ball"));
+      assert.ok(x >= 0 && x <= width && y >= 0 && y <= height, "ball starts on-screen");
+      const dx = x < width / 2 ? 65 : -65;
+      if (mobile) {
+        const t = await touchSession(page);
+        await t.down(1, x, y);
+        for (let i = 1; i <= 8; i++) await t.move(1, x + dx * i / 8, y - 3 * i);
+        await t.up(1);
+      } else {
+        await page.mouse.move(x,y);
+        await page.mouse.down();
+        await page.mouse.move(x+dx,y-24,{steps:8});
+        await page.mouse.up();
+      }
+      await loc('[data-room-reset="shown"]').waitFor({ timeout: 15000 });
+      compare(room, await rects());
+      await page.getByRole("button", { name: "Reset room", exact: true }).click();
+      await loc('[data-room-reset="hidden"]').waitFor({ timeout: 15000 });
+      compare(room, await rects());
+      await clickMode("Clean");
+      await page.waitForURL((u) => !u.searchParams.has("mode"));
+      await theme.waitFor();
+      compare(clean, await rects());
+    } finally { await browser.close(); }
+  });
+}
