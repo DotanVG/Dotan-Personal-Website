@@ -5,7 +5,9 @@ import { openRoom, at, drag, dist, reset } from "./room-interaction-helpers.mjs"
 
 const LAMP_IDS = ["lamp-left", "lamp-mid", "lamp-right"];
 
-test("pulling down every lamp starts the disco, reduced motion holds it still, and Reset ends it", { timeout: 180000 }, async () => {
+// The aggregate budget includes real software-rendered input, audio, screenshot and browser cleanup.
+// Individual lamp, audio and Reset waits still retain their original deadlines.
+test("pulling down every lamp starts the disco, reduced motion holds it still, and Reset ends it", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await page.addInitScript(() => {
@@ -57,12 +59,12 @@ test("pulling down every lamp starts the disco, reduced motion holds it still, a
     await page.getByRole("button", { name: "Room sound settings" }).click();
 
     console.log("[disco] mute/unmute passed");
-    const top = await at(page, "disco-ball-top");
-    const bottom = await at(page, "disco-ball-bottom");
-    const [, signY] = await at(page, "neon-sign");
+    // Read geometry from one frame rather than making nine browser round trips.
+    const [top, bottom, [, signY], ...heads] = await page.evaluate(() =>
+      ["disco-ball-top", "disco-ball-bottom", "neon-sign", ...Array.from({ length: 6 }, (_, i) => `disco-head-${i}`)]
+        .map((id) => window.__roomScreenOf(id)));
     assert.ok(top[1] > 0 && bottom[1] < signY - 18, "the ball fits above the neon sign");
-    for (let i = 0; i < 6; i++) {
-      const head = await at(page, `disco-head-${i}`);
+    for (const head of heads) {
       assert.ok(head && head[0] > 0 && head[0] < 1280 && head[1] > 0 && head[1] < signY - 18, "all six heads fit above the sign");
     }
     const still = await at(page, "disco-debug-tile");
@@ -76,6 +78,7 @@ test("pulling down every lamp starts the disco, reduced motion holds it still, a
     await party.waitFor({ state: "detached", timeout: 20000 });
     console.log("[disco] Reset exited party");
     await page.waitForFunction(() => window.__discoLoops.stopped === 2, null, { timeout: 20000 });
+    console.log("[disco] Reset stopped the loop");
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
