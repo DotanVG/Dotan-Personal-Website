@@ -3,7 +3,8 @@ import * as THREE from "three";
 import { education } from "@/content/education";
 import { experience } from "@/content/experience";
 import { selectedProjectImages } from "@/content/selected-project-images";
-import { games, deskProjects } from "./games";
+import { extendedRoomRosterEnabled } from "@/content/poseidon-stage";
+import { roomPickerGames, roomDeskProjects } from "./games";
 
 function canvas(w: number, h: number) {
   const c = document.createElement("canvas");
@@ -170,6 +171,7 @@ function cover(g: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y:
 
 /** Desktop wallpaper with a window per desk project. */
 export function monitorScreen(sans: string) {
+  const deskProjects = roomDeskProjects(extendedRoomRosterEnabled());
   const [c, g] = canvas(1024, 580);
   const t = tex(c);
   const draw = (imgs: (HTMLImageElement | null)[]) => {
@@ -215,6 +217,7 @@ export function monitorScreen(sans: string) {
 
 /** Attract screen: a poster wall of the cabinet's games. */
 export function arcadeScreen(mono: string) {
+  const games = roomPickerGames(extendedRoomRosterEnabled());
   const [c, g] = canvas(640, 480);
   const t = tex(c);
   const draw = (imgs: (HTMLImageElement | null)[]) => {

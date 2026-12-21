@@ -195,19 +195,51 @@ export function panelRect(x0: number, y0: number, x1: number, y1: number, width:
 
 export const EMBED_CHROME_PX = 48;
 
+/** Short landscape has no deck band left above the station dock. Put controls
+ * in the side gutters instead of covering the game, Back, or station buttons. */
+export function cabinetGutterLayout(frame: {left: number; top: number; width: number; height: number}, width: number, height: number) {
+  if (width <= height || height >= 500 || height - dockPx(height) - frame.top - frame.height >= 54) return null;
+  const leftSpace = frame.left;
+  const rightSpace = width - frame.left - frame.width;
+  // Two columns on most current phones. A single column fits older, narrower ones.
+  const cols = rightSpace >= 108 ? 2 : 1;
+  const button = Math.max(28, Math.min(44, Math.floor((rightSpace - 12) / cols) - (cols === 1 ? 0 : 4)));
+  const nRows = 4 / cols;
+  const totalH = nRows * button + (nRows - 1) * 4;
+  const totalW = cols * button + (cols - 1) * 4;
+  const bandEnd = height - dockPx(height);
+  const y0 = Math.max(8, Math.min(bandEnd - totalH - 4, frame.top + (frame.height - totalH) / 2));
+  const x0 = frame.width + (rightSpace - totalW) / 2;
+  return {
+    button,
+    stick: Math.max(30, Math.min(52, leftSpace - 12)),
+    points: [[-leftSpace / 2, y0 + totalH / 2 - frame.top], ...Array.from({ length: 4 }, (_, i) => [
+      x0 + button / 2 + (i % cols) * (button + 4),
+      y0 + button / 2 + Math.floor(i / cols) * (button + 4) - frame.top,
+    ])],
+  };
+}
+
 /** Keep controls out of the iframe and below any fixed room navigation in portrait. */
 export function embedChromeRect(
   screen: { left: number; top: number; width: number; height: number },
   height: number,
   safeTop: number,
   preserveGameHeight: boolean,
+  fitLandscapeGame = false,
 ) {
   const frameTop = Math.max(screen.top, safeTop + EMBED_CHROME_PX);
   const frameBottom = preserveGameHeight
     ? Math.min(height - dockPx(height), frameTop + screen.height)
     : screen.top + screen.height;
   const top = frameTop - EMBED_CHROME_PX;
-  return { ...screen, top, height: Math.max(EMBED_CHROME_PX, frameBottom - top) };
+  const playerHeight = Math.max(EMBED_CHROME_PX, frameBottom - top);
+  // Reserve the rail and toolbar first, then fit the picture without stretching it.
+  if (fitLandscapeGame) {
+    const width = Math.min(screen.width, (playerHeight - EMBED_CHROME_PX) * GAME_ASPECT);
+    return { left: screen.left + (screen.width - width) / 2, top, width, height: EMBED_CHROME_PX + width / GAME_ASPECT };
+  }
+  return { ...screen, top, height: playerHeight };
 }
 
 

@@ -1,10 +1,13 @@
 import type { NextConfig } from "next";
 import { roomFrameOrigins } from "./content/room-embed";
+import { extendedRoomParent } from "./content/poseidon-stage";
 
 // One authoritative build value for both CSP and the browser bundle.
 const buildEnvironment = process.env.VERCEL_ENV ?? "development";
 
-const contentSecurityPolicy = [
+const roomParent = extendedRoomParent(buildEnvironment, process.env.VERCEL_GIT_COMMIT_REF, process.env.ROOM_POSEIDON_STAGING);
+
+const contentSecurityPolicy = (allowPoseidon = false) => [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://cdn.provesrc.com",
   "connect-src 'self' https://formspree.io https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://*.provesrc.com",
@@ -14,7 +17,7 @@ const contentSecurityPolicy = [
   "base-uri 'self'",
   "form-action 'self' https://formspree.io",
   // Restrict iframes to the room projects and their exact Preview overrides.
-  "frame-src " + roomFrameOrigins(buildEnvironment).join(" "),
+  "frame-src " + roomFrameOrigins(buildEnvironment, allowPoseidon).join(" "),
   "frame-ancestors 'none'",
   "object-src 'none'",
 ].join("; ");
@@ -41,6 +44,7 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   env: {
     NEXT_PUBLIC_VERCEL_ENV: buildEnvironment,
+    NEXT_PUBLIC_EXTENDED_ROOM_PARENT: roomParent,
     // Mini Dotan's ?mini-debug panel: local, staging and previews only.
     MINI_DEBUG: process.env.VERCEL_ENV === "production" ? "0" : "1",
   },
@@ -57,7 +61,7 @@ const nextConfig: NextConfig = {
       {
         source: "/(.*)",
         headers: [
-          { key: "Content-Security-Policy", value: contentSecurityPolicy },
+          { key: "Content-Security-Policy", value: contentSecurityPolicy() },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -66,6 +70,11 @@ const nextConfig: NextConfig = {
           { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
         ],
       },
+      ...(roomParent ? [{
+        source: "/",
+        has: [{ type: "host" as const, value: new URL(roomParent).hostname.split(".").join("[.]") }],
+        headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy(true) }],
+      }] : []),
     ];
   },
 };

@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 import { useReducedMotion } from "@/lib/useReducedMotion";
+import { SiteHeaderRow } from "@/components/mode/SiteHeaderRow";
 import { LoadingScreen } from "./LoadingScreen";
 import { RoomAudio } from "./RoomAudio";
 import { DeskWelcome } from "./DeskWelcome";
@@ -19,7 +20,7 @@ import type { Game } from "./games";
 import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
 import { RoomGlass, RoomGlassFollow } from "./RoomGlass";
-import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
+import { FOV, STATIONS, STATION_LABEL, cabinetGutterLayout, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { pickerControls } from "./arcadePicker";
@@ -28,7 +29,7 @@ import { createCabinetSender } from "./cabinetSender";
 import type { ArcadeInput } from "./arcadeInput";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
 import { cancelPointerClaim, pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
-import { frameUrl, roomCabinetActions, roomPlayerUrl } from "@/content/room-embed";
+import { frameUrl, roomCabinetActions, roomCabinetWireButtons, roomPlayerUrl } from "@/content/room-embed";
 
 const hand = Caveat({ subsets: ["latin"], weight: ["500", "700"], display: "swap" });
 
@@ -251,18 +252,22 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
 
 const corner = new THREE.Vector3();
 /** Pins the open panel to the station surface's on-screen rectangle. */
-function PanelTracker({ station, panel, picker = false, playControls = false, embedded = false, roomClean }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null>; picker?: boolean; playControls?: boolean; embedded?: boolean; roomClean?: React.RefObject<HTMLButtonElement | null> }) {
+function PanelTracker({ station, panel, picker = false, playControls = false, embedded = false, modeControl }: { station: StationId | null; panel: React.RefObject<HTMLDivElement | null>; picker?: boolean; playControls?: boolean; embedded?: boolean; modeControl?: React.RefObject<HTMLDivElement | null> }) {
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
   const safeTop = useRef(12);
   const aperture = useRef<THREE.Mesh>(null);
   useLayoutEffect(() => {
-    safeTop.current = size.width < 640 && roomClean?.current
-      ? Math.max(12, Math.ceil(roomClean.current.getBoundingClientRect().bottom) + 6)
+    safeTop.current = modeControl?.current
+      ? Math.max(12, Math.ceil(modeControl.current.getBoundingClientRect().bottom) + 2)
       : station === "arcade" && size.height < 500 && size.width > size.height ? 4 : 12;
     // Live embeds render on demand. Reproject after committed size/layout, not during the prior render.
     if (embedded) invalidate();
-  }, [size.width, size.height, embedded, roomClean, station, invalidate, playControls]);
+  }, [size.width, size.height, embedded, modeControl, station, invalidate, playControls]);
+  useLayoutEffect(() => {
+    if (!playControls && useRoom.getState().arcadeGutters) useRoom.setState({ arcadeGutters: false });
+    return () => { if (playControls && useRoom.getState().arcadeGutters) useRoom.setState({ arcadeGutters: false }); };
+  }, [playControls]);
   useFrame(({ camera, size }) => {
     const el = panel.current;
     if (!el || !station) return;
@@ -286,47 +291,57 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       : station === "computer"
         ? computerPanelRect(x0, y0, x1, y1, size.width, size.height)
         : raw;
-    const r = embedded ? embedChromeRect(screen, size.height, safeTop.current, station === "arcade") : screen;
-    el.style.width = `${r.width}px`;
-    if (station === "arcade") {
+    const gamePanel = station === "arcade";
+    const game = gamePanel
+      ? embedChromeRect(screen, size.height, safeTop.current, true, size.height < 500 && size.width > size.height)
+      : null;
+    const r = embedded ? (game ?? embedChromeRect(screen, size.height, safeTop.current, false)) : screen;
+    if (game) {
       // Compute both frames even while picking. CSS switches them in the same
       // commit as the iframe, rather than painting it in the old picker shell.
-      const game = embedChromeRect(screen, size.height, safeTop.current, true);
       el.style.setProperty("--arcade-left", `${screen.left}px`);
       el.style.setProperty("--arcade-layout-width", `${screen.width}px`);
+      el.style.setProperty("--arcade-game-left", `${game.left}px`);
+      el.style.setProperty("--arcade-game-width", `${game.width}px`);
       el.style.setProperty("--arcade-picker-top", `${screen.top}px`);
       el.style.setProperty("--arcade-picker-height", `${screen.height}px`);
       el.style.setProperty("--arcade-game-top", `${game.top}px`);
       el.style.setProperty("--arcade-game-height", `${game.height}px`);
-      el.style.transform = "translate(var(--arcade-active-left, var(--arcade-left)), var(--arcade-active-top))";
-      el.style.height = "var(--arcade-active-height)";
       // The cabinet glass is in front of the recessed CRT and its side trim,
       // but still behind the deck's raised joystick and buttons.
-      alignScreenAperture(aperture.current, camera, size, s, rectQuad(embedded ? el.getBoundingClientRect() : screen), 0.06);
+      alignScreenAperture(aperture.current, camera, size, s, rectQuad(embedded ? el.getBoundingClientRect() : screen), embedded && size.height < 500 && size.width > size.height ? 0.085 : 0.06);
     } else if (station === "computer") {
+      el.style.width = `${r.width}px`;
       el.style.setProperty("--desk-active-top", `${r.top}px`);
       el.style.transform = `translateX(${r.left}px)`;
       el.style.height = `${r.height}px`;
       el.dataset.deskOrientation = computerPortrait(size.width, size.height) ? "portrait" : "landscape";
     } else {
+      el.style.width = `${r.width}px`;
       el.style.transform = `translate(${r.left}px, ${r.top}px)`;
       el.style.height = `${r.height}px`;
     }
     if (picker || playControls) {
       // Native touch targets move with the cabinet hardware, rather than floating in the screen.
+      const gutter = playControls ? cabinetGutterLayout(r, size.width, size.height) : null;
+      if (useRoom.getState().arcadeGutters !== Boolean(gutter)) useRoom.setState({ arcadeGutters: Boolean(gutter) });
+      el.dataset.cabinetPlacement = gutter ? "side" : "deck";
+      el.style.setProperty("--cabinet-side-stick", gutter ? `${gutter.stick}px` : "52px");
+      el.style.setProperty("--cabinet-side-button", gutter ? `${gutter.button}px` : "44px");
+      el.style.setProperty("--cabinet-side-opacity", gutter ? "1" : "0");
       let previousX = 0;
       let minGap = 44;
       for (let i = 0; i < pickerControls.length; i++) {
         corner.set(...pickerControls[i]).project(camera);
-        const x = ((corner.x + 1) / 2) * size.width - r.left;
+        const x = gutter?.points[i][0] ?? ((corner.x + 1) / 2) * size.width - r.left;
         const projectedY = ((1 - corner.y) / 2) * size.height - r.top;
-        const y = playControls ? Math.max(projectedY, r.height + (i === 0 ? 27 : 23)) : projectedY;
+        const y = gutter?.points[i][1] ?? (playControls ? Math.max(projectedY, r.height + (i === 0 ? 27 : 23)) : projectedY);
         if (i > 1) minGap = Math.min(minGap, Math.abs(x - previousX));
         previousX = x;
         el.style.setProperty(`--cabinet-x-${i}`, `${x}px`);
         el.style.setProperty(`--cabinet-y-${i}`, `${y}px`);
       }
-      el.style.setProperty("--cabinet-button-size", `${minGap}px`);
+      el.style.setProperty("--cabinet-button-size", `${gutter?.button ?? minGap}px`);
       el.style.setProperty("--cabinet-controls-visible", "visible");
     }
   });
@@ -490,7 +505,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const roomRoot = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const deskPanel = useRef<HTMLDivElement>(null);
-  const roomClean = useRef<HTMLButtonElement>(null);
+  const modeControl = useRef<HTMLDivElement>(null);
   const arcadePanel = useRef<HTMLDivElement>(null);
   const wheelScene = useRef<{ canvas: HTMLCanvasElement; pick: (x: number, y: number) => StationId | null } | null>(null);
   const dock = useRef<Partial<Record<StationId | "overview", HTMLButtonElement | null>>>({});
@@ -893,9 +908,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   }, []);
 
   const controlGame = useCallback((input: ArcadeInput) => {
-    cabinetSender.current?.update(input);
+    if (arcadeGame) cabinetSender.current?.update({ ...input, buttons: roomCabinetWireButtons(arcadeGame.url, input.buttons) });
     setArcade(input);
-  }, [setArcade]);
+  }, [arcadeGame, setArcade]);
 
   // The cabinet mirrors the running game's input, reported by the game's arcade bridge.
   // Only the open game's own frame (by origin and window) is listened to.
@@ -996,6 +1011,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   }, [resetShown, reduced]);
   const glow = !dragging && hovered && !(open && station === hovered) ? hovered : null;
 
+  const headerObscuresStation = station !== null;
+
   return (
     <div
       className="fixed inset-0 z-10 h-dvh w-full select-none overflow-hidden bg-[#0b0908] text-white"
@@ -1057,8 +1074,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         >
           <CameraRig station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
-          <PanelTracker station={arcadeActive && !scrubStation ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} playControls={cabinetReady} embedded={!!arcadeGame} roomClean={roomClean} />
-          <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} roomClean={roomClean} />
+          <PanelTracker station={arcadeActive && !scrubStation ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} playControls={cabinetReady} embedded={!!arcadeGame} modeControl={modeControl} />
+          <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} modeControl={modeControl} />
           <DeskMonitorTracker active={deskInteractive} unlocked={deskUnlocked} visible={!arcadeActive} panel={deskPanel} />
           <ScreenDepthInput active={depthInputActive} input={depthInput} />
           <QualityGovernor quality={quality} onChange={setQuality} paused={paused || !ready} />
@@ -1092,7 +1109,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           role="region" aria-label={STATION_LABEL.arcade} tabIndex={-1}
           hidden={!arcadeActive} inert={!arcadeActive || !!scrubStation}
           className={cn("absolute left-0 top-0 z-[6] outline-none", scrubStation && "invisible", arcadeActive && !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
-          style={{ width: 0, height: 0 }}>
+          >
           {arcadeGame ? (
             <>
               <EmbedPlayer item={arcadeGame} isGame onClose={stopArcade} onFrameLoad={bindArcade} />
@@ -1133,21 +1150,54 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         )}
       </div>
 
+      {/* Keep the top inset measurement stable while a station owns the screen. */}
+      <header
+        data-explore-header
+        aria-hidden={headerObscuresStation || undefined}
+        inert={headerObscuresStation}
+        className={cn("pointer-events-none absolute inset-x-0 top-0 z-30 border-b border-transparent", headerObscuresStation && "invisible")}
+      >
+        <SiteHeaderRow explore modeRef={modeControl}
+          utility={<RoomAudio shown={station === null && ready} discoActive={discoActive} />}
+          action={
+            <button
+                    type="button"
+                    onClick={() => { resetRoom(); setDeskProject(null); setDeskUnlocked(false); stopArcade(); overview(); }}
+                    aria-label="Reset room"
+                    title="Reset room"
+                    tabIndex={resetShown ? 0 : -1}
+                    aria-hidden={!resetShown}
+                    data-room-reset={resetShown ? "shown" : "hidden"}
+                    data-glass-host=""
+                    className={cn(
+                      "relative grid size-11 place-items-center rounded-full border border-white/15 bg-black/45 text-white/85 shadow-2xl backdrop-blur-xl transition-[opacity,transform] duration-200 hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
+                      reduced && "transition-none",
+                      resetShown ? "pointer-events-auto opacity-100" : "pointer-events-none scale-90 opacity-0",
+                    )}
+                  >
+                    <RoomGlass />
+                    {resetShown && !reduced && (
+                      <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-full motion-reduce:hidden">
+                        <span
+                          ref={resetShine}
+                          data-room-reset-shine=""
+                          className="absolute inset-0 bg-[linear-gradient(125deg,transparent_32%,rgba(195,226,255,0.48)_48%,rgba(255,255,255,0.65)_53%,transparent_66%)] opacity-0"
+                        />
+                      </span>
+                    )}
+                    <svg aria-hidden viewBox="0 0 24 24" className={cn("size-5", resetShown && !reduced && "relative")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M3 12a9 9 0 1 0 3-6.7" />
+                      <path d="M3 4v5h5" />
+                    </svg>
+                  </button>
+          }
+        />
+      </header>
+
       <nav
         aria-label="Room stations"
         className="absolute inset-x-0 bottom-0 z-30 flex min-h-[84px] items-center justify-center gap-2 pb-[max(12px,env(safe-area-inset-bottom))] pl-[max(12px,env(safe-area-inset-left))] pr-[max(12px,env(safe-area-inset-right))] pt-2 [@media(max-height:499px)]:min-h-[60px] [@media(max-height:499px)]:pb-2"
       >
-        {/* Narrow screens: top-left, mirroring Reset, so the stations get the whole dock. */}
-        <button
-          type="button"
-          ref={roomClean}
-          onClick={() => window.location.assign(cleanUrl())}
-          data-glass-host=""
-          className="room-chip room-glass max-sm:fixed max-sm:left-[max(12px,env(safe-area-inset-left))] max-sm:top-[max(12px,env(safe-area-inset-top))] sm:absolute sm:left-[max(16px,env(safe-area-inset-left))]"
-        >
-          <RoomGlass />
-          Clean view
-        </button>
         <button
           ref={(el) => {
             dock.current.overview = el;
@@ -1215,42 +1265,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         </div>
       </nav>
 
-      <RoomAudio shown={station === null && ready} offset={changed && !showPanel} discoActive={discoActive} />
-
-      {/* Reset (STEVE-SPEC ┬º2): only once something in the room changed, never over a station panel. */}
-      <button
-        type="button"
-        onClick={() => { resetRoom(); setDeskProject(null); setDeskUnlocked(false); stopArcade(); overview(); }}
-        aria-label="Reset room"
-        title="Reset room"
-        tabIndex={resetShown ? 0 : -1}
-        aria-hidden={!resetShown}
-        data-room-reset={resetShown ? "shown" : "hidden"}
-        data-glass-host=""
-        className={cn(
-          "absolute right-[max(12px,env(safe-area-inset-right))] top-[max(12px,env(safe-area-inset-top))] z-30 grid size-11 place-items-center rounded-full border border-white/15 bg-black/45 text-white/85 shadow-2xl backdrop-blur-xl transition-[opacity,transform] duration-200 hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
-          reduced && "transition-none",
-          resetShown ? "opacity-100" : "pointer-events-none scale-90 opacity-0",
-        )}
-      >
-        <RoomGlass />
-        {resetShown && !reduced && (
-          <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-full motion-reduce:hidden">
-            <span
-              ref={resetShine}
-              data-room-reset-shine=""
-              className="absolute inset-0 bg-[linear-gradient(125deg,transparent_32%,rgba(195,226,255,0.48)_48%,rgba(255,255,255,0.65)_53%,transparent_66%)] opacity-0"
-            />
-          </span>
-        )}
-        <svg aria-hidden viewBox="0 0 24 24" className={cn("size-5", resetShown && !reduced && "relative")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 12a9 9 0 1 0 3-6.7" />
-          <path d="M3 4v5h5" />
-        </svg>
-      </button>
-
       {station === null && ready && (
-        <p data-room-hint className="pointer-events-none absolute inset-x-0 top-4 z-20 text-center text-xs tracking-wide text-white/70 max-sm:top-[calc(max(12px,env(safe-area-inset-top))+52px)] max-sm:px-3 [@media(max-height:420px)]:hidden">
+        <p data-room-hint className="pointer-events-none absolute inset-x-0 top-16 z-20 text-center text-xs tracking-wide text-white/70 max-sm:px-3 [@media(max-height:420px)]:hidden">
           {touch ? (
             <>
               Tap a station &middot; Pinch to zoom

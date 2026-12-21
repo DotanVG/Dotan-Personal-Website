@@ -24,10 +24,13 @@ function markerAt(page, x, y) {
   }, { x, y });
 }
 
-test("whiteboard marker stays visible while drawing, keeps three ink colors, and clears on Reset", { timeout: 240000 }, async () => {
+test("whiteboard marker stays visible while drawing, keeps three ink colors, and clears on Reset", { timeout: 240000 }, async (context) => {
+  const started = performance.now();
+  const phase = (label) => context.diagnostic(`whiteboard +${Math.round(performance.now() - started)}ms: ${label}`);
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await openRoom(page);
+    phase("room settled");
     const whiteboard = page.getByRole("button", { name: /^Whiteboard:/ });
     const back = page.getByRole("button", { name: "Back", exact: true });
     const marker = page.getByRole("button", { name: "Whiteboard marker" });
@@ -36,6 +39,7 @@ test("whiteboard marker stays visible while drawing, keeps three ink colors, and
     await whiteboard.click();
     await marker.waitFor({ state: "visible" });
     const r = await readyBoardBox(page);
+    phase("board ready");
     const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
     await page.mouse.click(x, y);
     assert.equal(await strokes.count(), 0, "regular board click does not draw");
@@ -45,6 +49,7 @@ test("whiteboard marker stays visible while drawing, keeps three ink colors, and
     await strokes.first().waitFor({ state: "attached" });
     assert.match(await strokes.first().getAttribute("d"), /^M.+L/);
     assert.equal(await strokes.first().getAttribute("stroke"), "#204ca0");
+    phase("blue mouse stroke");
     const black = page.getByRole("button", { name: "Black ink" });
     await black.click();
     assert.equal(await black.getAttribute("aria-pressed"), "true");
@@ -59,6 +64,7 @@ test("whiteboard marker stays visible while drawing, keeps three ink colors, and
     await markerAt(page, x + 40, y + 76);
     await page.mouse.up();
     assert.equal(await strokes.nth(1).getAttribute("stroke"), "#202127");
+    phase("black marker tracking and stroke");
     const red = page.getByRole("button", { name: "Red ink" });
     await red.click();
     assert.equal(await red.getAttribute("aria-pressed"), "true");
@@ -78,6 +84,7 @@ test("whiteboard marker stays visible while drawing, keeps three ink colors, and
       await cdp.detach();
     }
     assert.equal(await attr(page, "station"), "whiteboard");
+    phase("red pen stroke");
     const before = await strokes.evaluateAll((nodes) => nodes.map((node) => [node.getAttribute("d"), node.getAttribute("stroke")]));
     await back.click();
     await page.waitForSelector('[data-room-reset="shown"]');
@@ -85,12 +92,14 @@ test("whiteboard marker stays visible while drawing, keeps three ink colors, and
     await ink.waitFor();
     assert.deepEqual(await strokes.evaluateAll((nodes) => nodes.map((node) => [node.getAttribute("d"), node.getAttribute("stroke")])), before);
     assert.equal(await marker.getAttribute("aria-pressed"), "false");
+    phase("three colors persisted after return");
     await back.click();
     await reset(page).click();
     await page.waitForSelector('[data-room-reset="hidden"]', { state: "attached" });
     await whiteboard.click();
     await ink.waitFor();
     assert.equal(await strokes.count(), 0);
+    phase("Reset cleared ink");
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();

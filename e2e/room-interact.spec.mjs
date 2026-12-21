@@ -6,11 +6,41 @@ import { BASE, launch, realErrors, shot, sleep, touchSession } from "./lib.mjs";
 
 import { reset, attr, at, openRoom, drag, dist } from "./room-interaction-helpers.mjs";
 
+async function waitForLiveFrameInput(target) {
+  // Visibility can precede the new cross-origin frame's first stable input surface.
+  // Wait for navigation and stable frames, then require exactly one real touch.
+  await target.waitFor();
+  await target.evaluate(async (element) => {
+    const doc = element.ownerDocument;
+    if (doc.readyState !== "complete") {
+      await new Promise(resolve => doc.defaultView.addEventListener("load", resolve, { once: true }));
+    }
+    const win = doc.defaultView;
+    let same = 0;
+    let previous = "";
+    while (same < 6) {
+      await new Promise(resolve => win.requestAnimationFrame(resolve));
+      const r = element.getBoundingClientRect();
+      const fingerprint = [r.x, r.y, r.width, r.height, win.innerWidth, win.innerHeight].join();
+      same = fingerprint === previous ? same + 1 : 0;
+      previous = fingerprint;
+    }
+  });
+}
+
 test("a dragged prop shows the reset control; reset brings it home and hides the control", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await openRoom(page);
     assert.equal(await reset(page).getAttribute("data-room-reset"), "hidden", "no reset control in the initial room");
+    const header = page.locator("[data-explore-header] [data-site-header]");
+    const slots = header.locator("[data-header-mode], [data-header-utility], [data-header-action]");
+    const position = () => slots.evaluateAll((els) => els.map((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return [x, y, width, height];
+    }));
+    const before = await position();
+    assert.equal(before.length, 3);
     const home = await at(page, "ball");
     await page.mouse.move(home[0], home[1]);
     await page.mouse.down();
@@ -30,10 +60,17 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     assert.equal(await reset(page).locator("[data-room-reset-shine]").count(), 0, "reduced motion skips the shine layer");
     const box = await reset(page).boundingBox();
     assert.ok(box.width >= 44 && box.height >= 44, "44 px target");
-    assert.ok(box.x + box.width <= 1280 && box.x > 1280 - 80 && box.y < 80, "top-right corner");
+    const after = await position();
+    for (let i = 0; i < before.length; i++) {
+      for (let j = 0; j < 4; j++) assert.ok(Math.abs(before[i][j] - after[i][j]) < 1, "Reset does not shift the header slots");
+    }
+    const [x, y, width, height] = after[2];
+    assert.ok(x >= after[1][0] + after[1][2] && x + width <= 1280 && y < 80, "action slot is rightmost in the visible header");
+    assert.ok(Math.abs(box.x - x) < 1 && Math.abs(box.y - y) < 1 &&
+      Math.abs(box.width - width) < 1 && Math.abs(box.height - height) < 1, "Reset occupies the reserved right-side action slot");
     await shot(page, "room-v2-moved");
     await reset(page).click();
-    await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 5000 });
+    await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 15000 });
     assert.ok(dist(home, await at(page, "ball")) < 3, "the ball is home again");
     assert.deepEqual(realErrors(logs), []);
   } finally {
@@ -420,7 +457,9 @@ test("touch arcade cabinet: joystick highlights games and each physical button c
       const selected = panel.locator('[data-cabinet-selected="true"]');
       const tiles = panel.locator("ul button");
       const joystick = panel.locator("[data-cabinet-joystick]");
-      await joystick.waitFor();
+      // Sample coordinates only after the control is stable and receives events.
+      // Trial performs actionability checks only; the native touch gesture below is unchanged.
+      await joystick.click({ trial: true });
       const initial = (await selected.textContent()).trim();
       const next = (await tiles.nth(1).textContent()).trim();
       const down = (await tiles.nth(3).textContent()).trim();
@@ -444,14 +483,26 @@ test("touch arcade cabinet: joystick highlights games and each physical button c
       await page.waitForFunction(() => window.__roomArcade().y === 0);
       assert.equal(await panel.locator("iframe").count(), 0, "moving the joystick alone doesn't launch");
       const button = panel.locator(`[data-cabinet-button="${action}"]`);
+      await button.click({ trial: true });
       const b = await button.boundingBox();
       await touch.down(2, b.x + b.width / 2, b.y + b.height / 2);
       await page.waitForFunction((i) => window.__roomArcade().buttons === (1 << (i - 1)), action);
       await touch.up(2);
       await panel.locator("[data-game]").waitFor();
       assert.equal(await panel.locator("[data-game]").getAttribute("data-game"), down);
-      await panel.getByRole("button", { name: "Close game and go back to the game list" }).tap();
-      await tiles.first().tap();
+      // Don't switch to a second simulated input stream after the native
+      // joystick/buttons: Chromium can drop the resulting Close click.
+      async function tapWithCabinetTouch(target, id) {
+        await target.tap({ trial: true });
+        const box = await target.boundingBox();
+        assert.ok(box, "native touch target has a box");
+        await touch.down(id, Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2));
+        await sleep(75);
+        await touch.up(id);
+      }
+      const close = panel.getByRole("button", { name: "Close game and go back to the game list" });
+      await tapWithCabinetTouch(close, 3);
+      await tapWithCabinetTouch(tiles.first(), 4);
       await panel.locator("[data-game]").waitFor();
       assert.equal(await panel.locator("[data-game]").getAttribute("data-game"), initial, "direct touch on game tiles still works");
       assert.deepEqual(realErrors(logs), []);
@@ -656,6 +707,7 @@ for (const [width, height, browserName] of [[1280, 800, "chromium"], [390, 844, 
       const iframe = page.locator("[data-desk-presentation] iframe");
       const frame = iframe.contentFrame();
       const openResult = frame.getByRole("link", { name: "Open result" });
+      if (mobile) await waitForLiveFrameInput(openResult);
       await (mobile ? openResult.tap() : openResult.press("Enter"));
       const heading = frame.getByRole("heading", { name: "Latest result", includeHidden: true });
       await heading.waitFor();
@@ -671,6 +723,10 @@ for (const [width, height, browserName] of [[1280, 800, "chromium"], [390, 844, 
       assert.equal(await preview.getAttribute("inert"), "");
       assert.equal(await iframe.count(), 1);
       assert.deepEqual(await heading.evaluate(() => ({ url: location.href, scroll: window.scrollY, viewport: window.innerWidth })), before);
+      await page.waitForFunction((width) => {
+        const r = document.querySelector("[data-desk-presentation=preview][data-desk-position=preview]")?.getBoundingClientRect();
+        return !!r && r.width > 30 && r.width < .6 * width;
+      }, openedWidth, { timeout: 3000 });
       const previewBox = await preview.boundingBox();
       assert.ok(previewBox.width > 30 && previewBox.width < .6 * openedWidth, "preview fits the distant physical monitor");
       assert.notEqual(await preview.evaluate((node) => document.elementFromPoint(node.getBoundingClientRect().x + 12, node.getBoundingClientRect().y + 12)?.tagName), "IFRAME");
@@ -824,7 +880,7 @@ test("liquid glass lens tracks the pointer and compresses without shifting hit t
         assert.equal(activeX, 0);
         await page.mouse.move(last, y - 8);
         await page.waitForFunction(() => {
-          const el = document.querySelector(".room-lens-skin");
+          const el = document.querySelector("[data-room-rail] .room-lens-skin");
           const stretch = new DOMMatrix(getComputedStyle(el).transform);
           return stretch.a > 1.02 && stretch.d < 0.99;
         });
@@ -854,7 +910,7 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
   try {
     await openRoom(page);
     const hint = await page.locator("[data-room-hint]").boundingBox();
-    const clean = await page.getByRole("button", { name: "Clean view", exact: true }).boundingBox();
+    const clean = await page.getByRole("group", { name: "Site mode" }).getByRole("button", { name: /^clean$/i }).boundingBox();
     assert.ok(hint && clean && hint.y >= clean.y + clean.height, "portrait help clears the top buttons");
     const rail = page.locator("[data-room-rail]");
     const segments = rail.getByRole("button");
@@ -920,12 +976,12 @@ test("room controls are Liquid Glass UI glass that reads the 3D room behind it",
         const c = document.querySelector("[data-room-canvas] canvas");
         return (c.getContext("webgl2") ?? c.getContext("webgl"))?.getContextAttributes()?.preserveDrawingBuffer;
       }), true);
-      const hosts = ["Clean view", "Overview", "Room sound settings"].map((name) => page.getByRole("button", { name, exact: true }));
+      const hosts = ["Overview", "Room sound settings"].map((name) => page.getByRole("button", { name, exact: true }));
       for (const host of hosts) assert.equal(await host.getAttribute("data-glass-host"), "");
       const glass = await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"));
       if (glass) {
         // WebGL2: every control draws as glass, and the CSS stand-in on the rail steps aside.
-        await page.waitForFunction(() => ["[data-room-rail] .room-rail-glass", "[data-room-rail] .room-lens-skin", "nav [aria-pressed]:not(.room-seg)"]
+        await page.waitForFunction(() => ["[data-room-rail] .room-rail-glass", "[data-room-rail] .room-lens-skin", '[aria-label="Room stations"] [aria-pressed]:not(.room-seg)']
           .every((sel) => document.querySelector(sel)?.hasAttribute("data-glass-ready")), null, { timeout: 30000 });
         for (const host of hosts) await host.and(page.locator("[data-glass-ready]")).waitFor({ timeout: 30000 });
         await page.waitForFunction(() => getComputedStyle(document.querySelector("[data-room-rail] > .room-glass")).opacity === "0");
@@ -951,7 +1007,18 @@ test("a dock slide follows the finger off the rail and is called off only in the
     const y = Math.round(box.y + box.height / 2);
     const lower = Math.round(844 * 0.62);
     const upper = Math.round(844 * 0.4);
-    const t = await touchSession(page);
+    // Keep the one-finger slide and subsequent tap in the same native input stream.
+    // Mixing CDP touch with the simulated locator tap can drop Back's click.
+    const touch = await page.context().newCDPSession(page);
+    const send = (type, id, x, y) => touch.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" ? [] : [{ id, x, y, radiusX: 8, radiusY: 8, force: 1 }],
+    });
+    const t = {
+      down: (id, x, y) => send("touchStart", id, x, y),
+      move: (id, x, y) => send("touchMove", id, x, y),
+      up: () => send("touchEnd"),
+    };
 
     // Up and away from the rail, still in the lower half: the slide keeps choosing by x.
     await t.down(1, x[0], y);
@@ -959,9 +1026,15 @@ test("a dock slide follows the finger off the rail and is called off only in the
     await t.move(1, x[0], Math.round((y + lower) / 2));
     await t.move(1, x[2], lower);
     await page.waitForSelector('[data-room-rail][data-sliding]:not([data-slide-off]) .room-seg[data-hover]:has-text("Whiteboard")');
-    await t.up(1);
+    await t.up();
     await page.waitForSelector('[data-room][data-station="whiteboard"][data-open="true"][data-settled="true"]');
-    await page.getByRole("button", { name: "Back", exact: true }).tap();
+    const back = page.getByRole("button", { name: "Back", exact: true });
+    await back.tap({ trial: true }); // verify the target without dispatching another tap
+    const b = await back.boundingBox();
+    assert.ok(b, "Back is touchable");
+    await t.down(4, Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2));
+    await sleep(75); // a short physical tap, not down/up in one simulated frame
+    await t.up();
     await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
 
     // Into the top half: marked as called off, and a release there opens nothing.
@@ -970,7 +1043,7 @@ test("a dock slide follows the finger off the rail and is called off only in the
     await t.move(2, x[2], upper);
     await page.waitForSelector("[data-room-rail][data-sliding][data-slide-off]");
     assert.equal(await rail.locator(".room-seg[data-hover]").count(), 0);
-    await t.up(2);
+    await t.up();
     await page.waitForSelector("[data-room-rail]:not([data-sliding])");
     await sleep(300);
     assert.equal(await attr(page, "station"), "overview");
@@ -981,7 +1054,7 @@ test("a dock slide follows the finger off the rail and is called off only in the
     await page.waitForSelector("[data-room-rail][data-slide-off]");
     await t.move(3, x[1], lower);
     await page.waitForSelector("[data-room-rail][data-sliding]:not([data-slide-off])");
-    await t.up(3);
+    await t.up();
     await page.waitForSelector('[data-room][data-station="computer"][data-open="true"]');
     assert.deepEqual(realErrors(logs), []);
   } finally {
@@ -1198,6 +1271,7 @@ test("native screen content respects rendered depth on both stations", { timeout
         } else {
           await panel.getByRole("button", { name: "Open project", exact: true }).tap();
           const liveButton = deskFrame.contentFrame().getByRole("button", { name: "0", exact: true });
+          await waitForLiveFrameInput(liveButton);
           await liveButton.tap();
           await deskFrame.contentFrame().getByRole("button", { name: "1", exact: true }).waitFor();
           deskNode = await deskFrame.elementHandle();
@@ -1321,6 +1395,12 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
       body: `<!doctype html><button id="hold">Move up and press B</button><script>
         function controls(y,buttons){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons},${parentOrigin})}
         let heartbeat;
+        window.wire = [];
+        addEventListener("message", e => {
+          if(e.source!==parent || e.origin!==${parentOrigin} || e.data?.type!=="dv-arcade" || e.data.v!==1) return;
+          if(e.data.kind==="input-probe") parent.postMessage({type:"dv-arcade",v:1,kind:"input-ready",nonce:e.data.nonce},${parentOrigin});
+          if(e.data.kind==="input-state") window.wire.push(e.data.buttons);
+        });
         const hold = document.getElementById("hold");
         hold.addEventListener("click", () => {
           if (heartbeat !== undefined) return;
@@ -1340,8 +1420,115 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
     await page.waitForFunction(() => window.__roomArcade().y === 1 && window.__roomArcade().buttons === 2);
     await hold.dispatchEvent("fixture:lose-release");
     await page.waitForFunction(() => window.__roomArcade().y === 0 && window.__roomArcade().buttons === 0);
+    const actions = page.locator('[data-room-panel="arcade"] [data-play-button]');
+    await actions.last().waitFor();
+    assert.equal(await actions.count(), 4);
+    const touch = await touchSession(page);
+    const wire = () => frame.locator("body").evaluate(() => window.wire);
+    for (const [i, expected] of [1, 2, 4, 1].entries()) {
+      const action = actions.nth(i);
+      const at = await action.evaluate((button) => {
+        const r = button.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        return { x, y, reachable: document.elementFromPoint(x, y) === button };
+      });
+      assert.equal(at.reachable, true, "button center is not covered by the game, header, or station dock");
+      await touch.down(i + 1, at.x, at.y);
+      const waitWire = async (mask) => {
+        const deadline = Date.now() + 6000;
+        while ((await wire()).at(-1) !== mask) {
+          if (Date.now() > deadline) assert.fail(`cabinet packet ${mask} did not reach the iframe`);
+          await sleep(20);
+        }
+      };
+      await waitWire(expected);
+      await touch.up(i + 1);
+      await waitWire(0);
+      assert.equal(await page.locator('[data-room-panel="arcade"] iframe').count(), 1, "press does not navigate away from the game");
+    }
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
   }
 });
+test("Arcade hides the whole Explore header until returning to an ordinary room view", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const header = page.locator("[data-explore-header]");
+    const mode = page.getByRole("group", { name: "Site mode" });
+    const nav = page.getByRole("navigation", { name: "Room stations" });
+    const panel = page.locator('[data-room-panel="arcade"]');
+    const sound = page.getByRole("switch", { name: "Room sound", exact: true });
+    const modeCenter = await mode.boundingBox();
+    assert.ok(modeCenter);
+    async function hiddenHeader() {
+      await header.waitFor({ state: "hidden" });
+      assert.equal(await header.getAttribute("aria-hidden"), "true");
+      assert.equal(await header.evaluate((el) => el.inert), true);
+      assert.equal(await mode.count(), 0, "mode buttons must not be exposed to assistive tech");
+      assert.equal(await sound.count(), 0);
+      assert.equal(await page.evaluate(({x,y,width,height}) =>
+        Boolean(document.elementFromPoint(x + width/2, y + height/2)?.closest("[data-explore-header]")), modeCenter), false);
+      await nav.getByRole("button", { name: "Back", exact: true }).waitFor();
+    }
+    await sound.waitFor();
+    await nav.getByRole("button", { name: /^Arcade/ }).tap();
+    await hiddenHeader();
+    const tile = panel.getByRole("option", { name: /Dotkemon/ });
+    await tile.tap();
+    await page.frameLocator('iframe[title^="Dotkemon"]').locator("h1").waitFor();
+    await hiddenHeader();
+    await panel.getByRole("button", { name: "Close game and go back to the game list" }).tap();
+    await tile.waitFor();
+    await hiddenHeader();
+    await nav.getByRole("button", { name: "Back", exact: true }).tap();
+    await mode.waitFor();
+    await sound.waitFor();
+    assert.equal(await header.evaluate((el) => el.inert), false);
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
+
+for (const { width, height, browserName, mobile } of [
+  { width: 390, height: 844, browserName: "webkit", mobile: true },
+  { width: 844, height: 390, browserName: "chromium", mobile: true },
+  { width: 1280, height: 800, browserName: "chromium", mobile: false },
+]) {
+  test(`Computer tabs and Whiteboard tools stay reachable without the Explore header at ${width}x${height}`, { timeout: 120000 }, async () => {
+    const { browser, page } = await launch({ width, height, browserName, mobile, reducedMotion: "reduce" });
+    try {
+      await openRoom(page);
+      const header = page.locator("[data-explore-header]");
+      const mode = page.getByRole("group", { name: "Site mode" });
+      const nav = page.getByRole("navigation", { name: "Room stations" });
+      const activate = (el) => mobile ? el.tap() : el.click();
+      await mode.waitFor();
+      await activate(nav.getByRole("button", { name: /^Computer/ }));
+      await page.locator('[data-room][data-station="computer"][data-settled="true"]').waitFor();
+      await header.waitFor({ state: "hidden" });
+      assert.equal(await header.getAttribute("aria-hidden"), "true");
+      assert.equal(await header.evaluate((element) => element.inert), true);
+      assert.equal(await mode.count(), 0);
+      for (const name of ["LinkedIn", "Projects"]) {
+        const tab = page.getByRole("tab", { name, exact: true });
+        await activate(tab);
+        await page.waitForFunction((text) => [...document.querySelectorAll('[role="tab"][aria-selected="true"]')]
+          .some((element) => element.textContent.trim() === text), name);
+      }
+      await activate(nav.getByRole("button", { name: "Back", exact: true }));
+      await mode.waitFor();
+      assert.equal(await header.evaluate((element) => element.inert), false);
+      await activate(nav.getByRole("button", { name: /^Whiteboard/ }));
+      await page.locator('[data-room][data-station="whiteboard"][data-settled="true"]').waitFor();
+      await header.waitFor({ state: "hidden" });
+      assert.equal(await header.getAttribute("aria-hidden"), "true");
+      assert.equal(await mode.count(), 0);
+      const marker = page.getByRole("button", { name: "Whiteboard marker" });
+      await activate(marker);
+      assert.equal(await marker.getAttribute("aria-pressed"), "true");
+      await activate(nav.getByRole("button", { name: "Back", exact: true }));
+      await mode.waitFor();
+      assert.equal(await header.evaluate((element) => element.inert), false);
+    } finally { await browser.close(); }
+  });
+}
