@@ -35,7 +35,8 @@ test("pulling down every lamp starts the disco, reduced motion holds it still, a
     for (const [i, id] of LAMP_IDS.entries()) {
       const home = await at(page, id);
       console.log("[disco] drag", id, home);
-      await drag(page, [home[0], home[1] + 8], [0, 265], { steps: 21, hold: 2700 });
+      // Keep the real held pull, but avoid redundant input round trips on software WebGL.
+      await drag(page, [home[0], home[1] + 8], [0, 265], { steps: 8, hold: 2700 });
       await page.waitForFunction(([id, home]) => window.__roomScreenOf(id)?.[1] > home[1] + 140, [id, home], { timeout: 25000 });
       console.log("[disco] lamp displaced", id);
       if (i < 2) { assert.equal(await party.count(), 0); assert.equal(musicRequests, 0); }
