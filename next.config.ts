@@ -72,7 +72,6 @@ const nextConfig: NextConfig = {
       },
       ...(poseidonStage ? [{
         source: "/",
-        has: [{ type: "query" as const, key: "arcade-preview", value: "poseidon" }],
         headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy(true) }],
       }] : []),
     ];

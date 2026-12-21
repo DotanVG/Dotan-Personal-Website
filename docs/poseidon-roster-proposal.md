@@ -1,27 +1,9 @@
-# Proposed second phase: arcade roster and computer placement
-Do not push, merge or deploy this proposal until Phase 1 Poseidon controls are verified
-against the real canonical staging URL, including on iPhone when available.
-This draft previews the requested arrangement at the **same exact opt-in staging URL** only.
+# Staging arcade and computer roster
 
-- The arcade keeps four positions: Poseidon takes Orbital's original third slot with
-  its existing local poster, vocabulary and keyboard/joystick navigation stay native.
-- The ordinary roster before phase 2, other previews and production remain unchanged.
-- Orbital’s already-existing project card becomes a playable computer card, not a duplicate
-  arcade tile. Its normal game URL opens without the arcade shortcut and grants pointer lock
-  only for that known game iframe. Other computer cards stay unchanged.
-- Poseidon’s off-site project row is hidden from the computer in the opt-in draft to avoid
-  duplicate placements. The Clean/portfolio page and Orbital wall art are untouched.
+Only the canonical protected website staging deployment with ROOM_POSEIDON_STAGING=1 switches its normal four-tile Arcade roster: Poseidon takes Orbital's slot and uses Dotan's existing game art. The previous query URL remains valid, but a query is not needed. This adds the exact standalone Poseidon and Godot Whack origins to the root staging response only; production, other branches, and non-root routes keep their existing CSP and project lists.
 
-Preview acceptance: open the opt-in URL on canonical site staging, confirm exactly four
-cabinet tiles and no Orbital tile, select Poseidon via cabinet joystick/buttons, and repeat
-Z/right/X hold-and-release and teardown. Check previewed cabinet and computer art match.
-Go to Computer → Projects → Orbital Breach → Open project; confirm the actual game's default
-menu is embedded, keyboard/mouse and pointer lock in desktop Chromium, native touch layout
-in WebKit/iPhone and working fullscreen/new-tab fallbacks. Verify Metadata Fetcher still opens.
-Check ordinary staging without the query separately to confirm it has not changed.
-A later release for the default roster requires intentionally removing the opt-in gating,
-explicitly configuring the intended parent origins on both sides, and rerunning regression gates.
+Computer → Projects opens normal Orbital Breach (no arcade flag) and the Godot Whack-A-Meteor browser edition as distinct playable frames. Other computer projects are unchanged. The old Unity Whack listing and duplicated Poseidon itch listing are omitted in this staging roster.
 
-Infiniturtle isn't included. Only use an owner-authorized complete PICO-8 web export
-or cart plus authorized exporter, and test actual controls in the same isolated setup
-before choosing a slot.
+Four physical buttons are rendered for supported game bridges. Poseidon sends separate bits for Z, X, Z, X; the wrapper folds and boots the first nonzero press. Count Dawn and BeatEmPie fold button four into the primary action while preserving separate physical feedback. Releasing one held alias does not drop the logical action while the other stays down. Dotkemon needs its own receiving cabinet bridge; the site must not display nonfunctional external controls.
+
+Verify in canonical staging: four titled tiles and correct thumbnail; first Poseidon cabinet press boots the cartridge; then Z/X and aliases work; Close and Back work; Orbital and Godot Whack open inside the computer. Verify the current production roster/headers remain unchanged.

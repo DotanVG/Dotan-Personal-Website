@@ -29,7 +29,7 @@ import { createCabinetSender } from "./cabinetSender";
 import type { ArcadeInput } from "./arcadeInput";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
 import { cancelPointerClaim, pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
-import { frameUrl, roomCabinetActions, roomPlayerUrl } from "@/content/room-embed";
+import { frameUrl, roomCabinetActions, roomCabinetWireButtons, roomPlayerUrl } from "@/content/room-embed";
 
 const hand = Caveat({ subsets: ["latin"], weight: ["500", "700"], display: "swap" });
 
@@ -898,9 +898,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   }, []);
 
   const controlGame = useCallback((input: ArcadeInput) => {
-    cabinetSender.current?.update(input);
+    if (arcadeGame) cabinetSender.current?.update({ ...input, buttons: roomCabinetWireButtons(arcadeGame.url, input.buttons) });
     setArcade(input);
-  }, [setArcade]);
+  }, [arcadeGame, setArcade]);
 
   // The cabinet mirrors the running game's input, reported by the game's arcade bridge.
   // Only the open game's own frame (by origin and window) is listened to.

@@ -1,6 +1,6 @@
 // Public game embeds are the default in every environment. Protected deployment previews
 // cannot be framed reliably; an explicitly enabled Preview build can use vetted alternatives.
-import { POSEIDON_STAGE_PLAYER } from "./poseidon-stage";
+import { POSEIDON_STAGE_PLAYER, WHACK_GODOT_PLAYER } from "./poseidon-stage";
 
 const teamSuffix = "-dotanvgs-projects.vercel.app";
 const overrides = () => ({
@@ -26,14 +26,20 @@ export function frameUrl(publicUrl: string, buildEnvironment = process.env.NEXT_
   return u.href;
 }
 
-const cabinetLabels = new Map<string, readonly [string, string, string]>([
-  [POSEIDON_STAGE_PLAYER, ["Start / Z", "Charge / X", ""]],
-  ["https://count-dawn.vercel.app/", ["Strike", "Dash", "Ultimate"]],
-  ["https://beat-em-pie.vercel.app/", ["Play / drop pie", "Dash", "Cycle pie"]],
+const cabinetLabels = new Map<string, readonly [string, string, string, string]>([
+  [POSEIDON_STAGE_PLAYER, ["Start / Z", "Charge / X", "Start / Z (button 3)", "Charge / X (button 4)"]],
+  ["https://count-dawn.vercel.app/", ["Strike", "Dash", "Ultimate", "Strike (button 4)"]],
+  ["https://beat-em-pie.vercel.app/", ["Play / drop pie", "Dash", "Cycle pie", "Play / drop pie (button 4)"]],
 ]);
 
 export function roomCabinetActions(publicUrl: string) {
   return cabinetLabels.get(publicUrl);
+}
+
+/** Preserve physical bits for feedback and fold aliases only for the receiving game. */
+export function roomCabinetWireButtons(publicUrl: string, physical: number): number {
+  if (publicUrl === POSEIDON_STAGE_PLAYER) return physical;
+  return (physical & 7) | ((physical & 8) >>> 3);
 }
 
 /** Only the cabinet launches supported arcade modes; normal links stay canonical. */
@@ -58,5 +64,5 @@ export const roomPublicUrls = [
 
 export const roomFrameOrigins = (buildEnvironment?: string, poseidonStage = false) => [...new Set([
   ...roomPublicUrls.flatMap((url) => [new URL(url).origin, new URL(frameUrl(url, buildEnvironment)).origin]),
-  ...(buildEnvironment === "preview" && poseidonStage ? [new URL(POSEIDON_STAGE_PLAYER).origin] : []),
+  ...(buildEnvironment === "preview" && poseidonStage ? [new URL(POSEIDON_STAGE_PLAYER).origin, new URL(WHACK_GODOT_PLAYER).origin] : []),
 ])];

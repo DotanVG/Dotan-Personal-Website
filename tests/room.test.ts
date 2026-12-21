@@ -306,7 +306,7 @@ test("supported games get cabinet launch modes, without broadening allowed origi
   const beatEmPie = "https://beat-em-pie.vercel.app/";
   assert.equal(roomPlayerUrl(beatEmPie, "production"), beatEmPie + "?cabinet=1");
   assert.equal(frameUrl(beatEmPie, "production"), beatEmPie);
-  assert.deepEqual(roomCabinetActions(beatEmPie), ["Play / drop pie", "Dash", "Cycle pie"]);
+  assert.deepEqual(roomCabinetActions(beatEmPie), ["Play / drop pie", "Dash", "Cycle pie", "Play / drop pie (button 4)"]);
   assert.equal(roomCabinetActions(orbital), undefined);
   for (const item of [...games, ...deskProjects].filter(({ url }) => url !== orbital && url !== countDawn && url !== beatEmPie)) {
     assert.equal(roomPlayerUrl(item.url, "production"), item.url);

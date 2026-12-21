@@ -13,7 +13,7 @@ function target(i: number): CSSProperties {
   };
 }
 
-export function ArcadePlayControls({ input, actionLabels }: { input: (value: ArcadeInput) => void; actionLabels: readonly [string, string, string] }) {
+export function ArcadePlayControls({ input, actionLabels }: { input: (value: ArcadeInput) => void; actionLabels: readonly [string, string, string, string] }) {
   const stick = useRef<{ id: number; x: number; y: number } | null>(null);
   const buttons = useRef(new Map<number, number>());
   const axes = useRef({ x: 0, y: 0 });
@@ -76,8 +76,8 @@ export function ArcadePlayControls({ input, actionLabels }: { input: (value: Arc
         onKeyUp={(e) => { if (keys.current.delete(e.key)) publish(); }}
         onBlur={() => { keys.current.clear(); publish(); }}
       />
-      {actionLabels.map((label, i) => label ? (
-        <button key={label} type="button" data-play-button={i + 1} className={targetClass} style={target(i + 1)}
+      {actionLabels.map((label, i) => (
+        <button key={i} type="button" data-play-button={i + 1} className={targetClass} style={target(i + 1)}
           aria-label={label} title={label}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
@@ -89,7 +89,7 @@ export function ArcadePlayControls({ input, actionLabels }: { input: (value: Arc
           onPointerUp={buttonEnd} onPointerCancel={buttonEnd} onLostPointerCapture={buttonEnd}
           onClick={(e) => { if (e.detail === 0) { publish(1 << i); publish(); } }}
         />
-      ) : null)}
+      ))}
     </div>
   );
 }

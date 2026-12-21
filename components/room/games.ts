@@ -1,5 +1,5 @@
 import { roomPublicUrls } from "@/content/room-embed";
-import { ORBITAL_ROOM_PLAYER, POSEIDON_ITCH_PAGE, POSEIDON_STAGE_PLAYER } from "@/content/poseidon-stage";
+import { ORBITAL_ROOM_PLAYER, POSEIDON_ITCH_PAGE, POSEIDON_STAGE_PLAYER, WHACK_GODOT_PLAYER } from "@/content/poseidon-stage";
 import { roomProjects, selectedProjects } from "@/content/selected-projects";
 import { selectedProjectImages, type SelectedProjectImage } from "@/content/selected-project-images";
 import type { Controls } from "./arcadeInput";
@@ -34,7 +34,7 @@ const poseidonGame: Game = {
 };
 const poseidonRoster = games.map((g) => g.url === ORBITAL_ROOM_PLAYER ? poseidonGame : g);
 
-/** Review-only roster. Regular arcade and prod are unchanged until a later release. */
+/** The regular roster switches only on the flagged canonical staging site. */
 export const roomPickerGames = (preview: boolean) => preview ? poseidonRoster : games;
 
 export const GAME_ORIGINS = games.map((g) => new URL(g.url).origin);
@@ -43,7 +43,17 @@ export const GAME_ORIGINS = games.map((g) => new URL(g.url).origin);
 export const deskProjects = selectedProjects.filter((p) => !games.some((g) => g.url === p.url));
 
 /** More public work on the computer. Their hosts refuse iframes, so these open in a new tab. */
-const poseidonDeskProjects = selectedProjects.filter((p) => !poseidonRoster.some((g) => g.url === p.url));
+const whackGodot = {
+  title: "Whack-A-Meteor",
+  description: "The rebuilt Godot browser edition: a space shooter with a 15-stage campaign, bosses, and a skill tree.",
+  tags: ["Godot", "Browser game"],
+  url: WHACK_GODOT_PLAYER,
+  role: "Game development",
+};
+const poseidonDeskProjects: (Omit<(typeof selectedProjects)[number], "sourceUrl" | "schemaType"> & { sourceUrl?: string })[] = [
+  ...selectedProjects.filter((p) => !poseidonRoster.some((g) => g.url === p.url)),
+  whackGodot,
+];
 export const roomDeskProjects = (preview: boolean) => preview ? poseidonDeskProjects : deskProjects;
 
 export const deskLinks = roomProjects.filter((p) => !games.some((g) => g.url === p.url));
