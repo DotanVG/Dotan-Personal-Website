@@ -1420,7 +1420,7 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
     await page.waitForFunction(() => window.__roomArcade().y === 1 && window.__roomArcade().buttons === 2);
     await hold.dispatchEvent("fixture:lose-release");
     await page.waitForFunction(() => window.__roomArcade().y === 0 && window.__roomArcade().buttons === 0);
-    const actions = page.locator('[data-room-panel="arcade"] [data-play-button]');
+    const actions = page.locator('[data-room-panel="arcade"] [data-cabinet-connected="true"] [data-play-button]');
     await actions.last().waitFor();
     assert.equal(await actions.count(), 4);
     const touch = await touchSession(page);

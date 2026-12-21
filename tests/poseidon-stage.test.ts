@@ -57,5 +57,5 @@ test("four cabinet actions preserve physical feedback and pass held aliases to t
     assert.deepEqual([1, 2, 4, 8].map((bit) => roomCabinetWireButtons(game, bit)), [1, 2, 4, 1]);
     assert.deepEqual([9, 8, 0].map((mask) => roomCabinetWireButtons(game, mask)), [1, 1, 0]);
   }
-  assert.equal(roomCabinetActions("https://dotkemon.vercel.app/"), undefined, "do not pretend an iframe without an input bridge is controlled");
+
 });

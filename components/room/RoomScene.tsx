@@ -265,9 +265,14 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
     if (embedded) invalidate();
   }, [size.width, size.height, embedded, modeControl, station, invalidate, playControls]);
   useLayoutEffect(() => {
+    const element = panel.current;
+    element?.style.removeProperty("--cabinet-play-visible");
     if (!playControls && useRoom.getState().arcadeGutters) useRoom.setState({ arcadeGutters: false });
-    return () => { if (playControls && useRoom.getState().arcadeGutters) useRoom.setState({ arcadeGutters: false }); };
-  }, [playControls]);
+    return () => {
+      element?.style.removeProperty("--cabinet-play-visible");
+      if (playControls && useRoom.getState().arcadeGutters) useRoom.setState({ arcadeGutters: false });
+    };
+  }, [panel, playControls]);
   useFrame(({ camera, size }) => {
     const el = panel.current;
     if (!el || !station) return;
@@ -342,7 +347,7 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
         el.style.setProperty(`--cabinet-y-${i}`, `${y}px`);
       }
       el.style.setProperty("--cabinet-button-size", `${gutter?.button ?? minGap}px`);
-      el.style.setProperty("--cabinet-controls-visible", "visible");
+      el.style.setProperty(playControls ? "--cabinet-play-visible" : "--cabinet-controls-visible", "visible");
     }
   });
   return station === "arcade" ? <ScreenAperture mesh={aperture} /> : null;
@@ -471,11 +476,14 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const [arcadeGame, setArcadeGame] = useState<Game | null>(null);
   const arcadeLifecycle = useRef<ReturnType<typeof createArcadeLifecycle> | null>(null);
   const cabinetSender = useRef<ReturnType<typeof createCabinetSender> | null>(null);
+  const localCabinet = useRef<ArcadeInput>(IDLE);
   const [cabinetReady, setCabinetReady] = useState(false);
   const [arcadeSuspended, setArcadeSuspended] = useState(false);
   const pendingArcadeExit = useRef<object | null>(null);
   const stopArcade = useCallback(() => {
     pendingArcadeExit.current = null;
+    localCabinet.current = IDLE;
+    useRoom.getState().setArcade(IDLE);
     cabinetSender.current?.dispose();
     cabinetSender.current = null;
     setCabinetReady(false);
@@ -845,7 +853,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const showPanel = open && station !== null && settled;
   const deskActive = showPanel && station === "computer";
   const arcadeActive = showPanel && station === "arcade";
-  const cabinetActions = arcadeGame && roomCabinetActions(arcadeGame.url);
+  const cabinetActions = arcadeGame && cabinetReady ? roomCabinetActions(arcadeGame.url) : undefined;
   const bindArcade = useCallback((frame: HTMLIFrameElement) => {
     // A paused iframe navigating off-screen no longer has its trusted pause state.
     if (stationRef.current !== "arcade") { stopArcade(); return; }
@@ -854,7 +862,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     setCabinetReady(false);
     const target = frame.contentWindow;
     if (!target) { stopArcade(); return; }
-    if (arcadeGame && roomCabinetActions(arcadeGame.url) && frame.src === roomPlayerUrl(arcadeGame.url)) {
+    if (arcadeGame && roomCabinetActions(arcadeGame.url, frame.src) && frame.src === roomPlayerUrl(arcadeGame.url)) {
       cabinetSender.current = createCabinetSender(target, new URL(frame.src).origin, crypto.randomUUID(), () => setCabinetReady(true));
     }
     if (!supportsOffscreenLifecycle(frame.src)) return;
@@ -908,6 +916,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   }, []);
 
   const controlGame = useCallback((input: ArcadeInput) => {
+    localCabinet.current = input;
     if (arcadeGame) cabinetSender.current?.update({ ...input, buttons: roomCabinetWireButtons(arcadeGame.url, input.buttons) });
     setArcade(input);
   }, [arcadeGame, setArcade]);
@@ -917,20 +926,21 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   useEffect(() => {
     if (station !== "arcade" || !game) return;
     const mapper = createMapper(game.controls ?? "keys");
+    const hasLocalInput = () => { const { x, y, buttons } = localCabinet.current; return Boolean(x || y || buttons); };
     const origins = new Set([new URL(game.url).origin, new URL(frameUrl(game.url)).origin]);
     const onMessage = (e: MessageEvent) => {
       if (!origins.has(e.origin)) return;
       const frame = arcadePanel.current?.querySelector("iframe");
       if (!frame || e.source !== frame.contentWindow) return;
       const m = parseBridgeMessage(e.data);
-      if (m && !cabinetSender.current?.isHeld()) setArcade(mapper.feed(m));
+      if (m && !hasLocalInput()) setArcade(mapper.feed(m));
     };
     let raf = 0;
     let last = performance.now();
     const tick = (now: number) => {
       const next = mapper.decay((now - last) / 1000);
       last = now;
-      if (next && !cabinetSender.current?.isHeld()) setArcade(next);
+      if (next && !hasLocalInput()) setArcade(next);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -1074,7 +1084,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         >
           <CameraRig station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
-          <PanelTracker station={arcadeActive && !scrubStation ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} playControls={cabinetReady} embedded={!!arcadeGame} modeControl={modeControl} />
+          <PanelTracker station={arcadeActive && !scrubStation ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} playControls={arcadeActive && !!arcadeGame && !scrubStation} embedded={!!arcadeGame} modeControl={modeControl} />
           <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} modeControl={modeControl} />
           <DeskMonitorTracker active={deskInteractive} unlocked={deskUnlocked} visible={!arcadeActive} panel={deskPanel} />
           <ScreenDepthInput active={depthInputActive} input={depthInput} />
@@ -1113,7 +1123,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           {arcadeGame ? (
             <>
               <EmbedPlayer item={arcadeGame} isGame onClose={stopArcade} onFrameLoad={bindArcade} />
-              {arcadeActive && cabinetReady && cabinetActions && !scrubStation && <ArcadePlayControls input={controlGame} actionLabels={cabinetActions} />}
+              {arcadeActive && !scrubStation && <ArcadePlayControls input={controlGame} actionLabels={cabinetActions} />}
             </>
           ) : (
             <ArcadePanel onPick={(g) => { setArcadeGame(g); trackEvent("room_game", { game: g.title }); }} />

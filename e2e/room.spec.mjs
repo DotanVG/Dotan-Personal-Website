@@ -45,7 +45,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     await panel.getByRole("option", { name: /Dotkemon/ }).click();
     const frame = page.locator('iframe[title^="Dotkemon"]');
     await frame.waitFor();
-    assert.equal(await frame.getAttribute("src"), "https://dotkemon.vercel.app/");
+    assert.equal(await frame.getAttribute("src"), "https://dotkemon.vercel.app/?arcade=1");
     assert.match(await frame.getAttribute("sandbox"), /allow-scripts/);
     await page.getByRole("button", { name: "Fullscreen" }).waitFor();
     await page.keyboard.press("Escape");
