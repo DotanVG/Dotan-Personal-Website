@@ -1011,6 +1011,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   }, [resetShown, reduced]);
   const glow = !dragging && hovered && !(open && station === hovered) ? hovered : null;
 
+  const headerObscuresStation = station !== null;
+
   return (
     <div
       className="fixed inset-0 z-10 h-dvh w-full select-none overflow-hidden bg-[#0b0908] text-white"
@@ -1148,12 +1150,12 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         )}
       </div>
 
-      {/* Keep the top inset measurement stable while the cabinet owns the screen. */}
+      {/* Keep the top inset measurement stable while a station owns the screen. */}
       <header
         data-explore-header
-        aria-hidden={station === "arcade" || undefined}
-        inert={station === "arcade"}
-        className={cn("pointer-events-none absolute inset-x-0 top-0 z-30 border-b border-transparent", station === "arcade" && "invisible")}
+        aria-hidden={headerObscuresStation || undefined}
+        inert={headerObscuresStation}
+        className={cn("pointer-events-none absolute inset-x-0 top-0 z-30 border-b border-transparent", headerObscuresStation && "invisible")}
       >
         <SiteHeaderRow explore modeRef={modeControl}
           utility={<RoomAudio shown={station === null && ready} discoActive={discoActive} />}

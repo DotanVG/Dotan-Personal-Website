@@ -1733,9 +1733,50 @@ test("Arcade hides the whole Explore header until returning to an ordinary room 
     await mode.waitFor();
     await sound.waitFor();
     assert.equal(await header.evaluate((el) => el.inert), false);
-    await nav.getByRole("button", { name: /^Computer/ }).tap();
-    await page.locator('[data-room][data-station="computer"]').waitFor();
-    await mode.waitFor();
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
+
+for (const { width, height, browserName, mobile } of [
+  { width: 390, height: 844, browserName: "webkit", mobile: true },
+  { width: 844, height: 390, browserName: "chromium", mobile: true },
+  { width: 1280, height: 800, browserName: "chromium", mobile: false },
+]) {
+  test(`Computer tabs and Whiteboard tools stay reachable without the Explore header at ${width}x${height}`, { timeout: 120000 }, async () => {
+    const { browser, page } = await launch({ width, height, browserName, mobile, reducedMotion: "reduce" });
+    try {
+      await openRoom(page);
+      const header = page.locator("[data-explore-header]");
+      const mode = page.getByRole("group", { name: "Site mode" });
+      const nav = page.getByRole("navigation", { name: "Room stations" });
+      const activate = (el) => mobile ? el.tap() : el.click();
+      await mode.waitFor();
+      await activate(nav.getByRole("button", { name: /^Computer/ }));
+      await page.locator('[data-room][data-station="computer"][data-settled="true"]').waitFor();
+      await header.waitFor({ state: "hidden" });
+      assert.equal(await header.getAttribute("aria-hidden"), "true");
+      assert.equal(await header.evaluate((element) => element.inert), true);
+      assert.equal(await mode.count(), 0);
+      for (const name of ["LinkedIn", "Projects"]) {
+        const tab = page.getByRole("tab", { name, exact: true });
+        await activate(tab);
+        await page.waitForFunction((text) => [...document.querySelectorAll('[role="tab"][aria-selected="true"]')]
+          .some((element) => element.textContent.trim() === text), name);
+      }
+      await activate(nav.getByRole("button", { name: "Back", exact: true }));
+      await mode.waitFor();
+      assert.equal(await header.evaluate((element) => element.inert), false);
+      await activate(nav.getByRole("button", { name: /^Whiteboard/ }));
+      await page.locator('[data-room][data-station="whiteboard"][data-settled="true"]').waitFor();
+      await header.waitFor({ state: "hidden" });
+      assert.equal(await header.getAttribute("aria-hidden"), "true");
+      assert.equal(await mode.count(), 0);
+      const marker = page.getByRole("button", { name: "Whiteboard marker" });
+      await activate(marker);
+      assert.equal(await marker.getAttribute("aria-pressed"), "true");
+      await activate(nav.getByRole("button", { name: "Back", exact: true }));
+      await mode.waitFor();
+      assert.equal(await header.evaluate((element) => element.inert), false);
+    } finally { await browser.close(); }
+  });
+}
