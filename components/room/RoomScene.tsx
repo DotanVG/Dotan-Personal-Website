@@ -1138,7 +1138,13 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         )}
       </div>
 
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-30 border-b border-transparent">
+      {/* Keep the top inset measurement stable while the cabinet owns the screen. */}
+      <header
+        data-explore-header
+        aria-hidden={station === "arcade" || undefined}
+        inert={station === "arcade"}
+        className={cn("pointer-events-none absolute inset-x-0 top-0 z-30 border-b border-transparent", station === "arcade" && "invisible")}
+      >
         <SiteHeaderRow explore modeRef={modeControl}
           utility={<RoomAudio shown={station === null && ready} discoActive={discoActive} />}
           action={

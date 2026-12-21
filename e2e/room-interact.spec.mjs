@@ -1664,3 +1664,47 @@ test("pulling down every lamp starts the disco, reduced motion holds it still, a
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
+
+
+// The cabinet owns the viewport in both its picker and game, but Back is still usable.
+test("Arcade hides the whole Explore header until returning to an ordinary room view", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const header = page.locator("[data-explore-header]");
+    const mode = page.getByRole("group", { name: "Site mode" });
+    const nav = page.getByRole("navigation", { name: "Room stations" });
+    const panel = page.locator('[data-room-panel="arcade"]');
+    const sound = page.getByRole("switch", { name: "Room sound", exact: true });
+    const modeCenter = await mode.boundingBox();
+    assert.ok(modeCenter);
+    async function hiddenHeader() {
+      await header.waitFor({ state: "hidden" });
+      assert.equal(await header.getAttribute("aria-hidden"), "true");
+      assert.equal(await header.evaluate((el) => el.inert), true);
+      assert.equal(await mode.count(), 0, "mode buttons must not be exposed to assistive tech");
+      assert.equal(await sound.count(), 0);
+      assert.equal(await page.evaluate(({x,y,width,height}) =>
+        Boolean(document.elementFromPoint(x + width/2, y + height/2)?.closest("[data-explore-header]")), modeCenter), false);
+      await nav.getByRole("button", { name: "Back", exact: true }).waitFor();
+    }
+    await sound.waitFor();
+    await nav.getByRole("button", { name: /^Arcade/ }).tap();
+    await hiddenHeader();
+    const tile = panel.getByRole("option", { name: /Dotkemon/ });
+    await tile.tap();
+    await page.frameLocator('iframe[title^="Dotkemon"]').locator("h1").waitFor();
+    await hiddenHeader();
+    await panel.getByRole("button", { name: "Close game and go back to the game list" }).tap();
+    await tile.waitFor();
+    await hiddenHeader();
+    await nav.getByRole("button", { name: "Back", exact: true }).tap();
+    await mode.waitFor();
+    await sound.waitFor();
+    assert.equal(await header.evaluate((el) => el.inert), false);
+    await nav.getByRole("button", { name: /^Computer/ }).tap();
+    await page.locator('[data-room][data-station="computer"]').waitFor();
+    await mode.waitFor();
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
