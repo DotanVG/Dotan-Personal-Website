@@ -24,7 +24,9 @@ function markerAt(page, x, y) {
   }, { x, y });
 }
 
-test("whiteboard marker stays visible while drawing, keeps three ink colors, and clears on Reset", { timeout: 240000 }, async (context) => {
+// Hosted SwiftShader can spend over 210s on the three strokes and reopening the board.
+// Leave room for the final Back → Reset → reopen sequence; per-action waits stay bounded.
+test("whiteboard marker stays visible while drawing, keeps three ink colors, and clears on Reset", { timeout: 330000 }, async (context) => {
   const started = performance.now();
   const phase = (label) => context.diagnostic(`whiteboard +${Math.round(performance.now() - started)}ms: ${label}`);
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
