@@ -1,5 +1,5 @@
 import { roomPublicUrls } from "@/content/room-embed";
-import { ORBITAL_ROOM_PLAYER, POSEIDON_ITCH_PAGE, POSEIDON_STAGE_PLAYER, WHACK_GODOT_PLAYER } from "@/content/poseidon-stage";
+import { ORBITAL_ROOM_PLAYER, POSEIDON_STAGE_PLAYER, WHACK_GODOT_PLAYER } from "@/content/poseidon-stage";
 import { roomProjects, selectedProjects } from "@/content/selected-projects";
 import { selectedProjectImages, type SelectedProjectImage } from "@/content/selected-project-images";
 import type { Controls } from "./arcadeInput";
@@ -8,7 +8,7 @@ export type Game = {
   title: string;
   url: string;
   description?: string;
-  image?: SelectedProjectImage | null;
+  image?: Omit<SelectedProjectImage, "source"> | null;
   /** How the game is played, so the cabinet's stick and buttons mirror it. */
   controls?: Controls;
 };
@@ -30,7 +30,12 @@ export const games: Game[] = roomPublicUrls.slice(0, 4).map((url) => {
 
 const poseidonGame: Game = {
   title: "Poseidon\u2019s Bubble Jam", url: POSEIDON_STAGE_PLAYER, controls: "keys",
-  image: selectedProjectImages[POSEIDON_ITCH_PAGE],
+  image: {
+    src: "/projects/poseidon-arcade-cover.webp",
+    width: 1200,
+    height: 675,
+    alt: "Pixel-art Poseidon with his golden trident under the sea",
+  },
 };
 const poseidonRoster = games.map((g) => g.url === ORBITAL_ROOM_PLAYER ? poseidonGame : g);
 

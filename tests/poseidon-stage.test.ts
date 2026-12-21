@@ -36,7 +36,8 @@ test("review-only roster keeps four slots and moves Orbital exclusively into the
   assert.equal(reviewArcade.length, 4);
   assert.equal(normalArcade[2].url, ORBITAL_ROOM_PLAYER);
   assert.equal(reviewArcade[2].url, POSEIDON_STAGE_PLAYER);
-  assert.equal(reviewArcade[2].image?.src, "/projects/poseidons-bubble-jam.webp");
+  assert.equal(reviewArcade[2].image?.src, "/projects/poseidon-arcade-cover.webp");
+  assert.equal(reviewArcade[2].image!.width / reviewArcade[2].image!.height, 16 / 9);
   assert.equal(roomDeskProjects(true).filter(({ url }) => url === WHACK_GODOT_PLAYER).length, 1);
   assert.ok(!roomDeskProjects(false).some(({ url }) => url === WHACK_GODOT_PLAYER));
   assert.deepEqual(reviewArcade.map((item, i) => i === 2 ? normalArcade[i] : item), normalArcade);
