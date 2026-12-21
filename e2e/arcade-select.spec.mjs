@@ -212,7 +212,7 @@ function deselectPaint(el) {
   };
 }
 
-test("chromium: hovered tile has no cyan border and keyboard deselect is immediate", { timeout: 180000 }, async () => {
+for (const firstRun of [0, 5]) test("chromium: hovered tile has no cyan border and keyboard deselect is immediate (runs " + (firstRun + 1) + "–" + (firstRun + 5) + ")", { timeout: 180000 }, async () => {
   const { browser, page, logs } = await launch({ browserName: "chromium", width: 1280, height: 800 });
   // Bound individual browser actions so a stuck step gives a Playwright call log.
   page.setDefaultTimeout(45_000);
@@ -299,7 +299,7 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
           samples.push({ ms, elapsed: Math.round(performance.now() - t0), index, ...paint(buttons()[index]) });
           if (samples.length === marks.length) {
             samples.sort((a, b) => a.ms - b.ms);
-            window.__deselectRun = samples;
+            window.__resolveDeselect(samples);
           }
         };
         take(0);
@@ -308,11 +308,17 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
     });
 
     const runs = [];
-    for (let run = 0; run < 10; run++) {
+    for (let run = firstRun; run < firstRun + 5; run++) {
       step = `keyboard deselect sample ${run + 1}`;
-      await page.evaluate(() => { window.__armDeselect = true; window.__deselectRun = null; });
+      await page.evaluate(() => {
+        window.__armDeselect = true;
+        window.__deselectRun = new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("No complete deselection sample within 8 seconds")), 8000);
+          window.__resolveDeselect = (samples) => { clearTimeout(timer); resolve(samples); };
+        });
+        window.__deselectRun.catch(() => {}); // evaluator consumes rejection after the real key press
+      });
       await page.keyboard.press("ArrowRight");
-      await page.waitForFunction(() => window.__deselectRun?.length === 5, null, { timeout: 8000 });
       const samples = await page.evaluate(() => window.__deselectRun);
       runs.push(samples);
       for (const sample of samples) {
@@ -322,6 +328,7 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
         assert.equal(sample.cyan, false, `run ${run} previous tile still cyan at ${sample.ms}ms (elapsed ${sample.elapsed}ms): ${JSON.stringify(sample)}`);
         assert.ok(sample.elapsed + 25 >= sample.ms, `run ${run} timer early: ${JSON.stringify(sample)}`);
       }
+      if (run === firstRun + 4) break; // no reset needed after the last measured sample
       await page.keyboard.press("ArrowLeft");
       await page.waitForFunction(() => {
         const buttons = [...document.querySelectorAll('[data-room-panel="arcade"] ul button')];
@@ -354,7 +361,7 @@ test("touch callout cannot interrupt held cabinet input without disabling text s
           if (event.data.kind === "input-probe")
             parent.postMessage({type:"dv-arcade",v:1,kind:"input-ready",nonce:event.data.nonce}, ${parentOrigin});
           if (event.data.kind === "input-state")
-            document.body.dataset.movement = Number(event.data.x) > 0.6 ? 'right' : String(event.data.x);
+            document.body.dataset.movement = event.data.x > 0.6 ? 'right' : event.data.x < -0.6 ? 'left' : String(event.data.x);
         });
       </script>`,
     }));
@@ -377,10 +384,22 @@ test("touch callout cannot interrupt held cabinet input without disabling text s
     const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
     const joy = page.locator('[data-play-joystick]');
     await joy.waitFor();
-    const box = await joy.boundingBox();
-    assert.ok(box);
     const t = await touchSession(page);
-    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });
+    const center = async () => {
+      // R3F may still project the control after mount. Trial hit testing waits
+      // out movement and checks the actual touch target instead of sampling
+      // the button rectangle as soon as CSS visibility flips.
+      await joy.tap({ trial: true, timeout: 12000 });
+      const pos = await joy.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+        return { x, y, hit: document.elementFromPoint(x, y) === el };
+      });
+      assert.equal(pos.hit, true, "joystick center must be reachable before CDP touch");
+      return pos;
+    };
+    const { x, y } = await center();
     await t.down(1, x, y);
     await t.move(1, x + 40, y);
     const movement = () => frame.locator("body").getAttribute("data-movement");
@@ -388,12 +407,13 @@ test("touch callout cannot interrupt held cabinet input without disabling text s
     // WebKit native UI isn't visible to headless Chromium; model the event it
     // can hand to the page, then verify the hold stays active; a real cancellation must still clear it.
     assert.equal(await joy.evaluate(dispatchMenu, "touch"), false);
-    await t.move(1, x + 48, y);
-    await frame.locator('body[data-movement="right"]').waitFor({ state: "attached", timeout: 8000 });
+    await t.move(1, x - 40, y);
+    await frame.locator('body[data-movement="left"]').waitFor({ state: "attached", timeout: 8000 });
     await t.up(1);
     await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });
-    await t.down(2, x, y);
-    await t.move(2, x + 40, y);
+    const next = await center();
+    await t.down(2, next.x, next.y);
+    await t.move(2, next.x + 40, next.y);
     await frame.locator('body[data-movement="right"]').waitFor({ state: "attached", timeout: 8000 });
     await t.cancel();
     await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });
