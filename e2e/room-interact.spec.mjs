@@ -998,7 +998,15 @@ test("two-finger pinch zooms the overview only and leaves the dock and one-finge
     await t.move(14, 228, 470);
     await t.up(13);
     await t.up(14);
-    await page.waitForFunction((x) => window.__roomScreenOf("wheel-station-arcade")[0] > x + 40, initial[0]);
+    await page.waitForFunction((x) => Math.abs(window.__roomScreenOf("wheel-station-arcade")[0] - x) < 2, initial[0]);
+    // The widest permitted framing is the new default. Zoom in before checking that drag still pans.
+    await t.down(21, 118, 470);
+    await t.down(22, 272, 470);
+    await t.move(21, 62, 470);
+    await t.move(22, 328, 470);
+    await t.up(21);
+    await t.up(22);
+    await page.waitForFunction((x) => window.__roomScreenOf("wheel-station-arcade")[0] < x - 65, initial[0]);
     const left = await cabinet();
     await t.down(15, 70, 280);
     await t.move(15, 120, 280);

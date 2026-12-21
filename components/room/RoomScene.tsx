@@ -20,7 +20,7 @@ import type { Game } from "./games";
 import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
 import { RoomGlass, RoomGlassFollow } from "./RoomGlass";
-import { FOV, STATIONS, STATION_LABEL, cabinetGutterLayout, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
+import { FOV, OVERVIEW_WIDEST_ZOOM, STATIONS, STATION_LABEL, cabinetGutterLayout, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { pickerControls } from "./arcadePicker";
@@ -189,11 +189,19 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
     return { position, target };
   }, [station, scrubStation, size.width, size.height]);
   const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; yaw: number; zoom: number; reported: number } | null>(null);
+  const previousStation = useRef(station);
+  const reveal = useRef({ wasActive: false, age: 0, eligible: false, weight: 0, target: new THREE.Vector3() });
+  const canvas = useThree((s) => s.gl.domElement);
+  useEffect(() => {
+    const interrupt = () => { reveal.current.eligible = false; };
+    canvas.addEventListener("pointerdown", interrupt, true);
+    return () => canvas.removeEventListener("pointerdown", interrupt, true);
+  }, [canvas]);
   const parallax = useRef(new THREE.Vector2());
   const ambientTime = useRef(0);
   const limits = useRef({ width: 0, height: 0, zoom: 0, yaw: 0 });
-  useFrame(({ pointer }, delta) => {
-    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), yaw: 0, zoom: 1, reported: -1 });
+  useFrame(({ pointer, scene }, delta) => {
+    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), yaw: 0, zoom: station ? 1 : pan.current.zoom, reported: -1 });
     // Holds still while a prop or lamp is dragged, so the drag plane does not slide.
     if (!useRoom.getState().dragging && !pan.current.active) {
       parallax.current.lerp(pointer, 1 - Math.exp(-Math.min(delta, 1) * 6));
@@ -206,6 +214,13 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
     s.look.lerp(goal.target, k);
     // A station faces its surface; a rotation or resize keeps the overview's turn inside the room.
     const p = pan.current;
+    if (previousStation.current !== station) {
+      if (!station) {
+        p.yaw = 0;
+        p.zoom = OVERVIEW_WIDEST_ZOOM;
+      }
+      previousStation.current = station;
+    }
     const limit = limits.current;
     if (limit.width !== size.width || limit.height !== size.height || limit.zoom !== p.zoom) {
       limit.width = size.width;
@@ -240,8 +255,32 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
       camera.position.y += Math.sin(t * 0.17) * 0.03 + parallax.current.y * 0.08;
     }
     // The pan turns the view about the camera, so the room stays framed from where it stands.
-    camera.lookAt(look.copy(s.look).sub(camera.position).applyAxisAngle(UP, s.yaw).add(camera.position));
-    if (!near) invalidate(); // also settle a cancelled preview in demand mode with a game open
+    const party = reveal.current;
+    const room = useRoom.getState();
+    const disco = room.brokenLamps.length === LAMPS.length;
+    if (disco && !party.wasActive) {
+      party.age = 0;
+      party.eligible = !station && !scrubStation && !reduced && !p.active;
+    }
+    party.wasActive = disco;
+    if (!disco || station || scrubStation || reduced || p.active || room.dragging) party.eligible = false;
+    if (party.eligible) {
+      party.age += dt;
+      if (party.age >= 3.1) {
+        party.eligible = false;
+        p.yaw = 0;
+        p.zoom = OVERVIEW_WIDEST_ZOOM;
+      }
+    }
+    const ball = party.eligible ? scene.getObjectByName("disco-ball") : undefined;
+    if (ball) ball.getWorldPosition(party.target);
+    const desired = ball ? 1 : 0;
+    // Keep this separate from the station pose: an interrupted reveal must not delay controls.
+    party.weight = reduced ? 0 : THREE.MathUtils.lerp(party.weight, desired, 1 - Math.exp(-dt * 4.2));
+    if (Math.abs(desired - party.weight) < 1e-3) party.weight = desired;
+    camera.lookAt(look.copy(s.look).lerp(party.target, party.weight).sub(camera.position)
+      .applyAxisAngle(UP, s.yaw * (1 - party.weight)).add(camera.position));
+    if (!near || party.weight !== desired) invalidate(); // also settle a cancelled preview in demand mode with a game open
     if (near && !scrubStation && s.reported !== generation) {
       s.reported = generation;
       onArrive(generation);
@@ -698,7 +737,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   }, [touch, ready, lost, openStation, overview]);
 
   // One finger pans the cropped overview; two fingers change its optical zoom.
-  const pan = useRef<Pan>({ yaw: 0, zoom: 1, active: false });
+  const pan = useRef<Pan>({ yaw: 0, zoom: OVERVIEW_WIDEST_ZOOM, active: false });
   useEffect(() => {
     const root = roomRoot.current;
     if (!root || !ready || lost) return;
