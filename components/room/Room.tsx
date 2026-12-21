@@ -389,6 +389,8 @@ function Desk({ m, events }: { m: Mats; events: Events }) {
  */
 function ArcadeControls({ m, reduced }: { m: Mats; reduced: boolean }) {
   const stick = useRef<THREE.Group>(null);
+  const knob = useRef<THREE.Mesh>(null);
+  const dimmed = useRef(false);
   const buttons = useRef<(THREE.Mesh | null)[]>([]);
   const glows = useRef<(THREE.Mesh | null)[]>([]);
   const mats = useMemo(
@@ -402,14 +404,17 @@ function ArcadeControls({ m, reduced }: { m: Mats; reduced: boolean }) {
   useEffect(() => () => mats.forEach((x) => (x.mat.dispose(), x.glow.dispose())), [mats]);
   const invalidate = useThree((state) => state.invalidate);
   useEffect(() => useRoom.subscribe((state, before) => {
-    if (state.arcade !== before.arcade) invalidate();
+    if (state.arcade !== before.arcade || state.arcadeGutters !== before.arcadeGutters) invalidate();
   }), [invalidate]);
   const tilt = useRef({ x: 0, y: 0, b: [0, 0, 0, 0] });
   useFrame((_, delta) => {
-    const a = useRoom.getState().arcade;
+    const { arcade: a, arcadeGutters } = useRoom.getState();
     const t = tilt.current;
     const k = reduced ? 1 : 1 - Math.exp(-delta * 22);
-    if (!a.x && !a.y && !a.buttons && Math.abs(t.x) + Math.abs(t.y) + t.b.reduce((s, v) => s + v, 0) < 1e-3) return;
+    const placementChanged = dimmed.current !== arcadeGutters;
+    if (placementChanged && knob.current) knob.current.material = arcadeGutters ? m.blackMetal : m.neonPink;
+    dimmed.current = arcadeGutters;
+    if (!placementChanged && !a.x && !a.y && !a.buttons && Math.abs(t.x) + Math.abs(t.y) + t.b.reduce((s, v) => s + v, 0) < 1e-3) return;
     t.x += (a.x - t.x) * k;
     t.y += (a.y - t.y) * k;
     if (stick.current) stick.current.rotation.set(-t.y * 0.38, 0, -t.x * 0.38);
@@ -418,7 +423,7 @@ function ArcadeControls({ m, reduced }: { m: Mats; reduced: boolean }) {
       t.b[i] += (on - t.b[i]) * (on ? 1 : k * 0.6);
       const b = buttons.current[i];
       if (b) b.position.y = 0.02 - 0.007 * t.b[i];
-      mats[i].mat.color.copy(mats[i].base).multiplyScalar(1.1 + 2.4 * t.b[i]);
+      mats[i].mat.color.copy(mats[i].base).multiplyScalar((arcadeGutters ? 0.22 : 1.1) + 2.4 * t.b[i]);
       mats[i].glow.opacity = 0.7 * t.b[i];
       const g = glows.current[i];
       if (g) g.visible = t.b[i] > 0.01;
@@ -439,7 +444,7 @@ function ArcadeControls({ m, reduced }: { m: Mats; reduced: boolean }) {
         <mesh position-y={0.028} material={m.blackMetal}>
           <cylinderGeometry args={[0.007, 0.007, 0.056, 8]} />
         </mesh>
-        <mesh position-y={CONTROL_PANEL.stickTop - 0.015 - 0.021} material={m.neonPink}>
+        <mesh ref={knob} position-y={CONTROL_PANEL.stickTop - 0.015 - 0.021} material={m.neonPink}>
           <sphereGeometry args={[0.021, 16, 12]} />
         </mesh>
       </group>

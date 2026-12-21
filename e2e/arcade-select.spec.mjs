@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BASE, launch, realErrors } from "./lib.mjs";
+import { BASE, launch, realErrors, touchSession } from "./lib.mjs";
 
 const BRIDGE = readFileSync(new URL("../public/arcade-bridge.js", import.meta.url), "utf8");
 
@@ -212,11 +212,14 @@ function deselectPaint(el) {
   };
 }
 
-// Allow software-rendered CI time for all ten real keyboard cycles; individual paint assertions are unchanged.
-test("chromium: hovered tile has no cyan border and keyboard deselect is immediate", { timeout: 300000 }, async () => {
+test("chromium: hovered tile has no cyan border and keyboard deselect is immediate", { timeout: 180000 }, async () => {
   const { browser, page, logs } = await launch({ browserName: "chromium", width: 1280, height: 800 });
+  // Bound individual browser actions so a stuck step gives a Playwright call log.
+  page.setDefaultTimeout(45_000);
+  let step = "open room";
   try {
     await openRoom(page);
+    step = "enter arcade";
     await page.getByRole("button", { name: /^Arcade/i }).click();
     const panel = page.locator('[data-room-panel="arcade"]');
     await panel.getByRole("heading", { name: "Select a game" }).waitFor();
@@ -227,6 +230,7 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
       return buttons[0]?.getAttribute("data-cabinet-selected") === "true";
     });
 
+    step = "hover unselected tile";
     await tiles.nth(1).hover();
     const hovered = await tiles.nth(1).evaluate(deselectPaint);
     const resting = await tiles.nth(3).evaluate(deselectPaint);
@@ -236,6 +240,7 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
     assert.equal(hovered.boxShadow, "none", JSON.stringify(hovered));
     assert.equal(await tiles.nth(0).getAttribute("data-cabinet-selected"), "true");
 
+    step = "move pointer away and focus selected tile";
     await panel.getByRole("heading", { name: "Select a game" }).hover();
     await tiles.nth(0).focus();
     await page.waitForFunction(() => {
@@ -304,6 +309,7 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
 
     const runs = [];
     for (let run = 0; run < 10; run++) {
+      step = `keyboard deselect sample ${run + 1}`;
       await page.evaluate(() => { window.__armDeselect = true; window.__deselectRun = null; });
       await page.keyboard.press("ArrowRight");
       await page.waitForFunction(() => window.__deselectRun?.length === 5, null, { timeout: 8000 });
@@ -327,7 +333,71 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
       samples: samples.map((sample) => ({ ms: sample.ms, elapsed: sample.elapsed, borderColor: sample.borderColor, boxShadow: sample.boxShadow, beforeContent: sample.beforeContent, cyan: sample.cyan })),
     }))));
     assert.deepEqual(realErrors(logs), []);
+  } catch (error) {
+    console.error(`[arcade deselection] ${step}`);
+    throw error;
   } finally {
     await browser.close();
   }
+});
+
+test("touch callout cannot interrupt held cabinet input without disabling text selection or mouse context menus", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const parentOrigin = JSON.stringify(new URL(BASE).origin);
+    await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><title>Cabinet input fixture</title><script>
+        addEventListener("message", (event) => {
+          if (event.source !== parent || event.origin !== ${parentOrigin} || event.data?.type !== "dv-arcade") return;
+          if (event.data.kind === "input-probe")
+            parent.postMessage({type:"dv-arcade",v:1,kind:"input-ready",nonce:event.data.nonce}, ${parentOrigin});
+          if (event.data.kind === "input-state")
+            document.body.dataset.movement = Number(event.data.x) > 0.6 ? 'right' : String(event.data.x);
+        });
+      </script>`,
+    }));
+    await page.getByRole("button", { name: /^Arcade:/ }).tap();
+    const tile = page.getByRole("option", { name: "Count Dawn", exact: true });
+    const dispatchMenu = (el, pointerType) =>
+      el.dispatchEvent(new PointerEvent("contextmenu", { pointerType, bubbles: true, cancelable: true }));
+    assert.equal(await tile.evaluate(dispatchMenu, "touch"), false, "touch menu must be suppressed");
+    assert.equal(await tile.evaluate(dispatchMenu, "mouse"), true, "mouse menu must be retained");
+    assert.equal(await tile.evaluate((el) => getComputedStyle(el).userSelect), "none");
+    assert.equal(await page.evaluate(() => {
+      const selection = document.createElement("textarea");
+      selection.value = "copyable";
+      document.body.appendChild(selection);
+      const allowed = selection.dispatchEvent(new PointerEvent("contextmenu", { pointerType: "touch", bubbles: true, cancelable: true }));
+      selection.remove();
+      return allowed;
+    }), true, "editing/copy menu must be retained");
+    await tile.tap();
+    const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
+    const joy = page.locator('[data-play-joystick]');
+    await joy.waitFor();
+    const box = await joy.boundingBox();
+    assert.ok(box);
+    const t = await touchSession(page);
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await t.down(1, x, y);
+    await t.move(1, x + 40, y);
+    const movement = () => frame.locator("body").getAttribute("data-movement");
+    await frame.locator('body[data-movement="right"]').waitFor({ state: "attached", timeout: 8000 });
+    // WebKit native UI isn't visible to headless Chromium; model the event it
+    // can hand to the page, then verify the hold stays active; a real cancellation must still clear it.
+    assert.equal(await joy.evaluate(dispatchMenu, "touch"), false);
+    await t.move(1, x + 48, y);
+    await frame.locator('body[data-movement="right"]').waitFor({ state: "attached", timeout: 8000 });
+    await t.up(1);
+    await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });
+    await t.down(2, x, y);
+    await t.move(2, x + 40, y);
+    await frame.locator('body[data-movement="right"]').waitFor({ state: "attached", timeout: 8000 });
+    await t.cancel();
+    await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });
+    assert.equal(await movement(), "0");
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
 });

@@ -12,7 +12,6 @@ type Mode = (typeof MODES)[number];
 
 export function ModeToggle({ className }: { className?: string }) {
   const mode = useApp((s) => s.mode);
-  const setMode = useApp((s) => s.setMode);
   const prefetched = useRef(false);
   const railId = useId();
   const [drag, setDrag] = useState<number | null>(null);
@@ -29,7 +28,8 @@ export function ModeToggle({ className }: { className?: string }) {
       committing.current = false;
       document.documentElement.removeAttribute("data-dv-entering-explore");
     }
-    const restored = () => {
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
       reset();
       setPending(null);
       setDrag(null);
@@ -49,22 +49,25 @@ export function ModeToggle({ className }: { className?: string }) {
 
   function setTo(next: Mode) {
     if (next === mode || committing.current) return;
+    // Hold the requested side while the old document can still paint. Clean
+    // has no portal delay, but the destination response can still take time.
+    committing.current = true;
+    setPending(next);
     trackEvent("mode_toggle", { to: next });
     const url = new URL(window.location.href);
     if (next === "explore") {
-      committing.current = true;
-      setPending(next);
       url.searchParams.set("mode", "explore");
       const pet = document.querySelector("[data-mini-dotan] button[aria-label='Contact Dotan']:not([data-ghost])");
-      const rim = pet?.querySelector("[data-mini-dotan-exit-rim]");
+      const rim = pet?.querySelector<HTMLElement>("[data-mini-dotan-exit-rim]");
       const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
       if (!pet?.getClientRects().length || !rim || motion.matches || document.hidden) {
         window.location.assign(url.toString());
       } else {
         let done = false;
+        let exitAnimation = "";
         const cleanup = () => {
           window.clearTimeout(fallback);
-          rim.removeEventListener("animationend", go);
+          rim.removeEventListener("animationend", onAnimationEnd);
           motion.removeEventListener("change", onMotion);
           document.removeEventListener("visibilitychange", onVisibility);
         };
@@ -75,20 +78,25 @@ export function ModeToggle({ className }: { className?: string }) {
           cancelDeparture.current = null;
           window.location.assign(url.toString());
         };
+        const onAnimationEnd = (event: AnimationEvent) => {
+          // Do not let a queued end from the dock or a pseudo-element finish Explore.
+          if (event.target === rim && !event.pseudoElement && event.animationName === exitAnimation) go();
+        };
         const onVisibility = () => { if (document.hidden) go(); };
         const onMotion = () => { if (motion.matches) go(); };
         const fallback = window.setTimeout(go, EXPLORE_EXIT_FALLBACK_MS);
         cancelDeparture.current = cleanup;
-        rim.addEventListener("animationend", go);
+        rim.addEventListener("animationend", onAnimationEnd);
         motion.addEventListener("change", onMotion);
         document.addEventListener("visibilitychange", onVisibility);
         document.documentElement.setAttribute("data-dv-entering-explore", "");
+        exitAnimation = getComputedStyle(rim).animationName;
       }
       return;
     }
     url.searchParams.delete("mode");
-    window.history.replaceState({}, "", url.toString());
-    setMode(next);
+    url.hash = "";
+    window.location.assign(url.toString());
   }
 
   function move(e: PointerEvent<HTMLDivElement>) {
@@ -148,7 +156,7 @@ export function ModeToggle({ className }: { className?: string }) {
       <span
         aria-hidden
         className="room-lens mode-glass-lens w-1/2"
-        style={{ "--i": (pending ?? mode) === "explore" ? 1 : 0, "--x": `${drag ?? 0}px` } as CSSProperties}
+        style={{ "--i": (pending ?? mode) === "explore" ? 1 : 0, "--x": drag === null ? undefined : `${drag}px` } as CSSProperties}
       >
         {/* CSS material only: refraction samples the header and can ghost the labels on iOS. */}
         <span className="room-lens-skin" />
