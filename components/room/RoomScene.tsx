@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 import { useReducedMotion } from "@/lib/useReducedMotion";
-import { ModeToggle, modeHeaderLayout, modeHeaderControls } from "@/components/mode/ModeToggle";
+import { SiteHeaderRow } from "@/components/mode/SiteHeaderRow";
 import { LoadingScreen } from "./LoadingScreen";
 import { RoomAudio } from "./RoomAudio";
 import { DeskWelcome } from "./DeskWelcome";
@@ -1138,16 +1138,43 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         )}
       </div>
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30">
-        <div className={cn(modeHeaderLayout, "justify-end")}>
-          <div className={modeHeaderControls}>
-            <div ref={modeControl} className="pointer-events-auto"><ModeToggle /></div>
-            {/* Reserve the same slots that follow the switch in the Clean header. */}
-            <span aria-hidden className="w-[60px] shrink-0" />
-            <span aria-hidden className="w-11 shrink-0 lg:hidden" />
-          </div>
-        </div>
-      </div>
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-30 border-b border-transparent">
+        <SiteHeaderRow explore modeRef={modeControl}
+          utility={<RoomAudio shown={station === null && ready} discoActive={discoActive} />}
+          action={
+            <button
+                    type="button"
+                    onClick={() => { resetRoom(); setDeskProject(null); setDeskUnlocked(false); stopArcade(); overview(); }}
+                    aria-label="Reset room"
+                    title="Reset room"
+                    tabIndex={resetShown ? 0 : -1}
+                    aria-hidden={!resetShown}
+                    data-room-reset={resetShown ? "shown" : "hidden"}
+                    data-glass-host=""
+                    className={cn(
+                      "relative grid size-11 place-items-center rounded-full border border-white/15 bg-black/45 text-white/85 shadow-2xl backdrop-blur-xl transition-[opacity,transform] duration-200 hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
+                      reduced && "transition-none",
+                      resetShown ? "pointer-events-auto opacity-100" : "pointer-events-none scale-90 opacity-0",
+                    )}
+                  >
+                    <RoomGlass />
+                    {resetShown && !reduced && (
+                      <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-full motion-reduce:hidden">
+                        <span
+                          ref={resetShine}
+                          data-room-reset-shine=""
+                          className="absolute inset-0 bg-[linear-gradient(125deg,transparent_32%,rgba(195,226,255,0.48)_48%,rgba(255,255,255,0.65)_53%,transparent_66%)] opacity-0"
+                        />
+                      </span>
+                    )}
+                    <svg aria-hidden viewBox="0 0 24 24" className={cn("size-5", resetShown && !reduced && "relative")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M3 12a9 9 0 1 0 3-6.7" />
+                      <path d="M3 4v5h5" />
+                    </svg>
+                  </button>
+          }
+        />
+      </header>
 
       <nav
         aria-label="Room stations"
@@ -1220,42 +1247,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         </div>
       </nav>
 
-      <RoomAudio shown={station === null && ready} offset={changed && !showPanel} discoActive={discoActive} />
-
-      {/* Reset (STEVE-SPEC ┬º2): only once something in the room changed, never over a station panel. */}
-      <button
-        type="button"
-        onClick={() => { resetRoom(); setDeskProject(null); setDeskUnlocked(false); stopArcade(); overview(); }}
-        aria-label="Reset room"
-        title="Reset room"
-        tabIndex={resetShown ? 0 : -1}
-        aria-hidden={!resetShown}
-        data-room-reset={resetShown ? "shown" : "hidden"}
-        data-glass-host=""
-        className={cn(
-          "absolute right-[max(12px,env(safe-area-inset-right))] top-[max(12px,env(safe-area-inset-top))] z-30 grid size-11 place-items-center rounded-full border border-white/15 bg-black/45 text-white/85 shadow-2xl backdrop-blur-xl transition-[opacity,transform] duration-200 hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
-          reduced && "transition-none",
-          resetShown ? "opacity-100" : "pointer-events-none scale-90 opacity-0",
-        )}
-      >
-        <RoomGlass />
-        {resetShown && !reduced && (
-          <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-full motion-reduce:hidden">
-            <span
-              ref={resetShine}
-              data-room-reset-shine=""
-              className="absolute inset-0 bg-[linear-gradient(125deg,transparent_32%,rgba(195,226,255,0.48)_48%,rgba(255,255,255,0.65)_53%,transparent_66%)] opacity-0"
-            />
-          </span>
-        )}
-        <svg aria-hidden viewBox="0 0 24 24" className={cn("size-5", resetShown && !reduced && "relative")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 12a9 9 0 1 0 3-6.7" />
-          <path d="M3 4v5h5" />
-        </svg>
-      </button>
-
       {station === null && ready && (
-        <p data-room-hint className="pointer-events-none absolute inset-x-0 top-[calc(max(12px,env(safe-area-inset-top))+52px)] z-20 text-center text-xs tracking-wide text-white/70 max-sm:px-3 [@media(max-height:420px)]:hidden">
+        <p data-room-hint className="pointer-events-none absolute inset-x-0 top-16 z-20 text-center text-xs tracking-wide text-white/70 max-sm:px-3 [@media(max-height:420px)]:hidden">
           {touch ? (
             <>
               Tap a station &middot; Pinch to zoom

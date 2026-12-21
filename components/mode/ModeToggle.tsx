@@ -10,9 +10,6 @@ const EXPLORE_EXIT_FALLBACK_MS = 950;
 const MODES = ["clean", "explore"] as const;
 type Mode = (typeof MODES)[number];
 
-export const modeHeaderLayout = "mx-auto flex h-16 max-w-page items-center gap-1.5 px-3 sm:px-4 md:px-8";
-export const modeHeaderControls = "flex shrink-0 items-center gap-1.5 sm:gap-2";
-
 export function ModeToggle({ className }: { className?: string }) {
   const mode = useApp((s) => s.mode);
   const prefetched = useRef(false);
