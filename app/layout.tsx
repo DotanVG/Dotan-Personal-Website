@@ -3,6 +3,7 @@ import { Inter, Inter_Tight, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { themeBootScript } from "@/lib/theme";
 import { AnalyticsProvider } from "@/components/providers/AnalyticsProvider";
+import { TouchCalloutGuard } from "@/components/providers/TouchCalloutGuard";
 import { lastContentChange, profileJsonLd, site } from "@/content/site";
 import "./globals.css";
 
@@ -119,6 +120,7 @@ export default function RootLayout({
         </noscript>
         <ThemeProvider>{children}</ThemeProvider>
         <AnalyticsProvider />
+        <TouchCalloutGuard />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(profileJsonLd).replace(/</g, "\\u003c") }}

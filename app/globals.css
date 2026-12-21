@@ -154,6 +154,20 @@
 
 /* 3D room (Explore mode) controls: dark glass, large hit targets, visible focus. */
 @layer components {
+  /* WebKit's touch callout is separate from the DOM contextmenu event.
+     Keep normal page text and editable fields selectable. No touch-action
+     change here: the existing controls keep their pan/zoom rules. */
+  @media (any-pointer: coarse) {
+    :is(button, [role="button"], [role="option"], [role="tab"], .room-rail, [data-room] canvas, [data-embed-player] a):not([data-allow-touch-callout]) {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    :is(button, [role="button"], [role="option"], [role="tab"], .room-rail) img {
+      -webkit-user-drag: none;
+    }
+  }
+
   .room-dock-btn,
   .room-chip {
     min-height: 44px;

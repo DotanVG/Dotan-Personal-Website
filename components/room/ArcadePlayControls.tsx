@@ -39,9 +39,11 @@ export function ArcadePlayControls({ input, actionLabels }: { input: (value: Arc
     };
     const hidden = () => { if (document.hidden) clear(); };
     window.addEventListener("blur", clear);
+    window.addEventListener("pagehide", clear);
     document.addEventListener("visibilitychange", hidden);
     return () => {
       window.removeEventListener("blur", clear);
+      window.removeEventListener("pagehide", clear);
       document.removeEventListener("visibilitychange", hidden);
       clear();
     };
