@@ -862,7 +862,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     setCabinetReady(false);
     const target = frame.contentWindow;
     if (!target) { stopArcade(); return; }
-    if (arcadeGame && roomCabinetActions(arcadeGame.url) && frame.src === roomPlayerUrl(arcadeGame.url)) {
+    if (arcadeGame && roomCabinetActions(arcadeGame.url, frame.src) && frame.src === roomPlayerUrl(arcadeGame.url)) {
       cabinetSender.current = createCabinetSender(target, new URL(frame.src).origin, crypto.randomUUID(), () => setCabinetReady(true));
     }
     if (!supportsOffscreenLifecycle(frame.src)) return;

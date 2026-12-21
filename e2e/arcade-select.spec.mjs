@@ -486,3 +486,59 @@ test("unconnected cabinet animates every native touch without sending game input
     await page.getByRole("button", { name: /^Arcade:/ }).waitFor();
   } finally { await browser.close(); }
 });
+test("Dotkemon forwards four independent actions after its exact v1 ack", { timeout: 90000 }, async () => {
+  const { browser, page } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce" });
+  const parentOrigin = JSON.stringify(new URL(BASE).origin);
+  try {
+    await openRoom(page);
+    await page.route("https://dotkemon.vercel.app/**", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><h1>Dotkemon fixture</h1><script>
+        window.packets = [];
+        addEventListener("message", (e) => {
+          if (e.source !== parent || e.origin !== ${parentOrigin} || e.data.type !== "dv-arcade" || e.data.v !== 1) return;
+          if (e.data.kind === "input-probe") window.probe = e.data;
+          if (e.data.kind === "input-state") window.packets.push(e.data);
+        });
+        window.ack = (nonce) => parent.postMessage({type:"dv-arcade",v:1,kind:"input-ready",nonce}, ${parentOrigin});
+      </script>`,
+    }));
+    await page.getByRole("button", { name: /^Arcade:/ }).tap();
+    await page.getByRole("option", { name: "Dotkemon", exact: true }).tap();
+    const iframe = page.locator('[data-room-panel="arcade"] iframe');
+    assert.equal(await iframe.getAttribute("src"), "https://dotkemon.vercel.app/?arcade=1");
+    const child = iframe.contentFrame().locator("body");
+    await child.evaluate(() => new Promise((done) => {
+      const timer = setInterval(() => { if (window.probe) { clearInterval(timer); done(); } }, 25);
+    }));
+    await child.evaluate(() => window.ack("wrong-nonce"));
+    const generic = page.locator('[data-cabinet-connected="false"]');
+    await generic.getByRole("button", { name: "Cabinet button 4", exact: true }).tap();
+    assert.deepEqual(await child.evaluate(() => window.packets), []);
+    await child.evaluate(() => window.ack(window.probe.nonce));
+    const confirmed = page.locator('[data-cabinet-connected="true"]');
+    const touch = await touchSession(page);
+    const press = async (name, id) => {
+      const button = confirmed.getByRole("button", { name, exact: true });
+      await button.waitFor();
+      const box = await button.boundingBox();
+      await touch.down(id, box.x + box.width / 2, box.y + box.height / 2);
+    };
+    const wire = (mask) => child.evaluate((_, expected) => new Promise((done) => {
+      const timer = setInterval(() => { if (window.packets.at(-1)?.buttons === expected) { clearInterval(timer); done(); } }, 25);
+    }), mask);
+    for (const [index, name] of ["Attack / confirm", "Special / cancel", "Jump / confirm", "Shield / start"].entries()) {
+      await press(name, index + 1);
+      await wire(1 << index);
+      await touch.up(index + 1);
+      await wire(0);
+    }
+    await press("Jump / confirm", 1);
+    await press("Shield / start", 2);
+    await wire(12);
+    await touch.up(1);
+    await wire(8);
+    await touch.up(2);
+    await wire(0);
+  } finally { await browser.close(); }
+});
