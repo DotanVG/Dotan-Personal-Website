@@ -382,19 +382,22 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
             if (!p || !p.querySelector("iframe")?.getBoundingClientRect().height) return false;
             return kind !== "computer" || p.getAttribute("data-desk-orientation") === (width < 640 ? "portrait" : "landscape");
           }, {kind,width});
-          await page.waitForFunction(({kind,width,height}) => {
+          // Wait for the final portrait/landscape projection and read all rectangles
+          // in that same frame. The previous projection can still be within the dock.
+          const measured = await page.waitForFunction(({kind,width,height}) => {
+            if (innerWidth !== width || innerHeight !== height) return false;
             const p = document.querySelector('[data-room-panel="'+kind+'"]');
             const f = p?.querySelector("iframe")?.getBoundingClientRect();
             const c = p?.querySelector("[data-embed-chrome]")?.getBoundingClientRect();
             const dock = document.querySelector('[aria-label="Room stations"]')?.getBoundingClientRect();
-            return f && c && dock && f.top >= c.bottom - 1 && f.right <= width + 1 && f.bottom <= dock.top + 1 &&
-              (kind !== "arcade" || width < 640 || (f.width >= 400 && f.height >= 200));
+            const mode = document.querySelector('[data-mode-glass]')?.getBoundingClientRect();
+            if (!(f && c && dock && mode && f.top >= c.bottom - 1 && f.right <= width + 1 && f.bottom <= dock.top + 1)) return false;
+            if (kind === "computer" && width === 844 && (c.top > 20 || f.height < 250)) return false;
+            if (kind === "arcade" && width === 844 && (f.width < 400 || f.height < 200)) return false;
+            return [c, f, dock, mode].map((r) => r.toJSON());
           }, {kind,width,height}, { timeout: 6000 }).catch(async (err) => { throw new Error(JSON.stringify({browserName,kind,width,height,frame:await iframe.boundingBox(),chrome:await chrome.boundingBox(),viewport:await page.evaluate(() => [innerWidth, innerHeight, document.querySelector("canvas").getBoundingClientRect().toJSON()]),station:await station.evaluate(e=>[e.style.cssText,e.getBoundingClientRect().toJSON(),getComputedStyle(e.firstElementChild).gridTemplateRows])}), {cause:err}); });
-          // Read all rectangles in the same frame; separate WebKit locator calls can straddle a resize paint.
-          const [c,f,n,modeBounds] = await page.evaluate((kind) => {
-            const root = document.querySelector('[data-room-panel="'+kind+'"]');
-            return [root.querySelector("[data-embed-chrome]"), root.querySelector("iframe"), document.querySelector('[aria-label="Room stations"]'), document.querySelector('[data-mode-glass]')].map((e) => e.getBoundingClientRect().toJSON());
-          }, kind);
+          const [c,f,n,modeBounds] = await measured.jsonValue();
+          await measured.dispose();
           assert.ok(c && f && n && modeBounds);
           assert.ok(c.y + c.height <= f.y + 1 && f.y + f.height <= n.y + 1, JSON.stringify({browserName,kind,width,c,f,n}));
           if (kind === "arcade") {
