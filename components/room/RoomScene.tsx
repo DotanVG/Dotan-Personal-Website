@@ -20,7 +20,7 @@ import type { Game } from "./games";
 import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
 import { RoomGlass, RoomGlassFollow } from "./RoomGlass";
-import { FOV, STATIONS, STATION_LABEL, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
+import { FOV, STATIONS, STATION_LABEL, cabinetGutterLayout, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { pickerControls } from "./arcadePicker";
@@ -319,19 +319,24 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
     }
     if (picker || playControls) {
       // Native touch targets move with the cabinet hardware, rather than floating in the screen.
+      const gutter = playControls ? cabinetGutterLayout(r, size.width, size.height) : null;
+      el.dataset.cabinetPlacement = gutter ? "side" : "deck";
+      el.style.setProperty("--cabinet-side-stick", gutter ? `${gutter.stick}px` : "52px");
+      el.style.setProperty("--cabinet-side-button", gutter ? `${gutter.button}px` : "44px");
+      el.style.setProperty("--cabinet-side-opacity", gutter ? "1" : "0");
       let previousX = 0;
       let minGap = 44;
       for (let i = 0; i < pickerControls.length; i++) {
         corner.set(...pickerControls[i]).project(camera);
-        const x = ((corner.x + 1) / 2) * size.width - r.left;
+        const x = gutter?.points[i][0] ?? ((corner.x + 1) / 2) * size.width - r.left;
         const projectedY = ((1 - corner.y) / 2) * size.height - r.top;
-        const y = playControls ? Math.max(projectedY, r.height + (i === 0 ? 27 : 23)) : projectedY;
+        const y = gutter?.points[i][1] ?? (playControls ? Math.max(projectedY, r.height + (i === 0 ? 27 : 23)) : projectedY);
         if (i > 1) minGap = Math.min(minGap, Math.abs(x - previousX));
         previousX = x;
         el.style.setProperty(`--cabinet-x-${i}`, `${x}px`);
         el.style.setProperty(`--cabinet-y-${i}`, `${y}px`);
       }
-      el.style.setProperty("--cabinet-button-size", `${minGap}px`);
+      el.style.setProperty("--cabinet-button-size", `${gutter?.button ?? minGap}px`);
       el.style.setProperty("--cabinet-controls-visible", "visible");
     }
   });

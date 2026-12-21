@@ -7,11 +7,13 @@ const targetClass = "pointer-events-auto absolute touch-none cursor-pointer roun
 
 function target(i: number): CSSProperties {
   return {
-    width: i === 0 ? 52 : "var(--cabinet-button-size, 44px)",
-    height: i === 0 ? 52 : 44,
+    width: i === 0 ? "var(--cabinet-side-stick, 52px)" : "var(--cabinet-button-size, 44px)",
+    height: i === 0 ? "var(--cabinet-side-stick, 52px)" : "var(--cabinet-side-button, 44px)",
     transform: `translate(var(--cabinet-x-${i}, 0px), var(--cabinet-y-${i}, 0px)) translate(-50%, -50%)`,
   };
 }
+
+const sideCap = "pointer-events-none absolute inset-0 grid place-items-center rounded-full border border-white/25 bg-[#12253b]/95 text-center text-xs font-bold text-cyan-100 opacity-[var(--cabinet-side-opacity,0)] shadow-lg";
 
 export function ArcadePlayControls({ input, actionLabels }: { input: (value: ArcadeInput) => void; actionLabels: readonly [string, string, string, string] }) {
   const stick = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -75,7 +77,7 @@ export function ArcadePlayControls({ input, actionLabels }: { input: (value: Arc
         onKeyDown={(e) => { if (e.key.startsWith("Arrow")) { e.preventDefault(); keys.current.add(e.key); publish(); } }}
         onKeyUp={(e) => { if (keys.current.delete(e.key)) publish(); }}
         onBlur={() => { keys.current.clear(); publish(); }}
-      />
+      ><span aria-hidden className={sideCap}>✥</span></button>
       {actionLabels.map((label, i) => (
         <button key={i} type="button" data-play-button={i + 1} className={targetClass} style={target(i + 1)}
           aria-label={label} title={label}
@@ -88,7 +90,7 @@ export function ArcadePlayControls({ input, actionLabels }: { input: (value: Arc
           }}
           onPointerUp={buttonEnd} onPointerCancel={buttonEnd} onLostPointerCapture={buttonEnd}
           onClick={(e) => { if (e.detail === 0) { publish(1 << i); publish(); } }}
-        />
+        ><span aria-hidden className={sideCap}>{label.includes(" / Z") ? "Z" : label.includes(" / X") ? "X" : label.split(" ")[0]}</span></button>
       ))}
     </div>
   );

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { EMBED_CHROME_PX, embedChromeRect, FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, dockSlideCancelled, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
+import { cabinetGutterLayout, dockPx as compactDock } from "../components/room/stations";
 import { frameUrl, roomCabinetActions, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
@@ -311,4 +312,25 @@ test("supported games get cabinet launch modes, without broadening allowed origi
   for (const item of [...games, ...deskProjects].filter(({ url }) => url !== orbital && url !== countDawn && url !== beatEmPie)) {
     assert.equal(roomPlayerUrl(item.url, "production"), item.url);
   }
+});
+
+test("short landscape cabinet controls stay outside the picture and away from the dock", () => {
+  for (const [width, height, frame] of [
+    [844, 390, { left: 221, top: 56, width: 402, height: 274 }],
+    [568, 320, { left: 119, top: 20, width: 330, height: 240 }],
+  ] as const) {
+    const layout = cabinetGutterLayout(frame, width, height)!;
+    assert.ok(layout);
+    const [stick, ...buttons] = layout.points;
+    assert.ok(stick[0] + layout.stick / 2 <= 0);
+    assert.ok(stick[0] - layout.stick / 2 >= -frame.left);
+    assert.equal(buttons.length, 4);
+    for (const [x, y] of buttons) {
+      assert.ok(x - layout.button / 2 >= frame.width);
+      assert.ok(frame.left + x + layout.button / 2 <= width);
+      assert.ok(frame.top + y - layout.button / 2 >= 0);
+      assert.ok(frame.top + y + layout.button / 2 < height - compactDock(height));
+    }
+  }
+  assert.equal(cabinetGutterLayout({ left: 8, top: 200, width: 360, height: 200 }, 390, 844), null);
 });
