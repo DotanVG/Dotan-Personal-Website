@@ -1163,7 +1163,7 @@ test("room controls are Liquid Glass UI glass that reads the 3D room behind it",
       const glass = await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"));
       if (glass) {
         // WebGL2: every control draws as glass, and the CSS stand-in on the rail steps aside.
-        await page.waitForFunction(() => ["[data-room-rail] .room-rail-glass", "[data-room-rail] .room-lens-skin", "nav [aria-pressed]:not(.room-seg)"]
+        await page.waitForFunction(() => ["[data-room-rail] .room-rail-glass", "[data-room-rail] .room-lens-skin", '[aria-label="Room stations"] [aria-pressed]:not(.room-seg)']
           .every((sel) => document.querySelector(sel)?.hasAttribute("data-glass-ready")), null, { timeout: 30000 });
         for (const host of hosts) await host.and(page.locator("[data-glass-ready]")).waitFor({ timeout: 30000 });
         await page.waitForFunction(() => getComputedStyle(document.querySelector("[data-room-rail] > .room-glass")).opacity === "0");
