@@ -416,6 +416,11 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
             assert.ok(staleGame.right <= staleGame.width + 1 && staleGame.hostRight <= staleGame.width + 1 &&
               staleGame.bottom <= staleGame.dock + 1 && staleGame.hostBottom <= staleGame.dock + 1, JSON.stringify(staleGame));
           }
+          if (kind === "computer") {
+            assert.ok(await chrome.getByRole("heading", { name: "URL Metadata Fetcher" }).isVisible());
+            assert.deepEqual(await chrome.locator("button,a").evaluateAll((controls) => controls.map((e) => e.getAttribute("aria-label"))),
+              ["Close project and go back to the project list", "Open in new tab", "Fullscreen"]);
+          }
           if (kind === "computer" && width === 844) {
             // Simulate one stale tall frame while viewport CSS has already rotated.
             // No iframe may paint on the dock while R3F waits for its resize frame.
@@ -432,14 +437,22 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
             });
             assert.ok(stale.bottom <= stale.dock + 1 && stale.host <= stale.dock + 1 && !stale.coversDock, JSON.stringify(stale));
           }
-          assert.ok(modeBounds.bottom < c.top, JSON.stringify({ browserName, kind, width, modeBounds, chrome: c }));
+          if (kind === "computer") {
+            assert.equal(await page.locator("[data-explore-header]").evaluate((e) =>
+              e.inert && getComputedStyle(e).visibility === "hidden"), true);
+            if (width === 844) {
+              assert.ok(c.top <= 20 && f.height >= 250, JSON.stringify({ browserName, c, f }));
+            }
+          } else {
+            assert.ok(modeBounds.bottom < c.top, JSON.stringify({ browserName, kind, width, modeBounds, chrome: c }));
+          }
           if(kind === "arcade" && width === 844) {
             assert.ok(f.width >= 400 && f.height >= 200, JSON.stringify(f));
             assert.ok(Math.abs(f.width / f.height - 16 / 9) < 0.02, JSON.stringify(f));
           }
           for(const btn of await chrome.locator("button,a").all()) {
             const b=await btn.boundingBox();
-            assert.ok(b && b.width >= 44 && b.height >= 44);
+            assert.ok(b && b.width >= 44 && b.height >= 44, JSON.stringify({browserName,kind,width,b}));
             assert.equal(await btn.evaluate(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),true);
           }
           // An OOP iframe's own button is stationary even while the outer projection

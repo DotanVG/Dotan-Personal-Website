@@ -258,7 +258,7 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
   const safeTop = useRef(12);
   const aperture = useRef<THREE.Mesh>(null);
   useLayoutEffect(() => {
-    safeTop.current = modeControl?.current
+    safeTop.current = station === "computer" && size.height < 500 && size.width > size.height ? 12 : modeControl?.current
       ? Math.max(12, Math.ceil(modeControl.current.getBoundingClientRect().bottom) + 2)
       : station === "arcade" && size.height < 500 && size.width > size.height ? 4 : 12;
     // Live embeds render on demand. Reproject after committed size/layout, not during the prior render.
