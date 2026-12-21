@@ -1,35 +1,9 @@
-# Poseidon’s Bubble Jam: opt-in arcade test
+# Staging arcade and computer roster
 
-This is a staging-only trial. The regular four-game picker does not change.
-Use the full test URL as a fresh navigation: only the exact query on the root
-response grants the isolated frame in a configured staging build.
+Only the canonical protected website staging deployment with ROOM_POSEIDON_STAGING=1 switches its normal four-tile Arcade roster: Poseidon takes Orbital's slot and uses Dotan's existing game art. The previous query URL remains valid, but a query is not needed. This adds the exact standalone Poseidon and Godot Whack origins to the root staging response only; production, other branches, and non-root routes keep their existing CSP and project lists.
 
-1. Deploy the owner export and bridge from the isolated player package to the dedicated
-   HTTPS origin `https://poseidon-bubble-jam-arcade.vercel.app`, or update the one
-   exact player URL in `content/poseidon-stage.ts` before merge if a different host is assigned.
-   Check that the original `pbj.js` checksum is unchanged and that player response
-   CSP authorizes only canonical site staging to frame it.
-2. Configure `ROOM_POSEIDON_STAGING=1` on the site's **staging Preview branch only**.
-   Build, deploy and open
-   [staging test](https://dotanv-git-staging-dotanvgs-projects.vercel.app/?mode=explore&arcade-preview=poseidon).
-   Navigate into Arcade and press **Test Poseidon’s Bubble Jam**.
-3. After cabinet controls appear: press Z to start, move the joystick right, hold
-   X to charge, release X to shoot. Close the player and verify the iframe is
-   torn down and audio/input stop. Test both Chromium and WebKit on a small
-   landscape viewport; only claim physical-device coverage if tested there.
-4. Confirm the ordinary staging URL still shows only the four game tiles, and the
-   production build has no preview button or added player origin in its CSP.
+Computer → Projects opens normal Orbital Breach (no arcade flag) and the Godot Whack-A-Meteor browser edition as distinct playable frames. Other computer projects are unchanged. The old Unity Whack listing and duplicated Poseidon itch listing are omitted in this staging roster.
 
-Disable the Preview environment flag and redeploy staging to turn the trial off.
+Four physical buttons are rendered for supported game bridges. Poseidon sends separate bits for Z, X, Z, X; the wrapper folds and boots the first nonzero press. Count Dawn and BeatEmPie fold button four into the primary action while preserving separate physical feedback. Releasing one held alias does not drop the logical action while the other stays down. Dotkemon needs its own receiving cabinet bridge; the site must not display nonfunctional external controls.
 
-## Provisioning
-
-Use the existing authorized Vercel account/team to create a separate static project.
-Upload only the isolated player package (not the website checkout or credentials).
-The package needs no API keys, database, paid addons, or secret values. Verify
-project capacity and any plan charges before creating anything. The chosen HTTPS
-player origin must match the site's allowlist exactly. Confirm unauthenticated
-player loads in the staging iframe; do not disable protection globally on the
-website or grant wildcard framing. Site staging stays behind its existing access
-rules. If the account cannot assign the proposed player hostname, update the exact
-constant before any deployment.
+Verify in canonical staging: four titled tiles and correct thumbnail; first Poseidon cabinet press boots the cartridge; then Z/X and aliases work; Close and Back work; Orbital and Godot Whack open inside the computer. Verify the current production roster/headers remain unchanged.
