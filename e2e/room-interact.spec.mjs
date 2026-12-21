@@ -248,6 +248,43 @@ test("lamps: a swing never tears; a strong held pull does, and reset hangs the l
   }
 });
 
+test("a shattered lamp can be moved without blocking the basketball or breaking Reset", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const id = "lamp-left";
+    const hanging = await at(page, id);
+    const ball = await at(page, "ball");
+    await drag(page, [hanging[0], hanging[1] + 8], [0, 265], { steps: 12, hold: 2700 });
+    await page.waitForFunction(([lamp, y]) => window.__roomScreenOf(lamp)?.[1] > y + 170, [id, hanging[1]]);
+    let stillSince;
+    let previous;
+    const stationary = async () => {
+      const current = await at(page, id);
+      const now = Date.now();
+      stillSince = previous && dist(current, previous) < 1 ? stillSince ?? now : undefined;
+      previous = current;
+      return stillSince !== undefined && now - stillSince > 250;
+    };
+    const deadline = Date.now() + 8000;
+    while (!(await stationary()) && Date.now() < deadline) await sleep(80);
+    assert.ok(stillSince !== undefined, "the broken lamp settled before the next grab");
+    const broken = await at(page, id);
+    await drag(page, broken, [110, 20], { steps: 12, hold: 900 });
+    await page.waitForFunction(([lamp, x]) => window.__roomScreenOf(lamp)?.[0] > x + 55, [id, broken[0]]);
+    assert.ok(dist(ball, await at(page, "ball")) < 3, "dragging the lamp does not move the ball");
+    assert.equal(await page.locator('[data-room][data-room-disco="true"]').count(), 0);
+    await drag(page, ball, [90, 45], { steps: 8, hold: 800 });
+    await page.waitForFunction((x) => window.__roomScreenOf("ball")?.[0] > x + 30, ball[0]);
+    assert.equal(await attr(page, "station"), "overview");
+    await reset(page).click();
+    await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 15000 });
+    assert.ok(dist(hanging, await at(page, id)) < 3, "Reset hangs the lamp again");
+    assert.ok(dist(ball, await at(page, "ball")) < 3, "Reset returns the basketball");
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
+
 test("station spotlight narrows and brightens on hover or focus, then restores", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {
