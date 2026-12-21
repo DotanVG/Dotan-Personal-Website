@@ -8,6 +8,7 @@ import { experience } from "@/content/experience";
 import { githubProfile } from "@/content/github-profile";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import { roomPlayerUrl } from "@/content/room-embed";
+import { POSEIDON_STAGE_PLAYER, poseidonStageOptIn } from "@/content/poseidon-stage";
 import { site } from "@/content/site";
 import { cn } from "@/lib/cn";
 import { deskLinks, deskProjects, games, type Game } from "./games";
@@ -27,6 +28,10 @@ const years = (start: string, end: string) => (start === end ? start : `${start}
 
 export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
   const [selected, setSelected] = useState(0);
+  const [poseidonPreview, setPoseidonPreview] = useState(false);
+  useEffect(() => {
+    setPoseidonPreview(poseidonStageOptIn(window.location, process.env.NEXT_PUBLIC_ROOM_POSEIDON_STAGING === "1"));
+  }, []);
   const [failedArt, setFailedArt] = useState<Set<string>>(() => new Set());
   const list = useRef<HTMLUListElement>(null);
   const tiles = useRef<(HTMLButtonElement | null)[]>([]);
@@ -112,12 +117,20 @@ export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
         Play {games[selected].title}
       </p>
     </div>
+    {poseidonPreview && (
+      <button type="button" data-poseidon-stage-play
+        className="absolute bottom-2 left-2 z-10 rounded bg-slate-950 p-2 text-sm text-white focus-visible:outline focus-visible:outline-white"
+        onClick={() => onPick({ title: "Poseidon’s Bubble Jam", url: POSEIDON_STAGE_PLAYER, controls: "keys" })}>
+        Test Poseidon’s Bubble Jam
+      </button>
+    )}
     <ArcadePickerControls move={(direction) => setSelected((i) => movePicker(i, direction, games.length))} press={press} confirm={() => onPick(games[selected])} />
     </>
   );
 }
 
 export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick<Game, "title" | "url">; isGame: boolean; onClose: () => void; onFrameLoad?: (frame: HTMLIFrameElement) => void }) {
+  const poseidonPlayer = item.url === POSEIDON_STAGE_PLAYER;
   const shell = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [frameReady, setFrameReady] = useState(!isGame);
@@ -171,8 +184,8 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
         className="row-start-2 block h-full min-h-0 w-full border-0"
         // A game's own requestFullscreen would cover this whole page, including Open in new tab.
         // The button above fullscreens the shell instead, so the link stays on screen.
-        allow={isGame ? "gamepad; autoplay; clipboard-write" : "fullscreen; clipboard-write"}
-        sandbox={isGame
+        allow={isGame ? "gamepad; autoplay" + (poseidonPlayer ? "" : "; clipboard-write") : "fullscreen; clipboard-write"}
+        sandbox={poseidonPlayer ? "allow-scripts allow-same-origin" : isGame
           ? `allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms${orientationLock}`
           : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"}
         referrerPolicy="strict-origin-when-cross-origin"
