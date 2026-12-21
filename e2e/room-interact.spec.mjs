@@ -5,6 +5,13 @@ import assert from "node:assert/strict";
 import { BASE, launch, realErrors, shot, sleep, touchSession } from "./lib.mjs";
 
 import { reset, attr, at, openRoom, drag, dist } from "./room-interaction-helpers.mjs";
+async function monitorPoint(page) {
+  const point = await at(page, "computer-monitor-face");
+  assert.ok(point && await page.evaluate(([x, y]) =>
+    document.elementFromPoint(x, y) instanceof HTMLCanvasElement, point),
+  "the monitor is visible on the interactive scene canvas");
+  return point;
+}
 
 async function waitForLiveFrameInput(target) {
   // Visibility can precede the new cross-origin frame's first stable input surface.
@@ -44,13 +51,13 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     const home = await at(page, "ball");
     await page.mouse.move(home[0], home[1]);
     await page.mouse.down();
-    await page.mouse.move(660, 330, { steps: 12 }); // cross into the computer's hover zone
+    await page.mouse.move(...await monitorPoint(page), { steps: 12 }); // cross into the computer's hover zone
     await page.waitForFunction(() => ["arcade", "computer", "whiteboard"].every((id) => window.__roomLighting(id).beam === 0));
     assert.equal(await attr(page, "glow"), "none", "holding a prop does not light stations underneath it");
     await page.mouse.move(home[0] + 220, home[1] - 40, { steps: 8 });
     await page.mouse.up();
     await page.mouse.move(640, 30);
-    await page.mouse.move(660, 330);
+    await page.mouse.move(...await monitorPoint(page));
     await page.waitForFunction(() => window.__roomLighting("computer").beam > 0.9);
     await sleep(2500);
     const moved = await at(page, "ball");
@@ -223,7 +230,7 @@ test("lamps: a swing never tears; a strong held pull does, and reset hangs the l
     assert.ok(fallen[1] > 450, `the lamp fell to the floor (y=${fallen[1].toFixed(0)})`);
     await page.waitForSelector('[data-room-reset="shown"]', { timeout: 5000 });
     await shot(page, "room-v2-lamp-down");
-    await page.mouse.move(660, 330); // computer, whose middle lamp is down
+    await page.mouse.move(...await monitorPoint(page)); // computer, whose middle lamp is down
     await page.waitForFunction(() => {
       const light = window.__roomLighting("computer");
       return light?.rim === true && light.scale === 1.7 && light.exposure > 1;
@@ -246,7 +253,7 @@ test("station spotlight narrows and brightens on hover or focus, then restores",
   try {
     await openRoom(page);
     assert.equal(await attr(page, "glow"), "none");
-    await page.mouse.move(660, 330); // the monitor
+    await page.mouse.move(...await monitorPoint(page)); // the monitor
     await page.waitForSelector('[data-room][data-glow="computer"]');
     await page.waitForFunction(() => {
       const light = window.__roomLighting("computer");
@@ -285,17 +292,20 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     await atScene(22, 325);
     await page.mouse.wheel(0, 110);
     assert.equal(await attr(page, "station"), "overview", "no station under the wheel");
-    await atScene(660, 330);
+    const [monitorX, monitorY] = await monitorPoint(page);
+    await atScene(monitorX, monitorY);
     await page.waitForSelector('[data-room][data-glow="computer"]');
     // Directly inspect cancellation of a ctrl-wheel without zooming the test browser.
-    const uncancelled = await page.locator("[data-room-canvas] canvas").evaluate((canvas) =>
-      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, ctrlKey: true, deltaY: 120, clientX: 660, clientY: 330 })),
+    const uncancelled = await page.locator("[data-room-canvas] canvas").evaluate((canvas, [x, y]) =>
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, ctrlKey: true, deltaY: 120, clientX: x, clientY: y })),
+      [monitorX, monitorY],
     );
     assert.equal(uncancelled, true);
     assert.equal(await attr(page, "station"), "overview");
     // A tiny delta over a station is not a deliberate scroll: it neither enters nor is cancelled.
-    const tinyUncancelled = await page.locator("[data-room-canvas] canvas").evaluate((canvas) =>
-      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 6, clientX: 660, clientY: 330 })),
+    const tinyUncancelled = await page.locator("[data-room-canvas] canvas").evaluate((canvas, [x, y]) =>
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 6, clientX: x, clientY: y })),
+      [monitorX, monitorY],
     );
     assert.equal(tinyUncancelled, true, "a tiny wheel delta is left alone");
     assert.equal(await attr(page, "station"), "overview", "a tiny wheel delta does not enter");
@@ -307,13 +317,13 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
       Object.defineProperty(performance, "now", { configurable: true, value: () => input.now });
       try {
         return element.dispatchEvent(new WheelEvent("wheel", {
-          bubbles: true, cancelable: true, deltaY: input.deltaY, deltaX: input.deltaX, clientX: 660, clientY: 330,
+          bubbles: true, cancelable: true, deltaY: input.deltaY, deltaX: input.deltaX, clientX: input.monitorX, clientY: input.monitorY,
         }));
       } finally {
         if (previous) Object.defineProperty(performance, "now", previous);
         else delete performance.now;
       }
-    }, { now: t0 + offset, deltaY, deltaX });
+    }, { now: t0 + offset, deltaY, deltaX, monitorX, monitorY });
     assert.equal(await timedWheel(0, 110), false, "the initial forward event enters");
     await waitStation("computer");
     // The final reversal is later than 400 ms from entry, but the horizontal
@@ -378,9 +388,9 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     await waitStation("overview");
     await sleep(440);
     // Deliver the next wheel location without any pointer-move/hover event.
-    await page.locator("[data-room-canvas] canvas").evaluate((canvas) => {
-      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 150, clientX: 660, clientY: 330 }));
-    });
+    await page.locator("[data-room-canvas] canvas").evaluate((canvas, [x, y]) => {
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 150, clientX: x, clientY: y }));
+    }, await monitorPoint(page));
     await waitStation("computer");
     await page.keyboard.press("Escape");
     await waitStation("overview");
