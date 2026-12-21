@@ -38,6 +38,14 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
   try {
     await openRoom(page);
     assert.equal(await reset(page).getAttribute("data-room-reset"), "hidden", "no reset control in the initial room");
+    const header = page.locator("[data-explore-header] [data-site-header]");
+    const slots = header.locator("[data-header-mode], [data-header-utility], [data-header-action]");
+    const position = () => slots.evaluateAll((els) => els.map((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return [x, y, width, height];
+    }));
+    const before = await position();
+    assert.equal(before.length, 3);
     const home = await at(page, "ball");
     await page.mouse.move(home[0], home[1]);
     await page.mouse.down();
@@ -57,7 +65,14 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     assert.equal(await reset(page).locator("[data-room-reset-shine]").count(), 0, "reduced motion skips the shine layer");
     const box = await reset(page).boundingBox();
     assert.ok(box.width >= 44 && box.height >= 44, "44 px target");
-    assert.ok(box.x + box.width <= 1280 && box.x > 1280 - 80 && box.y < 80, "top-right corner");
+    const after = await position();
+    for (let i = 0; i < before.length; i++) {
+      for (let j = 0; j < 4; j++) assert.ok(Math.abs(before[i][j] - after[i][j]) < 1, "Reset does not shift the header slots");
+    }
+    const [x, y, width, height] = after[2];
+    assert.ok(x >= after[1][0] + after[1][2] && x + width <= 1280 && y < 80, "action slot is rightmost in the visible header");
+    assert.ok(Math.abs(box.x - x) < 1 && Math.abs(box.y - y) < 1 &&
+      Math.abs(box.width - width) < 1 && Math.abs(box.height - height) < 1, "Reset occupies the reserved right-side action slot");
     await shot(page, "room-v2-moved");
     await reset(page).click();
     await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 15000 });
