@@ -382,7 +382,7 @@ test("touch callout cannot interrupt held cabinet input without disabling text s
     }), true, "editing/copy menu must be retained");
     await tile.tap();
     const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
-    const joy = page.locator('[data-play-joystick]');
+    const joy = page.locator('[data-cabinet-connected="true"] [data-play-joystick]');
     await joy.waitFor();
     const t = await touchSession(page);
     await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });
@@ -419,5 +419,70 @@ test("touch callout cannot interrupt held cabinet input without disabling text s
     await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });
     assert.equal(await movement(), "0");
     assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
+
+test("unconnected cabinet animates every native touch without sending game input", { timeout: 90000 }, async () => {
+  const { browser, page } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
+      contentType: "text/html",
+      body: '<!doctype html><button id="native">Native game control</button><script>window.packets=[];addEventListener("message", e=>window.packets.push(e.data.kind));</script>',
+    }));
+    await page.getByRole("button", { name: /^Arcade:/ }).tap();
+    await page.getByRole("option", { name: "Count Dawn", exact: true }).tap();
+    const generic = page.locator('[data-cabinet-connected="false"]');
+    await generic.waitFor();
+    const t = await touchSession(page);
+    async function center(control) {
+      await control.waitFor();
+      const box = await control.boundingBox();
+      assert.ok(box);
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }
+    const stick = await center(generic.getByRole("button", { name: "Cabinet joystick", exact: true }));
+    await t.down(1, stick.x, stick.y);
+    await t.move(1, stick.x + 32, stick.y);
+    await page.waitForFunction(() => window.__roomArcade().x > 0.6);
+    await t.up(1);
+    await page.waitForFunction(() => window.__roomArcade().x === 0);
+    for (let i = 0; i < 4; i++) {
+      const button = await center(generic.getByRole("button", { name: "Cabinet button " + (i + 1), exact: true }));
+      await t.down(1, button.x, button.y);
+      await page.waitForFunction((mask) => window.__roomArcade().buttons === mask, 1 << i);
+      if (i === 3) await t.cancel();
+      else await t.up(1);
+      await page.waitForFunction(() => window.__roomArcade().buttons === 0);
+    }
+    const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
+    const native = frame.getByRole("button", { name: "Native game control" });
+    await native.tap();
+    assert.equal(await native.evaluate((element) => element.ownerDocument.activeElement === element), true);
+    await page.waitForTimeout(7800); // No v1 ack; exercise the sender probe timeout.
+    const packets = await native.evaluate((element) => element.ownerDocument.defaultView.packets);
+    assert.ok(packets.includes("input-probe"), "candidate game was probed");
+    assert.ok(!packets.includes("input-state"), "unacknowledged game never receives control input");
+    const afterTimeout = await center(generic.getByRole("button", { name: "Cabinet button 1", exact: true }));
+    await t.down(1, afterTimeout.x, afterTimeout.y);
+    await page.waitForFunction(() => window.__roomArcade().buttons === 1);
+    await t.up(1);
+    await page.waitForFunction(() => window.__roomArcade().buttons === 0);
+    await page.getByRole("button", { name: "Close game and go back to the game list" }).tap();
+    await page.getByRole("option", { name: "Count Dawn", exact: true }).waitFor();
+    await page.route("https://orbital-breach.vercel.app/**", (route) => route.fulfill({
+      contentType: "text/html",
+      body: '<!doctype html><button id="native">Unbridged game</button><script>window.packets=[];addEventListener("message",e=>window.packets.push(e.data.kind));</script>',
+    }));
+    await page.getByRole("option", { name: "Orbital Breach", exact: true }).tap();
+    const unsupported = await center(generic.getByRole("button", { name: "Cabinet button 4", exact: true }));
+    await t.down(1, unsupported.x, unsupported.y);
+    await page.waitForFunction(() => window.__roomArcade().buttons === 8);
+    await t.up(1);
+    await page.waitForFunction(() => window.__roomArcade().buttons === 0);
+    const unsupportedFrame = page.frameLocator('[data-room-panel="arcade"] iframe');
+    assert.deepEqual(await unsupportedFrame.getByRole("button", { name: "Unbridged game" }).evaluate((e) => e.ownerDocument.defaultView.packets), []);
+    await page.getByRole("button", { name: "Back", exact: true }).tap();
+    await page.getByRole("button", { name: /^Arcade:/ }).waitFor();
   } finally { await browser.close(); }
 });
