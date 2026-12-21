@@ -166,6 +166,11 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
   }
 
   const btn = "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-2 text-[11px] font-semibold text-white/90 transition hover:bg-white/15 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-white";
+  const signal = (glyph: string, color: string) => (
+    <span aria-hidden="true" className="grid size-[17px] place-items-center rounded-full text-[13px] leading-none text-black/85" style={{ backgroundColor: color }}>{glyph}</span>
+  );
+  const closeLabel = "Close project and go back to the project list";
+  const fullLabel = full ? "Exit fullscreen" : "Fullscreen";
   return (
     <div ref={shell} data-embed-player className="relative grid h-full w-full overflow-hidden rounded-md bg-black font-sans text-white" style={{
       gridTemplateRows: `${EMBED_CHROME_PX}px minmax(0,1fr)`,
@@ -183,7 +188,13 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
           : "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads" + (orbitalOnDesk ? " allow-pointer-lock" : "")}
         referrerPolicy="strict-origin-when-cross-origin"
       />}
-      {frameReady && <div data-embed-chrome className="row-start-1 flex min-w-0 items-center justify-end gap-0.5 border-b border-white/15 bg-[#10131e] px-1.5">
+      {frameReady && !isGame && <div data-embed-chrome data-desk-window-chrome className="row-start-1 flex min-w-0 items-center border-b border-white/15 bg-[#10131e]">
+        <button type="button" onClick={onClose} className={btn + " !min-h-[46px] !min-w-[46px]"} aria-label={closeLabel} title={closeLabel}>{signal("×", "#ff605c")}</button>
+        <a href={item.url} target="_blank" rel="noopener" className={btn + " !min-h-[46px] !min-w-[46px]"} aria-label="Open in new tab" title="Open in new tab">{signal("↗", "#ffbd44")}</a>
+        <button type="button" onClick={toggleFullscreen} className={btn + " !min-h-[46px] !min-w-[46px]"} data-autofocus aria-label={fullLabel} title={fullLabel}>{signal(full ? "−" : "⤢", "#52d36c")}</button>
+        <h2 className="min-w-0 flex-1 truncate px-2 text-sm font-semibold" title={item.title}>{item.title}</h2>
+      </div>}
+      {frameReady && isGame && <div data-embed-chrome className="row-start-1 flex min-w-0 items-center justify-end gap-0.5 border-b border-white/15 bg-[#10131e] px-1.5">
         <h2 className="sr-only mr-auto min-w-0 flex-1 truncate pl-1 text-sm font-semibold [@container(min-width:440px)]:not-sr-only">{item.title}</h2>
         <button type="button" onClick={toggleFullscreen} className={btn} data-autofocus>
           {full ? "Exit fullscreen" : "Fullscreen"}
