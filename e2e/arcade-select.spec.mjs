@@ -354,7 +354,7 @@ test("touch callout cannot interrupt held cabinet input without disabling text s
           if (event.data.kind === "input-probe")
             parent.postMessage({type:"dv-arcade",v:1,kind:"input-ready",nonce:event.data.nonce}, ${parentOrigin});
           if (event.data.kind === "input-state")
-            document.body.dataset.movement = Number(event.data.x) > 0.6 ? 'right' : String(event.data.x);
+            document.body.dataset.movement = event.data.x > 0.6 ? 'right' : event.data.x < -0.6 ? 'left' : String(event.data.x);
         });
       </script>`,
     }));
@@ -377,10 +377,22 @@ test("touch callout cannot interrupt held cabinet input without disabling text s
     const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
     const joy = page.locator('[data-play-joystick]');
     await joy.waitFor();
-    const box = await joy.boundingBox();
-    assert.ok(box);
     const t = await touchSession(page);
-    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });
+    const center = async () => {
+      // R3F may still project the control after mount. Trial hit testing waits
+      // out movement and checks the actual touch target instead of sampling
+      // the button rectangle as soon as CSS visibility flips.
+      await joy.tap({ trial: true, timeout: 12000 });
+      const pos = await joy.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+        return { x, y, hit: document.elementFromPoint(x, y) === el };
+      });
+      assert.equal(pos.hit, true, "joystick center must be reachable before CDP touch");
+      return pos;
+    };
+    const { x, y } = await center();
     await t.down(1, x, y);
     await t.move(1, x + 40, y);
     const movement = () => frame.locator("body").getAttribute("data-movement");
@@ -388,12 +400,13 @@ test("touch callout cannot interrupt held cabinet input without disabling text s
     // WebKit native UI isn't visible to headless Chromium; model the event it
     // can hand to the page, then verify the hold stays active; a real cancellation must still clear it.
     assert.equal(await joy.evaluate(dispatchMenu, "touch"), false);
-    await t.move(1, x + 48, y);
-    await frame.locator('body[data-movement="right"]').waitFor({ state: "attached", timeout: 8000 });
+    await t.move(1, x - 40, y);
+    await frame.locator('body[data-movement="left"]').waitFor({ state: "attached", timeout: 8000 });
     await t.up(1);
     await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });
-    await t.down(2, x, y);
-    await t.move(2, x + 40, y);
+    const next = await center();
+    await t.down(2, next.x, next.y);
+    await t.move(2, next.x + 40, next.y);
     await frame.locator('body[data-movement="right"]').waitFor({ state: "attached", timeout: 8000 });
     await t.cancel();
     await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });

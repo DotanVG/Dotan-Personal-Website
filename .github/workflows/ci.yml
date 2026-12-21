@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     env:
       NEXT_TELEMETRY_DISABLED: "1"
       E2E_CHANNEL: chromium
@@ -82,7 +82,7 @@ jobs:
           for attempt in {1..60}; do
             if curl --fail --silent --show-error --max-time 15 --connect-timeout 5 --retry 2 --retry-max-time 50 "$E2E_BASE_URL" > /dev/null; then
               npm run smoke -- "$E2E_BASE_URL"
-              NODE_OPTIONS="--test-shard=${{ matrix.shard }}/2 --test-reporter=tap" npm run test:e2e:smoke
+              npm run test:e2e:smoke -- --shard ${{ matrix.shard }}
               exit $?
             fi
             if ! kill -0 "$server_pid" 2>/dev/null; then
