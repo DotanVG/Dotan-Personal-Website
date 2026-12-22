@@ -198,9 +198,9 @@ test("liquid glass dock is gapless and opens only the released station", { timeo
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
     await openRoom(page);
-    const hint = await page.locator("[data-room-hint]").boundingBox();
-    const clean = await page.getByRole("group", { name: "Site mode" }).getByRole("button", { name: /^clean$/i }).boundingBox();
-    assert.ok(hint && clean && hint.y >= clean.y + clean.height, "portrait help clears the top buttons");
+    const clean = page.getByRole("group", { name: "Site mode" }).getByRole("button", { name: /^clean$/i });
+    await clean.waitFor({ state: "visible" });
+    assert.equal(await page.locator("[data-room-hint]").count(), 0, "Overview has no instruction overlay");
     const rail = page.locator("[data-room-rail]");
     const segments = rail.getByRole("button");
     const box = await rail.boundingBox();

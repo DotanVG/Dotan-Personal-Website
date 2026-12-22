@@ -177,6 +177,9 @@ for (const browserName of ["chromium", "webkit"]) {
       await button(/^Back$/).click();
       await button("Reset room").click();
       await settled(0);
+      // Coin count resets before the camera. Start the next journey only after
+      // Reset's Overview arrival, so the native touch uses the new cabinet pose.
+      await page.locator('[data-room][data-station="overview"][data-settled="true"]').waitFor();
       await enter();
       await page.touchscreen.tap(...await cabinetPoint(hint));
       await press.waitFor();
