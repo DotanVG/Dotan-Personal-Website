@@ -63,6 +63,7 @@ export function RubikOverlay({ moves, onMove, onClose, reducedMotion = false }: 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const closePress = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const sceneRef = useRef<HTMLDivElement>(null);
   const moveRef = useRef(onMove);
   const closeCallback = useRef(onClose);
@@ -87,6 +88,32 @@ export function RubikOverlay({ moves, onMove, onClose, reducedMotion = false }: 
   }, [finish, reducedMotion]);
 
   const close = useCallback(() => { finish(); closeCallback.current(); }, [finish]);
+
+  // Touch can suppress a compatibility click after a captured swipe. Close directly
+  // on a new, matched touch release, never on a press, cancelled touch, or drag.
+  function beginClose(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.pointerType === "mouse" || closePress.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closePress.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function endClose(event: ReactPointerEvent<HTMLButtonElement>) {
+    const press = closePress.current;
+    if (!press || press.pointerId !== event.pointerId) return;
+    closePress.current = null;
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12 ||
+        event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) return;
+    close();
+  }
+  function cancelClose(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (closePress.current?.pointerId === event.pointerId) closePress.current = null;
+  }
 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -154,7 +181,8 @@ export function RubikOverlay({ moves, onMove, onClose, reducedMotion = false }: 
     <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Puzzle cube"
       data-rubik-overlay="" data-rubik-solved={String(solved)} data-rubik-turning={String(Boolean(turn))}
       data-rubik-moves={moves.length} onContextMenu={event => event.preventDefault()}>
-      <button ref={closeRef} className={styles.close} aria-label="Close puzzle cube" type="button" onClick={close}>
+      <button ref={closeRef} className={styles.close} aria-label="Close puzzle cube" type="button" onClick={close}
+        onPointerDown={beginClose} onPointerUp={endClose} onPointerCancel={cancelClose} onLostPointerCapture={cancelClose}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
       <div ref={sceneRef} className={styles.scene} data-rubik-orbit={orbit.pitch + "," + orbit.yaw}

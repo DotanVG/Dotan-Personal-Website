@@ -89,8 +89,19 @@ test("portrait touch turns and orbits the cube with reduced motion", { timeout: 
     await page.waitForFunction(old => Array.from(document.querySelectorAll("[data-rubik-face]"))
       .map(el => [el.dataset.rubikFace, el.dataset.rubikPosition, el.dataset.rubikColor]).join("|") !== old, state0);
     assert.equal(await overlay.getAttribute("data-rubik-turning"), "false");
-    await overlay.getByRole("button", { name: "Close puzzle cube" }).tap();
+    const close = overlay.getByRole("button", { name: "Close puzzle cube" });
+    const box = await close.boundingBox();
+    assert.ok(box);
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    await touch.down(4,cx,cy); await touch.cancel();
+    assert.equal(await overlay.isVisible(),true,"cancelled Close touch stays open");
+    await touch.down(5,cx,cy); await touch.up(5);
     await overlay.waitFor({ state: "detached" });
+    assert.equal(await page.locator("[data-room]").getAttribute("data-station"),"overview","closing does not select a station underneath");
+    await touch.down(6,...await roomCube(page)); await touch.up(6);
+    await overlay.waitFor({state:"visible"});
+    await overlay.getByRole("button", { name: "Close puzzle cube" }).tap();
+    await overlay.waitFor({ state:"detached" });
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
