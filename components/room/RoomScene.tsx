@@ -1216,7 +1216,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           aria-label="A 3D room with an arcade cabinet, a computer desk and a whiteboard. Use the station buttons below to visit each one."
         >
           <CameraRig lower={lower} station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
-          {coinDoorEnabled && <CoinPile target={coinTarget} cabinetBottom={cabinetBottom} reduced={reduced} minimal={quality === "minimal"} />}
+          {coinDoorEnabled && <CoinPile target={coinTarget} cabinetBottom={cabinetBottom} desktop={!touch} reduced={reduced} minimal={quality === "minimal"} />}
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
           <PanelTracker station={arcadeActive && !scrubStation ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} playControls={arcadeActive && !!arcadeGame && !scrubStation} embedded={!!arcadeGame} modeControl={modeControl} />
           <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} modeControl={modeControl} />
@@ -1411,19 +1411,6 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           ))}
         </div>
       </nav>
-
-      {station === null && ready && (
-        <p data-room-hint className="pointer-events-none absolute inset-x-0 top-16 z-20 text-center text-xs tracking-wide text-white/70 max-sm:px-3 [@media(max-height:420px)]:hidden">
-          {touch ? (
-            <>
-              Tap a station &middot; Pinch to zoom
-              <span> &middot; Drag to look around</span>
-            </>
-          ) : (
-            <>Click a station &middot; Shift + scroll to zoom &middot; Drag to look around &middot; Esc to step back</>
-          )}
-        </p>
-      )}
 
       {rubikOpen && ready && !lost && (
         <RubikOverlay moves={rubikMoves} onMove={turnRubik} onClose={closeRubik} reducedMotion={reduced} />
