@@ -29,3 +29,25 @@ export async function drag(page, [x, y], [dx, dy], { steps = 12, hold = 0 } = {}
 }
 
 export const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+export async function waitForLiveFrameInput(target) {
+  // Visibility can precede the new cross-origin frame's first stable input surface.
+  // Wait for navigation and stable frames, then require exactly one real touch.
+  await target.waitFor();
+  await target.evaluate(async (element) => {
+    const doc = element.ownerDocument;
+    if (doc.readyState !== "complete") {
+      await new Promise(resolve => doc.defaultView.addEventListener("load", resolve, { once: true }));
+    }
+    const win = doc.defaultView;
+    let same = 0;
+    let previous = "";
+    while (same < 6) {
+      await new Promise(resolve => win.requestAnimationFrame(resolve));
+      const r = element.getBoundingClientRect();
+      const fingerprint = [r.x, r.y, r.width, r.height, win.innerWidth, win.innerHeight].join();
+      same = fingerprint === previous ? same + 1 : 0;
+      previous = fingerprint;
+    }
+  });
+}
