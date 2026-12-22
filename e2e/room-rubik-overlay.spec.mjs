@@ -37,10 +37,11 @@ test("room cube tap opens an isolated floating cube; mouse orbits and turns it, 
   try {
     await openRoom(page);
     const [x, y] = await roomCube(page);
-    await page.mouse.click(x, y);
+    await page.mouse.click(x + 2, y, {delay:90});
     const overlay = page.locator(overlaySelector);
     await overlay.waitFor({ state: "visible" });
     assert.equal(await overlay.getAttribute("role"), "dialog");
+    assert.equal(await page.locator("[data-room]").getAttribute("data-station"),"overview","default cube click cannot open Computer behind it");
     assert.equal(await overlay.locator("[data-rubik-face]").count(), 54);
     await shot(page,"rubik-overlay-desktop");
     const state0 = await signature(page);
@@ -74,9 +75,10 @@ test("portrait touch turns and orbits the cube with reduced motion", { timeout: 
     await openRoom(page);
     const touch = await touchSession(page);
     const [x, y] = await roomCube(page);
-    await touch.down(1, x, y); await touch.up(1);
+    await touch.down(1, x + 2, y); await touch.up(1);
     const overlay = page.locator(overlaySelector);
     await overlay.waitFor({ state: "visible" });
+    assert.equal(await page.locator("[data-room]").getAttribute("data-station"),"overview","default cube touch cannot open Computer behind it");
     await shot(page,"rubik-overlay-portrait");
     const orbit = overlay.locator("[data-rubik-orbit]");
     const original = await orbit.getAttribute("data-rubik-orbit");

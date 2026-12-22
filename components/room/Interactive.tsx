@@ -16,8 +16,8 @@ import { spotlightStep } from "./spotlight";
 import { roomAudio } from "./audioManager";
 import { lavaWax, stepWax } from "./lava";
 import { waxMaterial, updateWaxMaterial } from "./waxMaterial";
-import { RoomRubik, RubikRoomConfetti } from "./RoomRubik";
-import { addCirclePoint, circleGesture, type CirclePoint } from "./rubikGesture";
+import { RoomRubik, RubikRoomConfetti, RubikRoomTrail } from "./RoomRubik";
+import { addCirclePoint, circleGesture, circleSpinVelocity, type CirclePoint } from "./rubikGesture";
 
 /** Live objects render on layer 1: lit, pickable and shadowed, but left out of the contact shadows baked once at load. */
 export const LIVE_LAYER = 1;
@@ -40,7 +40,7 @@ type DragHandlers = {
   /** The pointer moved past the tap threshold: this is a drag. */
   start: (touch: boolean) => void;
   move: (point: THREE.Vector3, onFloor: boolean) => void;
-  pointerSample?: (x: number, y: number) => void;
+  pointerSample?: (x: number, y: number, t: number) => void;
   /** Lowest possible height of the originally grabbed point, for loose props only. */
   floorHeight?: () => number;
   lockToFloor?: () => boolean;
@@ -77,7 +77,7 @@ function useDrag() {
         dragging = true;
         h.start(touch);
       }
-      h.pointerSample?.(ev.clientX, ev.clientY);
+      h.pointerSample?.(ev.clientX, ev.clientY, ev.timeStamp);
       const r = gl.domElement.getBoundingClientRect();
       ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
@@ -166,6 +166,7 @@ type PropSim = {
   hop: boolean;
   circle: CirclePoint[];
   circleFired: boolean;
+  circleAt: number;
 };
 
 function heldContacts(b: Body, before: V3 | undefined, sources: RestingPropSources) {
@@ -183,7 +184,7 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
     () =>
       PROPS.map((def) => {
         const home = new THREE.Quaternion().setFromAxisAngle(UP, def.yaw);
-        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], back: null, changed: false, hop: false, circle: [], circleFired: false, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
+        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], back: null, changed: false, hop: false, circle: [], circleFired: false, circleAt: 0, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
       }),
     [],
   );
@@ -267,11 +268,19 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
           }}
           onPointerOut={() => setCursor("")}
           onClick={(e) => e.stopPropagation()}
-          onPointerDown={(e) =>
-            drag(e, {
+          onPointerDown={(e) => {
+            if (s.def.kind === "cube" && useRoom.getState().rubikMagic) {
+              suppressClick();
+              e.stopPropagation();
+              return;
+            }
+            if (s.def.kind === "cube") suppressClick();
+            return drag(e, {
               start: () => {
                 s.circle = [[e.nativeEvent.clientX, e.nativeEvent.clientY]];
                 s.circleFired = false;
+                s.circleAt = e.nativeEvent.timeStamp;
+                if (s.def.kind === "cube") useRoom.getState().setRubikGesture(true,0,performance.now());
                 const b = s.body;
                 s.back = null;
                 s.hop = false;
@@ -282,9 +291,15 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
                 setDragging(true);
                 setCursor("grabbing");
               },
-              pointerSample: (x,y) => {
+              pointerSample: (x,y,t) => {
                 if (s.def.kind !== "cube" || s.circleFired) return;
+                const previous=s.circle.at(-1);
                 addCirclePoint(s.circle,[x,y]);
+                if (s.circle.at(-1)!==previous) {
+                  const velocity=circleSpinVelocity(s.circle,t-s.circleAt);
+                  s.circleAt=t;
+                  useRoom.getState().setRubikGesture(true,velocity,performance.now());
+                }
                 if (circleGesture(s.circle)) {
                   s.circleFired = true;
                   useRoom.getState().startRubikMagic();
@@ -292,14 +307,17 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
               },
               floorHeight: () => s.def.r - s.offset[1],
               move: (pt, onFloor) => {
+                if (s.def.kind === "cube" && s.circleFired) return; // magic focuses on the last held position
                 s.target = looseBodyTarget(pt, s.offset, s.def.r, onFloor);
               },
               end: (tap) => {
                 const b = s.body;
                 b.held = false;
                 b.asleep = false;
+                if (s.def.kind === "cube") useRoom.getState().setRubikGesture(false);
                 if (tap && s.def.kind === "cube") {
-                  // Unlike other loose props, a single cube tap opens its puzzle.
+                  // Claim both ends: the trailing native click must not select the desk under it.
+                  suppressClick();
                   useRoom.getState().openRubik();
                   setCursor("");
                   return;
@@ -317,12 +335,13 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
                 }
                 setCursor("grab");
               },
-            })
-          }
+            });
+          }}
         >
           <PropMesh kind={s.def.kind} m={mats} reduced={reduced} />
         </group>
       ))}
+      <RubikRoomTrail reduced={reduced} />
       <RubikRoomConfetti reduced={reduced} />
     </group>
   );

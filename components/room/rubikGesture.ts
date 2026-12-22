@@ -34,3 +34,25 @@ export function addCirclePoint(points: CirclePoint[], point: CirclePoint): void 
 export function undoRubikMove(move: RubikMove): RubikMove {
   return { ...move, direction: move.direction === 1 ? -1 : 1 };
 }
+
+
+/** Angular speed from the three latest tangent directions. A single zigzag is not a swirl. */
+export function circleSpinVelocity(points: readonly CirclePoint[], dtMs: number): number {
+  if (points.length < 4 || !Number.isFinite(dtMs) || dtMs <= 0 || dtMs > 800) return 0;
+  const [a,b,c,d] = points.slice(-4);
+  const heading = (p:CirclePoint,q:CirclePoint) => Math.atan2(q[1]-p[1],q[0]-p[0]);
+  const bend = (x:number,y:number) => Math.atan2(Math.sin(y-x),Math.cos(y-x));
+  const previous = bend(heading(a,b),heading(b,c));
+  const current = bend(heading(b,c),heading(c,d));
+  if (Math.abs(previous)<0.035 || Math.abs(current)<0.035 || Math.abs(current)>1.45 ||
+      Math.abs(previous)>1.45 || Math.sign(previous)!==Math.sign(current)) return 0;
+  return Math.max(-15,Math.min(15,2*current/Math.max(0.012,dtMs/1000)));
+}
+
+/** Frame-rate independent visual inertia. Slow orbit drags remain gentle; fast circles spin visibly. */
+export function stepCircleSpin(velocity:number,target:number,held:boolean,magic:boolean,dt:number):number {
+  const bounded = Math.min(0.08,Math.max(0,dt));
+  const wanted=magic?Math.sign(velocity||target||1)*Math.max(5.5,Math.abs(target)):target;
+  const result=velocity+(wanted-velocity)*(1-Math.exp(-bounded*(held||magic?11:3)));
+  return Math.abs(result)<0.015?0:Math.max(-15,Math.min(15,result));
+}
