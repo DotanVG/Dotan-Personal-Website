@@ -1277,12 +1277,12 @@ test("computer opens a public GitHub repo and external project inside its screen
   }
 });
 
-test("native desk reads a real README without loading remote content", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce" });
+for (const browserName of ["chromium", "webkit"]) test(`native desk formats a real GitHub README without loading remote content (${browserName})`, { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce", browserName });
   try {
     const remote = [];
     page.on("request", (request) => {
-      if (/^https:\/\/([a-z.]+\.)?github(?:usercontent)?\.com\//i.test(request.url())) remote.push(request.url());
+      if (/^https:\/\/([a-z.]+\.)?(?:github(?:usercontent)?\.com|shields\.io)\//i.test(request.url())) remote.push(request.url());
     });
     await openRoom(page);
     await page.getByRole("button", { name: /^Computer:/ }).tap();
@@ -1290,8 +1290,27 @@ test("native desk reads a real README without loading remote content", { timeout
     await page.getByRole("region", { name: "Top repositories" }).getByRole("button", { name: "video-director-skill", exact: true }).press("Enter");
     const readme = page.locator('[data-desk-readme="video-director-skill"]');
     await readme.getByRole("heading", { name: "README", exact: true }).waitFor();
+    await readme.getByRole("heading", { name: /Video Director/i, level: 5 }).waitFor();
+    await readme.getByRole("table").first().getByRole("cell", { name: /Directs/i }).waitFor();
+    const docs = readme.getByRole("link", { name: "Claude Code Skill", exact: true });
+    assert.equal(await docs.getAttribute("href"), "https://docs.claude.com/en/docs/claude-code/skills");
+    assert.equal(await docs.getAttribute("target"), "_blank");
+    assert.match(await docs.getAttribute("rel"), /noopener/);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await readme.getByRole("heading", { name: /Video Director/i, level: 5 }).waitFor();
+    const widths = await readme.evaluate((el) => [el.scrollWidth, el.clientWidth]);
+    assert.ok(widths[0] <= widths[1] + 1, "scrollable tables stay inside the computer preview");
     assert.match(await readme.innerText(), /HyperFrames/i);
-    assert.equal(await readme.locator("img, iframe, a, script").count(), 0);
+    assert.equal(await readme.locator("img, iframe, script").count(), 0);
+    await page.getByRole("button", { name: "Back", exact: true }).tap();
+    const monitor = page.locator("[data-desk-presentation=preview][data-desk-position=preview]");
+    await monitor.waitFor({ state: "visible" });
+    assert.equal(await monitor.locator('[data-desk-readme="video-director-skill"] table').count() > 0, true);
+    await page.getByRole("button", { name: /^Computer:/ }).tap();
+    await readme.getByRole("heading", { name: /Video Director/i, level: 5 }).waitFor();
+    await page.getByRole("tab", { name: "Projects", exact: true }).tap();
+    await page.locator('button[data-desk-source="https://github.com/DotanVG/video-director-skill"]').tap();
+    await readme.getByRole("table").first().getByRole("cell", { name: /Directs/i }).waitFor();
     assert.deepEqual(remote, [], "README is already stored with the site; visitors never fetch it from GitHub");
     await page.getByRole("tab", { name: "LinkedIn", exact: true }).tap();
     await page.getByText("Portfolio view", { exact: false }).waitFor();
