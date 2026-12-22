@@ -38,6 +38,31 @@ test("rapid presses reserve stock immediately, pause cannot flush the queue", ()
   assert.ok(drop.pending >= 537 && drop.pending < 555);
 });
 
+test("visible bulk pour catches up under sparse frames without skipping physics", () => {
+  const drop = new CoinDrop();
+  let impacts = 0;
+  for (let i = 0; i < 2; i++) {
+    assert.equal(drop.press(), 1);
+    for (let n = 0; n < 60; n++) impacts += drop.advance(1 / 60, false, () => {});
+  }
+  assert.equal(drop.press(), 553);
+  // A visibility transition is capped at the conservative .10s rate.
+  impacts += drop.advance(0.85, false, () => {}, undefined, true);
+  assert.ok(drop.coins.length > 2 && drop.coins.length <= 19);
+  let frames = 1;
+  while ((drop.pending || drop.active.size) && frames < 20) {
+    impacts += drop.advance(0.85, false, () => {});
+    assert.ok(drop.active.size < 120);
+    assert.equal(drop.press(), 0);
+    frames++;
+  }
+  assert.ok(frames > 10 && frames * 850 < 15_000, String(frames));
+  assert.equal(impacts, 555);
+  assert.equal(drop.pending, 0);
+  assert.equal(drop.active.size, 0);
+  assert.ok(drop.coins.every(c => c.y > 0 && c.y < 0.12 && c.z >= 0.32 && c.tilt === 0));
+});
+
 test("station travel keeps the spill and explicit room reset clears it", async () => {
   const { useRoom } = await import("../components/room/roomStore");
   const { initialTravel, roomTravel } = await import("../components/room/room-travel");

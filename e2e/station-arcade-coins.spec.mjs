@@ -127,8 +127,9 @@ for (const browserName of ["chromium", "webkit"]) {
         assert.deepEqual(sounds, []);
       }
       await press.click();
-      await page.waitForFunction(() => window.__roomCoins().count > 20);
-      await capture("pour");
+      // The in-page sampler proves progressive rendered motion. Do not pause
+      // the compositor for a screenshot or API round trips during this interval.
+      await settled(555);
       await press.focus();
       for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
       await settled(555);
@@ -147,7 +148,7 @@ for (const browserName of ["chromium", "webkit"]) {
       const emitted = await page.evaluate(() => window.__roomCoins().firstEmission);
       assert.ok(emitted && emitted.y > 0.15 && emitted.z < 0.47 && emitted.press > 0, JSON.stringify(emitted));
       assert.ok(samples.some(s => s.count === 1 && s.active > 0 && s.y > 0.005), "first coin must be visible in flight");
-      assert.ok(flow.length > 10 && stats.peakActive < 120 && stats.ms < 15000);
+      assert.ok(flow.length > 10 && stats.peakActive < 120 && stats.ms < 15000, JSON.stringify(stats));
       assert.ok(flow.every((s,i) => s.count + s.pending === 555 && (!i || s.count >= flow[i-1].count)));
       await page.setViewportSize({ width: 844, height: 390 });
       await page.waitForTimeout(reduced ? 300 : 1750);
