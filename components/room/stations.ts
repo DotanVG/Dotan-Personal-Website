@@ -158,9 +158,11 @@ export function dragYaw(startYaw: number, dx: number, width: number, height: num
   return Math.min(limit, Math.max(-limit, yaw));
 }
 
+export const OVERVIEW_WIDEST_ZOOM = 0.72;
+
 /** Match the change in separation, with room to zoom out without losing the room entirely. */
 export function pinchZoom(startZoom: number, startDistance: number, distance: number) {
-  return Math.min(1.65, Math.max(0.72, startZoom * distance / Math.max(1, startDistance)));
+  return Math.min(1.65, Math.max(OVERVIEW_WIDEST_ZOOM, startZoom * distance / Math.max(1, startDistance)));
 }
 
 /**
