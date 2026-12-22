@@ -409,20 +409,27 @@ for (const browserName of ["chromium", "webkit"]) test(`native desk formats a re
       const img = document.querySelector('[data-desk-readme] img[src$="/trailer-16x9.gif"]');
       return img && img.complete && img.naturalWidth > 0;
     }, null, { timeout: 30000 });
-    for (const [width, height] of [[390,844], [844,390]]) {
+    await readme.getByRole("heading", { name: /Video Director/i, level: 5 }).waitFor({ state: "attached" });
+    const activeDesk = page.locator('[data-room-panel="computer"][data-desk-position="active"]');
+    for (const [width, height, orientation] of [[390, 844, "portrait"], [844, 390, "landscape"]]) {
       if (width !== 390) await page.setViewportSize({ width, height });
+      // The DOM is intentionally retained during orientation changes. Wait for the
+      // projected desktop to catch up, not just for the README nodes to still exist.
+      await activeDesk.and(page.locator(`[data-desk-orientation="${orientation}"]`)).waitFor();
+      const text = readme.getByText(/HyperFrames/i).first();
+      await text.scrollIntoViewIfNeeded();
       await page.waitForFunction(() => {
-        const article = document.querySelector('[data-desk-readme]');
+        const desk = document.querySelector('[data-room-panel="computer"][data-desk-position="active"]');
+        const article = desk?.querySelector('[data-desk-readme]');
         const panel = article?.closest('[role="tabpanel"]');
         const img = article?.querySelector('img[src$="/trailer-16x9.gif"]');
-        return !!panel && !!img && img.getBoundingClientRect().width <= article.getBoundingClientRect().width
+        return !!panel && !!img && /HyperFrames/i.test(article.innerText)
+          && img.getBoundingClientRect().width <= article.getBoundingClientRect().width
           && panel.scrollWidth <= panel.clientWidth + 1;
       });
     }
-    await readme.getByRole("heading", { name: /Video Director/i, level: 5 }).waitFor();
     const widths = await readme.evaluate((el) => [el.scrollWidth, el.clientWidth]);
     assert.ok(widths[0] <= widths[1] + 1, "scrollable tables stay inside the computer preview");
-    assert.match(await readme.innerText(), /HyperFrames/i);
     assert.equal(await readme.locator("iframe, script").count(), 0);
     await page.getByRole("button", { name: "Back", exact: true }).tap();
     const monitor = page.locator("[data-desk-presentation=preview][data-desk-position=preview]");

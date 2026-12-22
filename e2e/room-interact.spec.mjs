@@ -27,9 +27,13 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     const before = await position();
     assert.equal(before.length, 3);
     const home = await at(page, "ball");
+    // Prove the live projected monitor has an active hover beam before dragging.
+    const monitor = await monitorPoint(page);
+    await page.mouse.move(...monitor);
+    await page.waitForFunction(() => window.__roomLighting("computer").beam > 0.9);
     await page.mouse.move(home[0], home[1]);
     await page.mouse.down();
-    await page.mouse.move(...await monitorPoint(page), { steps: 12 }); // cross into the computer's hover zone
+    await page.mouse.move(...monitor, { steps: 12 }); // cross into the verified hover zone
     await page.waitForFunction(() => ["arcade", "computer", "whiteboard"].every((id) => window.__roomLighting(id).beam === 0));
     assert.equal(await attr(page, "glow"), "none", "holding a prop does not light stations underneath it");
     await page.mouse.move(home[0] + 220, home[1] - 40, { steps: 8 });
