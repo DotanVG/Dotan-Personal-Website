@@ -29,11 +29,16 @@ type RoomState = {
   rubikOpen: boolean;
   rubikMagic: boolean;
   rubikCelebration: number;
+  rubikSpinTarget: number;
+  rubikSpinAt: number;
+  rubikHeld: boolean;
+  setRubikGesture: (held: boolean, velocity?: number, at?: number) => void;
   openRubik: () => void;
   closeRubik: () => void;
   turnRubik: (move: RubikMove) => void;
   startRubikMagic: () => void;
   finishRubikMagic: () => void;
+  cancelRubikMagic: () => void;
   /** Read every frame with getState(), so updates never re-render React. */
   arcade: ArcadeInput;
   arcadeGutters: boolean;
@@ -76,7 +81,7 @@ export const useRoom = create<RoomState>((set, get) => ({
     const changed = { ...state.changed };
     delete changed.whiteboardInk;
     delete changed.rubikPuzzle;
-    return { resetAt: state.resetAt + 1, changed, brokenLamps: [], boardStrokes: [], boardDrawing: false, rubikMoves: initialRubikMoves(), rubikOpen: false, rubikMagic: false };
+    return { resetAt: state.resetAt + 1, changed, brokenLamps: [], boardStrokes: [], boardDrawing: false, rubikMoves: initialRubikMoves(), rubikOpen: false, rubikMagic: false, rubikSpinTarget: 0, rubikSpinAt: 0, rubikHeld: false };
   }),
   dragging: false,
   setDragging: (dragging) => set({ dragging }),
@@ -84,6 +89,10 @@ export const useRoom = create<RoomState>((set, get) => ({
   rubikOpen: false,
   rubikMagic: false,
   rubikCelebration: 0,
+  rubikSpinTarget: 0,
+  rubikSpinAt: 0,
+  rubikHeld: false,
+  setRubikGesture: (held, velocity = 0, at = 0) => set({ rubikHeld: held, rubikSpinTarget: velocity, rubikSpinAt: at }),
   openRubik: () => { if (!get().rubikMagic) set({ rubikOpen: true }); },
   closeRubik: () => set({ rubikOpen: false }),
   turnRubik: (move) => set((state) => ({
@@ -94,6 +103,7 @@ export const useRoom = create<RoomState>((set, get) => ({
     const state = get();
     if (!state.rubikOpen && !state.rubikMagic && !isRubikSolved(state.rubikMoves)) set({ rubikMagic: true });
   },
+  cancelRubikMagic: () => set({ rubikMagic: false, rubikHeld: false, rubikSpinTarget: 0 }),
   finishRubikMagic: () => set((state) => state.rubikMagic ? ({
     rubikMoves: [], rubikMagic: false, rubikCelebration: state.rubikCelebration + 1,
     changed: { ...state.changed, rubikPuzzle: true },

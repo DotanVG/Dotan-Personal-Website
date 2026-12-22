@@ -615,8 +615,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const rubikCelebration = useRoom((s) => s.rubikCelebration);
   const closeRubik = useRoom((s) => s.closeRubik);
   const turnRubik = useRoom((s) => s.turnRubik);
-  useEffect(() => () => useRoom.getState().closeRubik(), []);
-  useEffect(() => { if (station !== null) closeRubik(); }, [station,closeRubik]);
+  useEffect(() => () => { useRoom.getState().closeRubik(); useRoom.getState().cancelRubikMagic(); }, []);
+  useEffect(() => { if (station !== null) { closeRubik(); useRoom.getState().cancelRubikMagic(); } }, [station,closeRubik]);
   const setArcade = useRoom((s) => s.setArcade);
 
   useEffect(() => {
@@ -657,6 +657,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
 
   const openStation = useCallback(
     (s: StationId) => {
+      if (useRoom.getState().rubikOpen) return;
       if (s === "computer") setDeskUnlocked(true);
       go(s, true);
       trackEvent("room_station", { station: s });
@@ -1425,7 +1426,7 @@ function DebugProbe() {
   useEffect(() => {
     if (process.env.MINI_DEBUG !== "1") return;
     const v = new THREE.Vector3();
-    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomRubikParticles?: () => { count: number; landed: number } | null; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
+    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomRubikParticles?: () => { count: number; landed: number } | null; __roomRubikMotion?: () => { angle: number; velocity: number; trail: number; pull: number } | null; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
     w.__roomScreenOf = (name) => {
       const o = scene.getObjectByName(name);
       if (!o) return null;
@@ -1439,6 +1440,11 @@ function DebugProbe() {
       if (!spin) return null;
       const sweep = Array.from({ length: 6 }, (_, i) => party?.getObjectByName("disco-head-" + i)?.getObjectByName("disco-moving-head")?.quaternion.toArray() ?? []).flat();
       return { angle: spin.rotation.y, velocity: spin.userData.velocity ?? 0, sweep };
+    };
+    w.__roomRubikMotion = () => {
+      const item = scene.getObjectByName("rubik-visual");
+      const trail = scene.getObjectByName("rubik-room-trail") as THREE.InstancedMesh | undefined;
+      return item ? {angle:item.userData.angle ?? 0,velocity:item.userData.velocity ?? 0,trail:trail?.count ?? 0,pull:item.position.length()} : null;
     };
     w.__roomRubikParticles = () => {
       const confetti = scene.getObjectByName("rubik-room-confetti") as THREE.InstancedMesh | undefined;
@@ -1480,7 +1486,7 @@ function DebugProbe() {
       return pool && { scale: pool.scale.x, opacity: pool.material.opacity, exposure: gl.toneMappingExposure, rim: rim?.visible,
         beam: beam?.visible ? beam.material.uniforms.strength.value : 0, anchor: anchor?.getWorldPosition(v).toArray(), fixture: fixture?.getWorldPosition(v).toArray() };
     };
-    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomDiscoMotion; delete w.__roomRubikParticles; delete w.__roomLighting; delete w.__roomScreenDepth; };
+    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomDiscoMotion; delete w.__roomRubikParticles; delete w.__roomRubikMotion; delete w.__roomLighting; delete w.__roomScreenDepth; };
   }, [camera, gl, invalidate, scene, size]);
   return null;
 }
