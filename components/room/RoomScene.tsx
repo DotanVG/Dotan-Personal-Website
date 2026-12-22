@@ -25,6 +25,8 @@ import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { pickerControls } from "./arcadePicker";
 import { ArcadePlayControls } from "./ArcadePlayControls";
+import { coinDoorEnabled, CoinPile } from "./CoinDoor";
+import { CoinControls } from "./CoinControls";
 import { createCabinetSender } from "./cabinetSender";
 import type { ArcadeInput } from "./arcadeInput";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
@@ -160,6 +162,7 @@ class SceneBoundary extends Component<{ onRetry: () => void; children: ReactNode
 type Pan = { yaw: number; pitch: number; zoom: number; active: boolean };
 
 type RigProps = {
+  lower: boolean;
   station: StationId | null;
   scrubStation: StationId | null;
   generation: number;
@@ -174,12 +177,12 @@ const panRight = new THREE.Vector3();
 const magicLook = new THREE.Vector3();
 
 /** Flies (or, with reduced motion, cuts) the camera to the station's framing. */
-function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }: RigProps) {
+function CameraRig({ lower, station, scrubStation, generation, reduced, pan, onArrive }: RigProps) {
   const camera = useThree((s) => s.camera as THREE.PerspectiveCamera);
   const invalidate = useThree((s) => s.invalidate);
   const size = useThree((s) => s.size);
   const goal = useMemo(() => {
-    const p = poseFor(station, size.width, size.height, FOV);
+    const p = poseFor(station, size.width, size.height, FOV, lower);
     const position = new THREE.Vector3(...p.position);
     const target = new THREE.Vector3(...p.target);
     if (scrubStation && scrubStation !== station) {
@@ -190,7 +193,7 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
       target.y += 0.18; // include the pendant above the station while previewing
     }
     return { position, target };
-  }, [station, scrubStation, size.width, size.height]);
+  }, [station, lower, scrubStation, size.width, size.height]);
   const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; yaw: number; pitch: number; zoom: number; reported: number } | null>(null);
   const magic = useRef({ wasActive: false, eligible: false, weight: 0, target: new THREE.Vector3() });
   const previousStation = useRef(station);
@@ -561,6 +564,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const [travel, moveRoom] = useReducer(roomTravel, initialTravel);
   const station = travel.target;
   const open = travel.open;
+  const lower = travel.target === "arcade" && !!travel.lower;
+  const coinTarget = useRef<HTMLButtonElement>(null);
+  const moveCabinet = useCallback((lower: boolean) => moveRoom({ type: "cabinet", lower }), []);
   const settled = travel.phase === "overview" || travel.phase === "station";
   const [arcadeGame, setArcadeGame] = useState<Game | null>(null);
   const arcadeLifecycle = useRef<ReturnType<typeof createArcadeLifecycle> | null>(null);
@@ -938,7 +944,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       if (e.key === "Escape") {
         if (document.fullscreenElement) return; // the browser leaves fullscreen first
         e.preventDefault();
-        if (game) closeGame();
+        if (lower) moveCabinet(false);
+        else if (game) closeGame();
         else if (station) overview();
         return;
       }
@@ -957,12 +964,12 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [game, station, open, overview, preview, openStation, closeGame]);
+  }, [game, station, open, overview, preview, openStation, closeGame, lower, moveCabinet]);
 
   // Opening a station (or a game) moves focus into its panel once the camera arrives.
   const showPanel = open && station !== null && settled;
   const deskActive = showPanel && station === "computer";
-  const arcadeActive = showPanel && station === "arcade";
+  const arcadeActive = showPanel && station === "arcade" && !lower;
   const cabinetActions = arcadeGame && cabinetReady ? roomCabinetActions(arcadeGame.url) : undefined;
   const bindArcade = useCallback((frame: HTMLIFrameElement) => {
     // A paused iframe navigating off-screen no longer has its trusted pause state.
@@ -1001,10 +1008,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   }, [arcadeActive, arcadeSuspended, stopArcade]);
   useEffect(() => {
     const root = station === "computer" ? deskPanel.current : station === "arcade" ? arcadePanel.current : panel.current;
-    if (!showPanel || !root) return;
+    if (!showPanel || lower || !root) return;
     const focusTarget = () => {
       const view = root.querySelector("[data-desk-view]:not([hidden])") ?? root;
-      const el = view.querySelector<HTMLElement>("[data-autofocus]");
+      const el = view.querySelector<HTMLElement>("[data-cabinet-selected]") ?? view.querySelector<HTMLElement>("[data-autofocus]");
       el?.focus({ preventScroll: true });
       return !!el;
     };
@@ -1016,7 +1023,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     });
     mo.observe(root, { childList: true, subtree: true });
     return () => mo.disconnect();
-  }, [showPanel, station, game]); // also after a game opens or closes
+  }, [showPanel, station, game, lower]); // also after a game opens or closes
 
   const retry = useCallback(() => {
     setLost(false);
@@ -1149,7 +1156,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       data-ready={ready ? "true" : "false"}
       data-glow={glow ?? "none"}
     >
-      <div ref={depthInput} className={cn("absolute inset-0 z-0", !depthInputActive && "pointer-events-none")} style={{ touchAction: "pinch-zoom" }} />
+      <div ref={depthInput} className={cn("absolute inset-0 z-0", !depthInputActive && !lower && "pointer-events-none")} style={{ touchAction: "pinch-zoom" }} />
       <SceneBoundary key={`b${canvasKey}`} onRetry={retry}>
         <Canvas
           key={canvasKey}
@@ -1161,7 +1168,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           camera={{ fov: FOV, near: 0.05, far: 40, position: [0, 2, 4] }}
           data-room-canvas
           // The room owns overview gestures; an open station leaves native page pinch alone.
-          style={{ touchAction: station === null ? "none" : "pinch-zoom", pointerEvents: depthInputActive ? "none" : "auto" }}
+          style={{ touchAction: station === null ? "none" : "pinch-zoom", pointerEvents: depthInputActive || lower ? "none" : "auto" }}
           frameloop={!compiled ? "never" : paused ? "demand" : "always"}
           onCreated={({ gl, scene, camera }) => {
             gl.toneMappingExposure = 1.1;
@@ -1195,7 +1202,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           onPointerMissed={() => setHovered(null)}
           aria-label="A 3D room with an arcade cabinet, a computer desk and a whiteboard. Use the station buttons below to visit each one."
         >
-          <CameraRig station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
+          <CameraRig lower={lower} station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
+          {coinDoorEnabled && <CoinPile target={coinTarget} reduced={reduced} minimal={quality === "minimal"} />}
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
           <PanelTracker station={arcadeActive && !scrubStation ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} playControls={arcadeActive && !!arcadeGame && !scrubStation} embedded={!!arcadeGame} modeControl={modeControl} />
           <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} modeControl={modeControl} />
@@ -1227,7 +1235,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         </div>
       )}
 
-      {(arcadeActive || arcadeGame) && (
+      {coinDoorEnabled && showPanel && station === "arcade" && !arcadeGame && !scrubStation && (
+        <CoinControls lower={lower} move={moveCabinet} target={coinTarget} background={depthInput} />
+      )}
+      {(arcadeActive || arcadeGame || (station === "arcade" && open && travel.lower !== undefined)) && (
         <div ref={arcadePanel} data-room-panel={arcadeActive ? "arcade" : undefined} data-arcade-view={arcadeGame ? "game" : "picker"}
           role="region" aria-label={STATION_LABEL.arcade} tabIndex={-1}
           hidden={!arcadeActive} inert={!arcadeActive || !!scrubStation}

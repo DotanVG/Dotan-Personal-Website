@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import { CoinDrop } from "./coinDrop";
 import { IDLE, type ArcadeInput } from "./arcadeInput";
 import { initialRubikMoves, appendRubikMove, isRubikSolved, type RubikMove } from "./rubik";
 
@@ -41,6 +42,8 @@ type RoomState = {
   cancelRubikMagic: () => void;
   /** Read every frame with getState(), so updates never re-render React. */
   arcade: ArcadeInput;
+  coins: CoinDrop;
+  settledCoins: number;
   arcadeGutters: boolean;
   setArcade: (a: ArcadeInput) => void;
 };
@@ -80,8 +83,9 @@ export const useRoom = create<RoomState>((set, get) => ({
   reset: () => set((state) => {
     const changed = { ...state.changed };
     delete changed.whiteboardInk;
+    delete changed.coins;
     delete changed.rubikPuzzle;
-    return { resetAt: state.resetAt + 1, changed, brokenLamps: [], boardStrokes: [], boardDrawing: false, rubikMoves: initialRubikMoves(), rubikOpen: false, rubikMagic: false, rubikSpinTarget: 0, rubikSpinAt: 0, rubikHeld: false };
+    return { resetAt: state.resetAt + 1, coins: new CoinDrop(), settledCoins: 0, changed, brokenLamps: [], boardStrokes: [], boardDrawing: false, rubikMoves: initialRubikMoves(), rubikOpen: false, rubikMagic: false, rubikSpinTarget: 0, rubikSpinAt: 0, rubikHeld: false };
   }),
   dragging: false,
   setDragging: (dragging) => set({ dragging }),
@@ -109,6 +113,8 @@ export const useRoom = create<RoomState>((set, get) => ({
     changed: { ...state.changed, rubikPuzzle: true },
   }) : {}),
   arcade: IDLE,
+  coins: new CoinDrop(),
+  settledCoins: 0,
   arcadeGutters: false,
   setArcade: (arcade) => set({ arcade }),
 }));

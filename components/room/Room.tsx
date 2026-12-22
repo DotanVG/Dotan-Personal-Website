@@ -15,6 +15,7 @@ import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats 
 import { breathe, neonLevel } from "./flicker";
 import { clickSuppressed, useRoom } from "./roomStore";
 import { spotlightStep } from "./spotlight";
+import { CoinDoor, coinDoorEnabled } from "./CoinDoor";
 
 export type Fonts = { hand: string; sans: string; mono: string };
 
@@ -507,12 +508,15 @@ function Arcade({ m, reduced, events }: { m: Mats; reduced: boolean; events: Eve
       <mesh position={[0, 0.96, -0.39]} material={m.cabinet} castShadow>
         <boxGeometry args={[HALF * 2, 1.92, 0.02]} />
       </mesh>
-      <mesh position={[0, 0.45, 0.29]} material={m.cabinet} castShadow>
+      <mesh position={[0, 0.45, 0.29]} material={coinDoorEnabled ? undefined : m.cabinet} castShadow>
         <boxGeometry args={[HALF * 2, 0.9, 0.02]} />
+        {coinDoorEnabled && <meshStandardMaterial color="#15151b" roughness={0.74} metalness={0.18} />}
       </mesh>
-      <mesh position={[0, 0.5, 0.305]} material={m.neonPink}>
-        <boxGeometry args={[0.12, 0.012, 0.004]} />
-      </mesh>
+      {coinDoorEnabled ? <CoinDoor /> : (
+        <mesh position={[0, 0.5, 0.305]} material={m.neonPink}>
+          <boxGeometry args={[0.12, 0.012, 0.004]} />
+        </mesh>
+      )}
       <ArcadeControls m={m} reduced={reduced} />
       {/* Screen in a tilted housing */}
       <group position={scr.center} rotation-x={-tilt}>
