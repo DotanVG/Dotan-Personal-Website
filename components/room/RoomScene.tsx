@@ -1340,7 +1340,7 @@ function DebugProbe() {
   useEffect(() => {
     if (process.env.MINI_DEBUG !== "1") return;
     const v = new THREE.Vector3();
-    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomDiscoMotion?: () => { angle: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
+    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
     w.__roomScreenOf = (name) => {
       const o = scene.getObjectByName(name);
       if (!o) return null;
@@ -1353,7 +1353,7 @@ function DebugProbe() {
       const spin = party?.getObjectByName("disco-spin");
       if (!spin) return null;
       const sweep = Array.from({ length: 6 }, (_, i) => party?.getObjectByName("disco-head-" + i)?.getObjectByName("disco-moving-head")?.quaternion.toArray() ?? []).flat();
-      return { angle: spin.rotation.y, sweep };
+      return { angle: spin.rotation.y, velocity: spin.userData.velocity ?? 0, sweep };
     };
     // Local browser regression fixture: put the real ball on the same screen ray
     // at two depths without depending on the timing of a simulated throw.

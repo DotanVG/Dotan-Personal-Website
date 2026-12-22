@@ -208,6 +208,7 @@ function DiscoRig({ active, reduced, bounds }: { active: boolean; reduced: boole
     const cy = height + 0.20 - 0.72 * br;
     ball.current.position.y = cy;
     spin.current.rotation.y = rotation;
+    if (process.env.MINI_DEBUG === "1") spin.current.userData.velocity = reduced ? 0 : inertia.current.velocity;
     fixtures.current.position.y = height + 0.10 - 0.45 * fr;
     HEADS.forEach(({x}, i) => {
       target.set(x * -0.48 + Math.sin(sweep * 0.52 + i * 1.65) * 0.88, 0.035, CENTER_Z + Math.cos(sweep * 0.42 + i) * 0.83);
