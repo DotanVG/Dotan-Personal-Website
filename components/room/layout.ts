@@ -14,6 +14,13 @@ export const DESK_SUPPORT = {
   upright: { y: 0.37, size: [0.04, 0.73, 0.04] as V3 },
   foot: { y: 0.015, size: [0.05, 0.03, 0.68] as V3 },
 };
+export const DESK_DETAILS = {
+  monitorStem: { offset: [0, 0.84, -0.06] as V3, size: [0.06, 0.18, 0.02] as V3 },
+  monitorFoot: { offset: [0, 0.78, -0.02] as V3, size: [0.26, 0.012, 0.18] as V3 },
+  keyboard: { offset: [-0.02, 0.781, 0.32] as V3, size: [0.42, 0.016, 0.13] as V3 },
+  mouse: { offset: [0.33, 0.783, 0.33] as V3, size: [0.06, 0.02, 0.1] as V3 },
+};
+export const deskDetailPosition = ([x, , z]: V3, [dx, y, dz]: V3): V3 => [x + dx, y, z + dz];
 export const BOARD_SUPPORT = {
   x: WHITEBOARD.w / 2 + 0.06,
   post: {
@@ -54,6 +61,8 @@ const deskX = SURFACES.computer.center[0];
 export const DESK_SUPPORT_COLLIDERS = DESK_SUPPORT.offsets.flatMap((dx) =>
   [DESK_SUPPORT.upright, DESK_SUPPORT.foot].map(({ y, size }) =>
     box([deskX + dx, y, DESK_SUPPORT.z], half(size), 0, "metal")));
+export const DESK_DETAIL_COLLIDERS = Object.values(DESK_DETAILS).map(({ offset, size }) =>
+  box(deskDetailPosition(SURFACES.computer.center, offset), half(size), 0, "metal"));
 const boardCasters = BOARD_SUPPORT.caster;
 export const BOARD_SUPPORT_COLLIDERS = [-1, 1].flatMap((side) => {
   const x = side * BOARD_SUPPORT.x;
@@ -69,6 +78,7 @@ export const LOUNGE_LEG_COLLIDERS = [-1, 1].flatMap((sx) => [-1, 1].map((sz) =>
 export const COLLIDERS: Box[] = [
   box([0.25, 0.75, -2.55], [0.95, 0.0225, 0.39]), // desk top
   ...DESK_SUPPORT_COLLIDERS,
+  ...DESK_DETAIL_COLLIDERS,
   box([0.25, 1.14, -2.625], [0.48, 0.29, 0.03], 0, "glass"), // monitor
   box([-0.5, 0.98, -2.55], [0.12, 0.21, 0.12], 0, "metal"), // desk lamp
   arcadeBox([0, 0.96, -0.05], [0.4, 0.96, 0.35]), // cabinet body

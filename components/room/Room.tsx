@@ -8,7 +8,7 @@ import { selectedProjectImages } from "@/content/selected-project-images";
 import type { Quality } from "./quality";
 import { ARCADE, ARCADE_SCREEN_LOCAL, WHITEBOARD, surfaceFor, type StationId, type Vec3 } from "./stations";
 import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
-import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, BOARD_SUPPORT, CONTROL_PANEL, DESK_SUPPORT, LOUNGE, LOUNGE_LEG, POSTERS } from "./layout";
+import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, BOARD_SUPPORT, CONTROL_PANEL, DESK_SUPPORT, DESK_DETAILS, deskDetailPosition, LOUNGE, LOUNGE_LEG, POSTERS } from "./layout";
 import { DiscoParty } from "./DiscoParty";
 import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
 import { breathe, neonLevel } from "./flicker";
@@ -356,13 +356,13 @@ function Desk({ m, events }: { m: Mats; events: Events }) {
       <mesh name="computer-monitor-face" position={[cx, cy, cz]} material={m.monitor}>
         <planeGeometry args={[s.w, s.h]} />
       </mesh>
-      <mesh position={[cx, 0.84, cz - 0.06]} material={m.alu} castShadow>
-        <boxGeometry args={[0.06, 0.18, 0.02]} />
+      <mesh position={deskDetailPosition(s.center, DESK_DETAILS.monitorStem.offset)} material={m.alu} castShadow>
+        <boxGeometry args={DESK_DETAILS.monitorStem.size} />
       </mesh>
-      <RoundedBox args={[0.26, 0.012, 0.18]} radius={0.005} smoothness={2} position={[cx, 0.78, cz - 0.02]} material={m.alu} castShadow />
+      <RoundedBox args={DESK_DETAILS.monitorFoot.size} radius={0.005} smoothness={2} position={deskDetailPosition(s.center, DESK_DETAILS.monitorFoot.offset)} material={m.alu} castShadow />
       {/* Keyboard and mouse (the mug is a grabbable prop) */}
-      <RoundedBox args={[0.42, 0.016, 0.13]} radius={0.006} smoothness={2} position={[cx - 0.02, 0.781, -2.28]} material={m.alu} castShadow />
-      <RoundedBox args={[0.06, 0.02, 0.1]} radius={0.009} smoothness={2} position={[cx + 0.33, 0.783, -2.27]} material={m.plastic} castShadow />
+      <RoundedBox args={DESK_DETAILS.keyboard.size} radius={0.006} smoothness={2} position={deskDetailPosition(s.center, DESK_DETAILS.keyboard.offset)} material={m.alu} castShadow />
+      <RoundedBox args={DESK_DETAILS.mouse.size} radius={0.009} smoothness={2} position={deskDetailPosition(s.center, DESK_DETAILS.mouse.offset)} material={m.plastic} castShadow />
       {/* Desk lamp */}
       <group position={[cx - 0.75, 0.773, -2.6]}>
         <mesh material={m.blackMetal} castShadow>

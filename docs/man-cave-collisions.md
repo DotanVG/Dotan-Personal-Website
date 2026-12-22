@@ -4,7 +4,7 @@ Room physics uses small spheres for loose props and detached pendant fixtures, a
 
 | Room element | Collision and interaction |
 | --- | --- |
-| Desk | Solid top, two exact uprights and two floor rails. Rendering and collision share their dimensions. There is no big blocker between the uprights. The monitor and lamp have separate coarse collision boxes; display depth is handled independently. |
+| Desk | Solid top, two exact uprights and two floor rails. Rendering and collision share their dimensions. There is no big blocker between the uprights. The monitor face and lamp keep separate coarse collision boxes; the monitor stem and base, keyboard, and mouse now use the same placement and dimensions for rendering and collision. Display depth is independent. |
 | Whiteboard | Board face plus individual posts, feet and casters. Props can pass above the feet beside a post. Marker and tray remain attached to the board; we do not add tiny colliders that interfere with drawing. |
 | Lounge chair | Seat, back, arms and its four legs. Small props can fit between the legs. Leg proxies bound the small tapered mesh; they do not fill the entire space under the chair. |
 | Arcade | Existing cabinet-body and control-ledge approximations; button and joystick affordances continue to work as before. These are not per-button or polygon-accurate colliders. |
