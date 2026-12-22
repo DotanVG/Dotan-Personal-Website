@@ -353,7 +353,7 @@ function Desk({ m, events }: { m: Mats; events: Events }) {
       ))}
       {/* Monitor */}
       <RoundedBox args={[s.w + 0.03, s.h + 0.03, 0.025]} radius={0.008} smoothness={2} position={[cx, cy, cz - 0.014]} material={m.plastic} castShadow />
-      <mesh position={[cx, cy, cz]} material={m.monitor}>
+      <mesh name="computer-monitor-face" position={[cx, cy, cz]} material={m.monitor}>
         <planeGeometry args={[s.w, s.h]} />
       </mesh>
       <mesh position={[cx, 0.84, cz - 0.06]} material={m.alu} castShadow>

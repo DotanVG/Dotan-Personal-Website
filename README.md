@@ -1,5 +1,11 @@
 # Dotan Personal Website
 
+<!-- deployment-links:begin -->
+[![Open Production](https://img.shields.io/badge/Production-111827?style=for-the-badge&logo=vercel)](https://dotanv.vercel.app/) [![Open Staging](https://img.shields.io/badge/Staging-2563eb?style=for-the-badge&logo=vercel)](https://dotanv-git-staging-dotanvgs-projects.vercel.app/)
+
+Staging requires authorized Vercel access.
+<!-- deployment-links:end -->
+
 Personal portfolio site for Dotan VG, built as a dual-mode experience:
 
 - **Clean mode** presents a polished portfolio with cinematic motion, focused copy, and a structured view of experience and education.
