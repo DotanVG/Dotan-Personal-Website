@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { roomAudio } from "./audioManager";
 import { COIN_LIMIT, MOUTH, RADIUS, THICKNESS } from "./coinDrop";
 import { useRoom } from "./roomStore";
-import { ARCADE, arcadeToWorld } from "./stations";
+import { ARCADE, arcadeToWorld, dockPx } from "./stations";
 
 const environment = process.env.NEXT_PUBLIC_VERCEL_ENV;
 export const coinDoorEnabled = environment === "development" ||
@@ -109,14 +109,15 @@ export function CoinDoor() {
 const face = arcadeToWorld([0, BUTTON_Y, BUTTON_Z + 0.022]);
 const edge = arcadeToWorld([0.083, BUTTON_Y, BUTTON_Z + 0.022]);
 
-export function CoinPile({ target, reduced, minimal }: {
-  target: RefObject<HTMLButtonElement | null>; reduced: boolean; minimal: boolean;
+export function CoinPile({ target, cabinetBottom, reduced, minimal }: {
+  target: RefObject<HTMLButtonElement | null>; cabinetBottom: RefObject<HTMLButtonElement | null>; reduced: boolean; minimal: boolean;
 }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const drop = useRoom(s => s.coins);
   const firstEmission = useRef<{ drop: typeof drop; y: number; z: number; press: number } | null>(null);
   const pose = useMemo(() => new THREE.Object3D(), []);
   const point = useMemo(() => new THREE.Vector3(), []);
+  const corners = useMemo(() => [[-0.29, 0.9], [0.29, 0.9], [0.29, 0.06], [-0.29, 0.06]].map(([x, y]) => arcadeToWorld([x, y, 0.305])), []);
   // An InstancedMesh initially draws its entire capacity. Restore sleeping
   // transforms on the first frame too, including a full pile on context retry.
   useLayoutEffect(() => { if (mesh.current) mesh.current.count = 0; }, [drop]);
@@ -137,6 +138,23 @@ export function CoinPile({ target, reduced, minimal }: {
   }, [drop, reduced, minimal]);
 
   useFrame(({ camera, size }, dt) => {
+    const panel = cabinetBottom.current;
+    if (panel) {
+      camera.updateMatrixWorld();
+      const points = corners.map(corner => {
+        point.set(...corner).project(camera);
+        return { x: (1 + point.x) * size.width / 2, y: (1 - point.y) * size.height / 2 };
+      });
+      const left = Math.min(...points.map(p => p.x)), top = Math.min(...points.map(p => p.y));
+      const width = Math.max(1, Math.max(...points.map(p => p.x)) - left);
+      const height = Math.max(1, Math.min(size.height - dockPx(size.height), Math.max(...points.map(p => p.y))) - top);
+      panel.style.left = left + "px";
+      panel.style.top = top + "px";
+      panel.style.width = width + "px";
+      panel.style.height = height + "px";
+      panel.style.clipPath = "polygon(" + points.map(p => (p.x - left) + "px " + (p.y - top) + "px").join(",") + ")";
+      panel.hidden = false;
+    }
     const el = target.current;
     if (el) {
       camera.updateMatrixWorld();

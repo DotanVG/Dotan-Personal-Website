@@ -560,6 +560,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const station = travel.target;
   const open = travel.open;
   const lower = travel.target === "arcade" && !!travel.lower;
+  const cabinetBottom = useRef<HTMLButtonElement>(null);
   const coinTarget = useRef<HTMLButtonElement>(null);
   const moveCabinet = useCallback((lower: boolean) => moveRoom({ type: "cabinet", lower }), []);
   const settled = travel.phase === "overview" || travel.phase === "station";
@@ -1193,7 +1194,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           aria-label="A 3D room with an arcade cabinet, a computer desk and a whiteboard. Use the station buttons below to visit each one."
         >
           <CameraRig lower={lower} station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
-          {coinDoorEnabled && <CoinPile target={coinTarget} reduced={reduced} minimal={quality === "minimal"} />}
+          {coinDoorEnabled && <CoinPile target={coinTarget} cabinetBottom={cabinetBottom} reduced={reduced} minimal={quality === "minimal"} />}
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
           <PanelTracker station={arcadeActive && !scrubStation ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} playControls={cabinetReady} embedded={!!arcadeGame} modeControl={modeControl} />
           <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} modeControl={modeControl} />
@@ -1226,7 +1227,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       )}
 
       {coinDoorEnabled && showPanel && station === "arcade" && !arcadeGame && !scrubStation && (
-        <CoinControls lower={lower} move={moveCabinet} target={coinTarget} background={depthInput} />
+        <CoinControls lower={lower} move={moveCabinet} target={coinTarget} cabinetBottom={cabinetBottom} background={depthInput} />
       )}
       {(arcadeActive || arcadeGame || (station === "arcade" && open && travel.lower !== undefined)) && (
         <div ref={arcadePanel} data-room-panel={arcadeActive ? "arcade" : undefined} data-arcade-view={arcadeGame ? "game" : "picker"}

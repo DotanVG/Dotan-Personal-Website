@@ -172,3 +172,48 @@ for (const browserName of ["chromium", "webkit"]) {
     } finally { await browser.close(); }
   });
 }
+
+test("mobile: cabinet face tap and swipe reveal hidden coin deck without activating it", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ mobile: true, width: 390, height: 844, reducedMotion: "reduce" });
+  try {
+    await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
+    await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]');
+    await page.getByRole("button", { name: /^Arcade:/ }).tap();
+    const bottom = page.getByRole("button", { name: "Below deck" });
+    const back = page.getByRole("button", { name: "Back to games" });
+    const coin = page.getByRole("button", { name: "Press coin return" });
+    const untouched = () => page.evaluate(() => {
+      const { count, pending, active } = window.__roomCoins();
+      return [count, pending, active];
+    });
+    await bottom.waitFor();
+    assert.equal(await bottom.textContent(), "");
+    await bottom.tap();
+    await coin.waitFor();
+    assert.deepEqual(await untouched(), [0, 0, 0]);
+    assert.equal(await back.textContent(), "");
+    assert.equal(await page.locator('[data-room-panel="arcade"] iframe').count(), 0);
+    await back.tap();
+    await bottom.waitFor();
+    const t = await touchSession(page);
+    const box = await bottom.boundingBox();
+    assert.ok(box);
+    const x = box.x + box.width / 2, y = Math.min(box.y + box.height / 2, 740);
+    assert.ok(await bottom.evaluate((el, [x, y]) => document.elementFromPoint(x, y) === el, [x, y]));
+    await t.down(3, x, y);
+    await t.move(3, x, y - 70);
+    await t.cancel();
+    assert.equal(await coin.count(), 0, "cancelled swipe cannot enter the lower deck");
+    await t.down(1, x, y);
+    await t.move(1, x, y - 70);
+    await t.up(1);
+    await coin.waitFor();
+    assert.deepEqual(await untouched(), [0, 0, 0]);
+    await t.down(2, 190, 425);
+    await t.move(2, 190, 530);
+    await t.up(2);
+    await bottom.waitFor();
+    assert.deepEqual(await untouched(), [0, 0, 0]);
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
