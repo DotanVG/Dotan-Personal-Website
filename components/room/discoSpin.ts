@@ -1,5 +1,6 @@
 export const BASE_DISCO_SPIN = 0.38; // rad/s
-export const MAX_DISCO_SPIN = 1.65;
+const MAX_DISCO_FLICK = 3.0;
+export const MAX_DISCO_GRAB = 1.65;
 const FRICTION = 1.45; // exponential decay per second
 
 export type DiscoSpin = { angle: number; velocity: number };
@@ -15,5 +16,5 @@ export function stepDiscoSpin(spin: DiscoSpin, seconds: number) {
 
 export function releaseDiscoSpin(spin: DiscoSpin, radians: number, milliseconds: number, idle: number) {
   const velocity = milliseconds > 0 && idle < 140 ? radians * 1000 / milliseconds : 0;
-  spin.velocity = velocity ? Math.min(MAX_DISCO_SPIN, Math.max(-MAX_DISCO_SPIN, velocity)) : BASE_DISCO_SPIN;
+  spin.velocity = velocity ? Math.min(MAX_DISCO_FLICK, Math.max(-MAX_DISCO_FLICK, velocity)) : BASE_DISCO_SPIN;
 }

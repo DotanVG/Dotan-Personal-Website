@@ -7,7 +7,8 @@ test("flick speed follows the gesture, is capped and damps back to idle", () => 
   releaseDiscoSpin(slow, 0.065, 100, 2);
   releaseDiscoSpin(fast, 1, 100, 2);
   assert.ok(fast.velocity > slow.velocity && slow.velocity > BASE_DISCO_SPIN);
-  assert.ok(fast.velocity < 2);
+  assert.equal(slow.velocity, 0.65, "a gentle flick keeps its measured speed");
+  assert.equal(fast.velocity, 3, "a strong flick reaches the higher, finite cap");
   const initial = fast.velocity;
   stepDiscoSpin(fast, 0.4);
   assert.ok(fast.velocity < initial && fast.velocity > BASE_DISCO_SPIN);
@@ -19,6 +20,7 @@ test("flick speed follows the gesture, is capped and damps back to idle", () => 
 test("reverse flick settles and stale movement does not impart momentum", () => {
   const reverse = newDiscoSpin();
   releaseDiscoSpin(reverse, -2, 100, 2);
+  assert.equal(reverse.velocity, -3);
   stepDiscoSpin(reverse, 0.3);
   assert.ok(reverse.angle < 0);
   stepDiscoSpin(reverse, 8);

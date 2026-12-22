@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { claimPointer, releaseClaim, suppressClick, useRoom } from "./roomStore";
-import { BASE_DISCO_SPIN, MAX_DISCO_SPIN, newDiscoSpin, releaseDiscoSpin, stepDiscoSpin } from "./discoSpin";
+import { BASE_DISCO_SPIN, MAX_DISCO_GRAB, newDiscoSpin, releaseDiscoSpin, stepDiscoSpin } from "./discoSpin";
 
 const UP = new THREE.Vector3(0, 0, 1);
 const Y = new THREE.Vector3(0, 1, 0);
@@ -159,7 +159,7 @@ function DiscoRig({ active, reduced, bounds }: { active: boolean; reduced: boole
         horizontal = true;
       }
       const delta = (e.clientX - x) * scale;
-      const limit = MAX_DISCO_SPIN * THREE.MathUtils.clamp((e.timeStamp - history[history.length - 1].t) / 1000, 0.008, 0.05);
+      const limit = MAX_DISCO_GRAB * THREE.MathUtils.clamp((e.timeStamp - history[history.length - 1].t) / 1000, 0.008, 0.05);
       inertia.current.angle += THREE.MathUtils.clamp(delta, -limit, limit);
       x = e.clientX;
       history.push({ x, t: e.timeStamp });
