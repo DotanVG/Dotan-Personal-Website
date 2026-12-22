@@ -64,6 +64,15 @@ async function useCabinetFace(button, touch) {
   else await button.click(options);
 }
 
+async function tapCabinet(button) {
+  // The face is under projected picker controls in landscape. Resolve the
+  // point relative to the element, then let Playwright check that the face
+  // still owns the location immediately before sending a real device tap.
+  await button.tap({ position: await cabinetPoint(button, true) });
+  const target = await button.page().evaluate(() => window.cabinetPointers.findLast(e => e.type === "pointerdown"));
+  assert.ok(target?.isTrusted && target.pointerType === "touch" && target.label === "Below deck", JSON.stringify(target));
+}
+
 for (const browserName of ["chromium", "webkit"]) {
   const reduced = browserName === "webkit";
   test(browserName + ": lower cabinet, physical return, room lifetime and audio", { timeout: 180000 }, async () => {
@@ -71,6 +80,15 @@ for (const browserName of ["chromium", "webkit"]) {
       browserName, mobile: true, width: 390, height: 844, reducedMotion: reduced ? "reduce" : "no-preference",
       init: () => {
         window.sounds = [];
+        window.cabinetPointers = [];
+        for (const type of ["pointerdown", "pointerup", "pointercancel"]) {
+          addEventListener(type, event => {
+            const { clientX: x, clientY: y, isTrusted, pointerType } = event;
+            const label = event.target?.closest?.("button")?.getAttribute("aria-label");
+            window.cabinetPointers.push({ type, x, y, label, isTrusted, pointerType });
+            if (window.cabinetPointers.length > 12) window.cabinetPointers.shift();
+          }, true);
+        }
         if (!window.AudioBufferSourceNode) return;
         const start = AudioBufferSourceNode.prototype.start;
         AudioBufferSourceNode.prototype.start = function (...args) {
@@ -192,22 +210,27 @@ for (const browserName of ["chromium", "webkit"]) {
       await page.locator('[data-station="overview"][data-settled="true"]').waitFor();
       await page.getByRole("switch", { name: "Room sound" }).click();
       await enter();
-      await useCabinetFace(hint, true);
+      await tapCabinet(hint);
       await press.waitFor();
+      assert.equal(await page.locator('[data-room-panel="arcade"] iframe').count(), 0);
       await settled(555);
       await button(/^Back$/).click();
       await button("Reset room").click();
       await settled(0);
+      // Coin count resets before the camera. Start the next journey only after
+      // Reset's Overview arrival, so the native touch uses the new cabinet pose.
+      await page.locator('[data-room][data-station="overview"][data-settled="true"]').waitFor();
       await enter();
-      await useCabinetFace(hint, true);
+      await tapCabinet(hint);
       await press.waitFor();
+      assert.equal(await page.locator('[data-room-panel="arcade"] iframe').count(), 0);
       const before = await page.evaluate(() => window.sounds.length);
       await press.tap();
       await settled(1);
       assert.equal(await page.evaluate(() => window.sounds.length), before);
       assert.deepEqual(realErrors(logs), []);
     } catch (error) {
-      console.log(realErrors(logs), await page.evaluate(() => [window.__roomCoins?.(), window.sounds?.slice(0,8), document.activeElement?.outerHTML.slice(0,160)]));
+      console.log(realErrors(logs), await page.evaluate(() => [window.__roomCoins?.(), window.sounds?.slice(0,8), document.activeElement?.outerHTML.slice(0,160), window.cabinetPointers]));
       await capture("failure");
       throw error;
     } finally { await browser.close(); }
