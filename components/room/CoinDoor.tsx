@@ -10,7 +10,7 @@ import { useRoom } from "./roomStore";
 import { ARCADE, arcadeToWorld } from "./stations";
 
 const environment = process.env.NEXT_PUBLIC_VERCEL_ENV;
-export const coinDoorEnabled = environment === "development" ||
+export const coinDoorEnabled = !environment || environment === "development" || environment === "production" ||
   (environment === "preview" && (process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF === "staging" ||
     (typeof window !== "undefined" && window.location.hostname === "dotanv-git-staging-dotanvgs-projects.vercel.app")));
 const BUTTON_Y = 0.507;
