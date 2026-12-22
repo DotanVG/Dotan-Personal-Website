@@ -43,6 +43,7 @@
 .subsection { font-size: 0.97rem; }
 .markdown :not(pre) > code { border-radius: 0.26rem; background: #ffffff14; padding: 0.1em 0.28em; font-size: 0.9em; }
 .markdown pre { max-width: 100%; overflow-x: auto; white-space: pre; overflow-wrap: normal; border-radius: 0.45rem; background: #0008; padding: 0.7rem; font-size: 0.8rem; }
+.media { display: block; max-width: 100%; height: auto; margin-block: 0.45rem; border-radius: 0.35rem; }
 .image { display: inline-block; border: 1px solid #ffffff3b; border-radius: 0.3rem; padding: 0.02em 0.42em; color: #c5cfde; font-size: 0.86em; }
 .tableScroll { max-width: 100%; overflow-x: auto; }
 .tableScroll table { border-collapse: collapse; width: max-content; min-width: min(100%, 20rem); }
