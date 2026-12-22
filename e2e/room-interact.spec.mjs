@@ -53,6 +53,10 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     assert.ok(x >= after[1][0] + after[1][2] && x + width <= 1280 && y < 80, "action slot is rightmost in the visible header");
     assert.ok(Math.abs(box.x - x) < 1 && Math.abs(box.y - y) < 1 &&
       Math.abs(box.width - width) < 1 && Math.abs(box.height - height) < 1, "Reset occupies the reserved right-side action slot");
+    await page.getByRole("button", { name: "Overview", exact: true }).click();
+    await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+    assert.equal(await reset(page).getAttribute("data-room-reset"), "shown", "camera recenter preserves room changes");
+    assert.ok(dist(moved, await at(page, "ball")) < 3, "camera recenter does not reset the moved ball");
     await shot(page, "room-v2-moved");
     await reset(page).click();
     await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 15000 });

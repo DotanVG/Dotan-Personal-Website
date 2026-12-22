@@ -8,7 +8,8 @@ import { selectedProjectImages } from "@/content/selected-project-images";
 import type { Quality } from "./quality";
 import { ARCADE, ARCADE_SCREEN_LOCAL, WHITEBOARD, surfaceFor, type StationId, type Vec3 } from "./stations";
 import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
-import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, CONTROL_PANEL, LOUNGE, POSTERS } from "./layout";
+import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, BOARD_SUPPORT, CONTROL_PANEL, DESK_SUPPORT, DESK_DETAILS, deskDetailPosition, LOUNGE, LOUNGE_LEG, POSTERS } from "./layout";
+import type { RestingPropSources } from "./physics";
 import { DiscoParty } from "./DiscoParty";
 import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
 import { breathe, neonLevel } from "./flicker";
@@ -87,6 +88,7 @@ function useStationEvents(id: StationId, onHover: Props["onHover"], onSelect: Pr
 }
 
 export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, onSelect }: Props) {
+  const looseContacts = useMemo<RestingPropSources>(() => new Set(), []);
   const [torn, setTorn] = useState<Partial<Record<StationId, boolean>>>({});
   const dragging = useRoom((s) => s.dragging);
   const spot = !dragging && focus && !torn[focus] ? focus : null;
@@ -141,8 +143,8 @@ export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, 
         <Plant m={m} />
       </Reactive>
       <Posters reduced={reduced} />
-      <GrabProps reduced={reduced} mats={propMats} />
-      <PendantLamps reduced={reduced} touch={touch} spot={spot} high={high} onTorn={(id, value) => setTorn((last) => ({ ...last, [id]: value }))} />
+      <GrabProps looseContacts={looseContacts} reduced={reduced} mats={propMats} />
+      <PendantLamps looseContacts={looseContacts} reduced={reduced} touch={touch} spot={spot} high={high} onTorn={(id, value) => setTorn((last) => ({ ...last, [id]: value }))} />
       <DiscoParty reduced={reduced} bounds={[W, D, H, Z0]} />
       <StationGlow glow={rim} reduced={reduced} />
 
@@ -341,13 +343,13 @@ function Desk({ m, events }: { m: Mats; events: Events }) {
   return (
     <group name="wheel-station-computer" {...events}>
       <RoundedBox args={[1.9, 0.045, 0.78]} radius={0.015} smoothness={3} position={[cx, 0.75, -2.55]} material={m.walnut} castShadow receiveShadow />
-      {[-0.86, 0.86].map((dx) => (
-        <group key={dx} position={[cx + dx, 0, -2.55]}>
-          <mesh position={[0, 0.37, 0]} material={m.blackMetal} castShadow>
-            <boxGeometry args={[0.04, 0.73, 0.04]} />
+      {DESK_SUPPORT.offsets.map((dx) => (
+        <group key={dx} position={[cx + dx, 0, DESK_SUPPORT.z]}>
+          <mesh position={[0, DESK_SUPPORT.upright.y, 0]} material={m.blackMetal} castShadow>
+            <boxGeometry args={DESK_SUPPORT.upright.size} />
           </mesh>
-          <mesh position={[0, 0.015, 0]} material={m.blackMetal} castShadow>
-            <boxGeometry args={[0.05, 0.03, 0.68]} />
+          <mesh position={[0, DESK_SUPPORT.foot.y, 0]} material={m.blackMetal} castShadow>
+            <boxGeometry args={DESK_SUPPORT.foot.size} />
           </mesh>
         </group>
       ))}
@@ -356,13 +358,13 @@ function Desk({ m, events }: { m: Mats; events: Events }) {
       <mesh name="computer-monitor-face" position={[cx, cy, cz]} material={m.monitor}>
         <planeGeometry args={[s.w, s.h]} />
       </mesh>
-      <mesh position={[cx, 0.84, cz - 0.06]} material={m.alu} castShadow>
-        <boxGeometry args={[0.06, 0.18, 0.02]} />
+      <mesh position={deskDetailPosition(s.center, DESK_DETAILS.monitorStem.offset)} material={m.alu} castShadow>
+        <boxGeometry args={DESK_DETAILS.monitorStem.size} />
       </mesh>
-      <RoundedBox args={[0.26, 0.012, 0.18]} radius={0.005} smoothness={2} position={[cx, 0.78, cz - 0.02]} material={m.alu} castShadow />
+      <RoundedBox args={DESK_DETAILS.monitorFoot.size} radius={0.005} smoothness={2} position={deskDetailPosition(s.center, DESK_DETAILS.monitorFoot.offset)} material={m.alu} castShadow />
       {/* Keyboard and mouse (the mug is a grabbable prop) */}
-      <RoundedBox args={[0.42, 0.016, 0.13]} radius={0.006} smoothness={2} position={[cx - 0.02, 0.781, -2.28]} material={m.alu} castShadow />
-      <RoundedBox args={[0.06, 0.02, 0.1]} radius={0.009} smoothness={2} position={[cx + 0.33, 0.783, -2.27]} material={m.plastic} castShadow />
+      <RoundedBox args={DESK_DETAILS.keyboard.size} radius={0.006} smoothness={2} position={deskDetailPosition(s.center, DESK_DETAILS.keyboard.offset)} material={m.alu} castShadow />
+      <RoundedBox args={DESK_DETAILS.mouse.size} radius={0.009} smoothness={2} position={deskDetailPosition(s.center, DESK_DETAILS.mouse.offset)} material={m.plastic} castShadow />
       {/* Desk lamp */}
       <group position={[cx - 0.75, 0.773, -2.6]}>
         <mesh material={m.blackMetal} castShadow>
@@ -540,7 +542,7 @@ function Arcade({ m, reduced, events }: { m: Mats; reduced: boolean; events: Eve
 
 function Whiteboard({ m, events }: { m: Mats; events: Events }) {
   const { w, h } = WHITEBOARD;
-  const [, y] = WHITEBOARD.pos;
+  const { x, post, foot, caster } = BOARD_SUPPORT;
   return (
     <group name="wheel-station-whiteboard" position={WHITEBOARD.pos} rotation-y={WHITEBOARD.rotY} {...events}>
       <mesh material={m.whiteboard}>
@@ -549,16 +551,16 @@ function Whiteboard({ m, events }: { m: Mats; events: Events }) {
       <RoundedBox args={[w + 0.06, h + 0.06, 0.03]} radius={0.01} smoothness={2} position-z={-0.018} material={m.alu} castShadow />
       {/* Mobile stand: two posts on castered feet */}
       {[-1, 1].map((sx) => (
-        <group key={sx} position-x={sx * (w / 2 + 0.06)}>
-          <mesh position-y={-(y - 0.05) / 2 + h / 4} material={m.alu} castShadow>
-            <boxGeometry args={[0.035, y - 0.05 + h / 2, 0.035]} />
+        <group key={sx} position-x={sx * x}>
+          <mesh position-y={post.y} material={m.alu} castShadow>
+            <boxGeometry args={post.size} />
           </mesh>
-          <mesh position-y={-y + 0.06} material={m.alu} castShadow>
-            <boxGeometry args={[0.05, 0.03, 0.62]} />
+          <mesh position-y={foot.y} material={m.alu} castShadow>
+            <boxGeometry args={foot.size} />
           </mesh>
-          {[-0.28, 0.28].map((z) => (
-            <mesh key={z} position={[0, -y + 0.025, z]} rotation-z={Math.PI / 2} material={m.plastic}>
-              <cylinderGeometry args={[0.025, 0.025, 0.03, 12]} />
+          {caster.offsets.map((z) => (
+            <mesh key={z} position={[0, caster.y, z]} rotation-z={Math.PI / 2} material={m.plastic}>
+              <cylinderGeometry args={[caster.r, caster.r, caster.axle, 12]} />
             </mesh>
           ))}
         </group>
@@ -585,9 +587,9 @@ function Lounge({ m }: { m: Mats }) {
       {[-0.43, 0.43].map((x) => (
         <RoundedBox key={x} args={[0.12, 0.3, 0.78]} radius={0.05} smoothness={3} position={[x, 0.45, 0]} material={m.leather} castShadow />
       ))}
-      {[[-0.38, -0.32], [0.38, -0.32], [-0.38, 0.32], [0.38, 0.32]].map(([x, z]) => (
-        <mesh key={`${x}${z}`} position={[x, 0.11, z]} material={m.walnut} castShadow>
-          <cylinderGeometry args={[0.02, 0.014, 0.22, 8]} />
+      {[-1, 1].flatMap((sz) => [-1, 1].map((sx) => [sx * LOUNGE_LEG.x, sz * LOUNGE_LEG.z])).map(([x, z]) => (
+        <mesh key={`${x}${z}`} position={[x, LOUNGE_LEG.y, z]} material={m.walnut} castShadow>
+          <cylinderGeometry args={[LOUNGE_LEG.top, LOUNGE_LEG.bottom, LOUNGE_LEG.height, 8]} />
         </mesh>
       ))}
     </group>

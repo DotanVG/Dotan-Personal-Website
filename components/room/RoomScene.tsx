@@ -40,6 +40,7 @@ const ArcadePanel = dynamic(() => loadPanels().then((m) => m.ArcadePanel), { ssr
 const ComputerPanel = dynamic(() => loadPanels().then((m) => m.ComputerPanel), { ssr: false });
 const EmbedPlayer = dynamic(() => loadPanels().then((m) => m.EmbedPlayer), { ssr: false });
 const WhiteboardPanel = dynamic(() => loadPanels().then((m) => m.WhiteboardPanel), { ssr: false });
+const RubikOverlay = dynamic(() => import("./RubikOverlay").then((m) => m.RubikOverlay), { ssr: false });
 
 function webglAvailable(): boolean {
   try {
@@ -190,6 +191,7 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
   }, [station, scrubStation, size.width, size.height]);
   const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; yaw: number; zoom: number; reported: number } | null>(null);
   const previousStation = useRef(station);
+  const previousGeneration = useRef(generation);
   const reveal = useRef({ wasActive: false, age: 0, eligible: false, weight: 0, target: new THREE.Vector3() });
   const canvas = useThree((s) => s.gl.domElement);
   useEffect(() => {
@@ -202,8 +204,23 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
   const limits = useRef({ width: 0, height: 0, zoom: 0, yaw: 0 });
   useFrame(({ pointer, scene }, delta) => {
     const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), yaw: 0, zoom: station ? 1 : pan.current.zoom, reported: -1 });
+    // A repeat Overview request recenters immediately, without resetting room state.
+    // A normal station exit keeps the existing camera flight.
+    const recenter = !station && previousStation.current === null && previousGeneration.current !== generation;
+    previousGeneration.current = generation;
+    if (recenter) {
+      pan.current.yaw = 0;
+      pan.current.zoom = OVERVIEW_WIDEST_ZOOM;
+      pan.current.active = false;
+      s.base.copy(goal.position);
+      s.look.copy(goal.target);
+      s.yaw = 0;
+      s.zoom = OVERVIEW_WIDEST_ZOOM;
+      parallax.current.set(0, 0);
+      ambientTime.current = 0;
+    }
     // Holds still while a prop or lamp is dragged, so the drag plane does not slide.
-    if (!useRoom.getState().dragging && !pan.current.active) {
+    if (!recenter && !useRoom.getState().dragging && !pan.current.active) {
       parallax.current.lerp(pointer, 1 - Math.exp(-Math.min(delta, 1) * 6));
       ambientTime.current += Math.min(delta, 1);
     }
@@ -263,6 +280,7 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
       party.eligible = !station && !scrubStation && !reduced && !p.active;
     }
     party.wasActive = disco;
+    if (recenter) { party.eligible = false; party.weight = 0; }
     if (!disco || station || scrubStation || reduced || p.active || room.dragging) party.eligible = false;
     if (party.eligible) {
       party.age += dt;
@@ -559,6 +577,14 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
   const changed = useRoomChanged();
   const resetRoom = useRoom((s) => s.reset);
+  const rubikOpen = useRoom((s) => s.rubikOpen);
+  const rubikMoves = useRoom((s) => s.rubikMoves);
+  const rubikMagic = useRoom((s) => s.rubikMagic);
+  const rubikCelebration = useRoom((s) => s.rubikCelebration);
+  const closeRubik = useRoom((s) => s.closeRubik);
+  const turnRubik = useRoom((s) => s.turnRubik);
+  useEffect(() => () => useRoom.getState().closeRubik(), []);
+  useEffect(() => { if (station !== null) closeRubik(); }, [station,closeRubik]);
   const setArcade = useRoom((s) => s.setArcade);
 
   useEffect(() => {
@@ -856,12 +882,12 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       window.removeEventListener("resize", stop);
       stop();
     };
-  }, [ready, lost]);
+  }, [ready, lost, travel.generation]);
 
   // Keyboard: arrows cycle, Enter opens, Esc steps back (game -> station -> overview).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || useRoom.getState().rubikOpen) return;
       const target = e.target instanceof Element ? e.target : null;
       const inPanel = !!target?.closest("[data-room-panel]");
       if (e.key === "Escape") {
@@ -1072,6 +1098,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       data-settled={settled ? "true" : "false"}
       data-quality={quality}
       data-room-disco={discoActive}
+      data-room-rubik-magic={rubikMagic ? "active" : "idle"}
+      data-room-rubik-moves={rubikMoves.length}
+      data-room-rubik-celebration={rubikCelebration}
       data-ready={ready ? "true" : "false"}
       data-glow={glow ?? "none"}
     >
@@ -1328,6 +1357,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         </p>
       )}
 
+      {rubikOpen && ready && !lost && (
+        <RubikOverlay moves={rubikMoves} onMove={turnRubik} onClose={closeRubik} reducedMotion={reduced} />
+      )}
       {!ready && <LoadingScreen />}
       {lost && (
         <Fallback
@@ -1350,7 +1382,7 @@ function DebugProbe() {
   useEffect(() => {
     if (process.env.MINI_DEBUG !== "1") return;
     const v = new THREE.Vector3();
-    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
+    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomRubikParticles?: () => { count: number; landed: number } | null; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
     w.__roomScreenOf = (name) => {
       const o = scene.getObjectByName(name);
       if (!o) return null;
@@ -1364,6 +1396,17 @@ function DebugProbe() {
       if (!spin) return null;
       const sweep = Array.from({ length: 6 }, (_, i) => party?.getObjectByName("disco-head-" + i)?.getObjectByName("disco-moving-head")?.quaternion.toArray() ?? []).flat();
       return { angle: spin.rotation.y, velocity: spin.userData.velocity ?? 0, sweep };
+    };
+    w.__roomRubikParticles = () => {
+      const confetti = scene.getObjectByName("rubik-room-confetti") as THREE.InstancedMesh | undefined;
+      if (!confetti) return null;
+      const matrix = new THREE.Matrix4();
+      let landed = 0;
+      for (let i = 0; i < confetti.count; i++) {
+        confetti.getMatrixAt(i,matrix);
+        if (matrix.elements[13] <= 0.018) landed++;
+      }
+      return { count: confetti.count, landed };
     };
     // Local browser regression fixture: put the real ball on the same screen ray
     // at two depths without depending on the timing of a simulated throw.
@@ -1394,7 +1437,7 @@ function DebugProbe() {
       return pool && { scale: pool.scale.x, opacity: pool.material.opacity, exposure: gl.toneMappingExposure, rim: rim?.visible,
         beam: beam?.visible ? beam.material.uniforms.strength.value : 0, anchor: anchor?.getWorldPosition(v).toArray(), fixture: fixture?.getWorldPosition(v).toArray() };
     };
-    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomDiscoMotion; delete w.__roomLighting; delete w.__roomScreenDepth; };
+    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomDiscoMotion; delete w.__roomRubikParticles; delete w.__roomLighting; delete w.__roomScreenDepth; };
   }, [camera, gl, invalidate, scene, size]);
   return null;
 }
