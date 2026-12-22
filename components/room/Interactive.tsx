@@ -72,12 +72,25 @@ function useDrag() {
     let dragging = false;
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
+      // A slow browser can deliver an entire section of the circle as a single
+      // PointerEvent. Read its real intermediate samples for gesture recognition;
+      // the physical drag still projects only the newest pointer position.
+      const samples = h.pointerSample ? ev.getCoalescedEvents?.() : undefined;
       if (!dragging) {
-        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < (touch ? 10 : 4)) return;
+        const pastSlop = (p: PointerEvent) => Math.hypot(p.clientX - x0, p.clientY - y0) >= (touch ? 10 : 4);
+        if (!pastSlop(ev) && !samples?.some(pastSlop)) return;
         dragging = true;
         h.start(touch);
       }
-      h.pointerSample?.(ev.clientX, ev.clientY, ev.timeStamp);
+      if (samples) {
+        for (const sample of samples) h.pointerSample?.(sample.clientX, sample.clientY, sample.timeStamp);
+      }
+      const last = samples?.at(-1);
+      // Use the dispatch event on browsers without coalesced events and avoid
+      // replaying it if the browser already included the same final coordinates.
+      if (!last || last.clientX !== ev.clientX || last.clientY !== ev.clientY) {
+        h.pointerSample?.(ev.clientX, ev.clientY, ev.timeStamp);
+      }
       const r = gl.domElement.getBoundingClientRect();
       ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
@@ -294,8 +307,8 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
                 setDragging(true);
                 setCursor("grabbing");
               },
-              pointerSample: (x,y,t) => {
-                if (s.def.kind !== "cube" || s.circleFired) return;
+              pointerSample: s.def.kind === "cube" ? (x,y,t) => {
+                if (s.circleFired) return;
                 const previous=s.circle.at(-1);
                 addCirclePoint(s.circle,[x,y]);
                 if (s.circle.at(-1)!==previous) {
@@ -307,7 +320,7 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
                   s.circleFired = true;
                   useRoom.getState().startRubikMagic();
                 }
-              },
+              } : undefined,
               supportHeight: () => s.dragHeight - s.offset[1],
               move: (pt, onSupport) => {
                 if (s.def.kind === "cube" && s.circleFired) return; // magic focuses on the last held position

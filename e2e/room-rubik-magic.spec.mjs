@@ -36,8 +36,13 @@ test("a real room cube pickup swirl solves it once, launches confetti and lets i
     // Observe rendered state on animation frames, not the previous frame inside an input
     // listener. Spin and trail must be visible before the magic animation can produce either.
     await page.evaluate(()=>{
-      const seen=window.__rubikMotionSeen={velocity:0,trail:0,pull:0,frames:0,moves:0};
-      window.addEventListener("pointermove",e=>{ if(e.buttons&1) seen.moves++; },true);
+      const seen=window.__rubikMotionSeen={velocity:0,trail:0,pull:0,frames:0,moves:0,samples:0};
+      window.addEventListener("pointermove",e=>{
+        if(e.buttons&1){
+          seen.moves++;
+          seen.samples+=e.getCoalescedEvents?.().length||1;
+        }
+      },true);
       const sample=()=>{
         const state=document.querySelector("[data-room]")?.dataset.roomRubikMagic;
         const current=window.__roomRubikMotion?.();
