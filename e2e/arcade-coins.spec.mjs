@@ -29,18 +29,39 @@ async function checkLens(page, press) {
 
 // The short cabinet apron shares screen space with picker hardware. Click a
 // point on the actual face, not the center of its box if a control is in front.
-async function cabinetPoint(button) {
-  const point = await button.page().waitForFunction(el => {
-    const r = el.getBoundingClientRect();
-    for (const v of [0.75, 0.5, 0.25]) {
-      for (const u of [0.5, 0.3, 0.7, 0.15, 0.85]) {
-        const x = r.left + r.width * u, y = r.top + r.height * v;
-        if (document.elementFromPoint(x, y) === el) return [x, y];
+async function cabinetPoint(button, relative = false) {
+  return button.evaluate(async (el, relative) => {
+    let signature = "", frames = 0;
+    const deadline = performance.now() + 8000;
+    while (performance.now() < deadline) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const r = el.getBoundingClientRect();
+      let point = null;
+      for (const v of [0.75, 0.5, 0.25]) {
+        for (const u of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+          const x = Math.round(r.left + r.width * u), y = Math.round(r.top + r.height * v);
+          const inset = relative ? 8 : 0;
+          if ([[0, 0], [inset, 0], [-inset, 0], [0, inset], [0, -inset]].every(([dx, dy]) => document.elementFromPoint(x + dx, y + dy) === el)) {
+            point = [x, y];
+            break;
+          }
+        }
+        if (point) break;
       }
+      const current = point && [r.x, r.y, r.width, r.height, ...point].map(n => Math.round(n * 2)).join(",");
+      frames = current ? (current === signature ? frames + 1 : 1) : 0;
+      if (frames === 4) return relative ? { x: point[0] - r.left, y: point[1] - r.top } : point;
+      signature = current;
     }
-    return false;
-  }, await button.elementHandle());
-  return point.jsonValue();
+    throw new Error("Cabinet face did not reach a stable, unobstructed touch point");
+  }, relative);
+}
+
+async function useCabinetFace(button, touch) {
+  // Verify the current control-aware position again before native dispatch.
+  const options = { position: await cabinetPoint(button, true) };
+  if (touch) await button.tap(options);
+  else await button.click(options);
 }
 
 for (const browserName of ["chromium", "webkit"]) {
@@ -129,7 +150,7 @@ for (const browserName of ["chromium", "webkit"]) {
       await press.focus();
       for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
       await settled(555);
-      await page.getByText("555 coins", { exact: true }).waitFor();
+      assert.equal(await page.getByText("555 coins", { exact: true }).count(), 0, "the room never displays a coin count");
       await capture("settled");
       const samples = await page.evaluate(() => window.samples);
       const flow = samples.filter(s => s.count > 2);
@@ -158,23 +179,23 @@ for (const browserName of ["chromium", "webkit"]) {
       await page.keyboard.press("Escape");
       await hint.waitFor();
       assert.equal(await selected.textContent(), title);
-      await page.mouse.click(...await cabinetPoint(hint));
+      await useCabinetFace(hint, false);
       await press.waitFor();
       await settled(555);
-      await button("Back to games").click();
+      await page.keyboard.press("Escape");
       await hint.waitFor();
       await page.keyboard.press("Escape");
       await page.locator('[data-station="overview"][data-settled="true"]').waitFor();
       await page.getByRole("switch", { name: "Room sound" }).click();
       await enter();
-      await page.touchscreen.tap(...await cabinetPoint(hint));
+      await useCabinetFace(hint, true);
       await press.waitFor();
       await settled(555);
       await button(/^Back$/).click();
       await button("Reset room").click();
       await settled(0);
       await enter();
-      await page.touchscreen.tap(...await cabinetPoint(hint));
+      await useCabinetFace(hint, true);
       await press.waitFor();
       const before = await page.evaluate(() => window.sounds.length);
       await press.tap();
@@ -196,7 +217,6 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
     await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]');
     await page.getByRole("button", { name: /^Arcade:/ }).tap();
     const bottom = page.getByRole("button", { name: "Below deck" });
-    const back = page.getByRole("button", { name: "Back to games" });
     const coin = page.getByRole("button", { name: "Press coin return" });
     const untouched = () => page.evaluate(() => {
       const { count, pending, active } = window.__roomCoins();
@@ -204,12 +224,12 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
     });
     await bottom.waitFor();
     assert.equal(await bottom.textContent(), "");
-    await page.touchscreen.tap(...await cabinetPoint(bottom));
+    await useCabinetFace(bottom, true);
     await coin.waitFor();
     assert.deepEqual(await untouched(), [0, 0, 0]);
-    assert.equal(await back.textContent(), "");
+    assert.equal(await page.getByRole("button", { name: "Back to games" }).count(), 0);
     assert.equal(await page.locator('[data-room-panel="arcade"] iframe').count(), 0);
-    await back.tap();
+    await page.keyboard.press("Escape");
     await bottom.waitFor();
     const t = await touchSession(page);
     const box = await bottom.boundingBox();
@@ -231,10 +251,10 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
     await bottom.waitFor();
     assert.deepEqual(await untouched(), [0, 0, 0]);
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.touchscreen.tap(...await cabinetPoint(bottom));
+    await useCabinetFace(bottom, true);
     await coin.waitFor();
     assert.deepEqual(await untouched(), [0, 0, 0]);
-    await back.tap();
+    await page.keyboard.press("Escape");
     await bottom.waitFor();
     const [ax, ay] = await cabinetPoint(bottom);
     assert.ok(ay < 330, "landscape tap target must be above the dock");
@@ -244,8 +264,12 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
     await t.up(4);
     await coin.waitFor();
     assert.deepEqual(await untouched(), [0, 0, 0]);
-    await page.keyboard.press("Escape");
-    await bottom.waitFor();
+    await t.down(5, 32, 245);
+    await t.move(5, 32, 165);
+    await t.up(5);
+    await page.locator('[data-room][data-station="overview"][data-settled="true"]').waitFor();
+    assert.equal(await coin.count(), 0);
+    assert.deepEqual(await untouched(), [0, 0, 0]);
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
@@ -260,25 +284,25 @@ for (const browserName of ["chromium", "webkit"]) {
       assert.equal(await page.locator("[data-room-hint]").count(), 0);
       await page.getByRole("button", { name: /^Arcade:/ }).click();
       const bottom = page.getByRole("button", { name: "Below deck" });
-      const back = page.getByRole("button", { name: "Back to games" });
       const coin = page.getByRole("button", { name: "Press coin return" });
       const assertCoinUntouched = async () => {
         await coin.waitFor();
-        assert.equal(await page.getByText(/^\d+ coins?$/).count(), 0, "deck navigation does not trigger the coin return");
+        assert.deepEqual(await page.evaluate(() => { const { count, pending, active } = window.__roomCoins(); return [count, pending, active]; }), [0, 0, 0], "deck navigation does not trigger the coin return");
       };
       await bottom.waitFor();
-      await page.mouse.click(...await cabinetPoint(bottom));
+      await useCabinetFace(bottom, false);
       await assertCoinUntouched();
-      await back.click();
+      await coin.press("ArrowDown");
 
       await bottom.waitFor();
       await page.getByRole("option").first().hover();
       await page.mouse.wheel(0, 110);
       assert.equal(await coin.count(), 0, "wheel over a game tile must stay with the picker");
       await page.mouse.move(...await cabinetPoint(bottom));
-      await page.mouse.wheel(0, 120);
-      await assertCoinUntouched();
+      await Promise.all([120, 80, 48, 30].map(delta => page.mouse.wheel(0, delta)));
+      await assertCoinUntouched(); // the opening wheel burst may not also exit
       await page.mouse.move(35, 350);
+      await page.waitForTimeout(450); // release the wheel before a distinct gesture
       await page.mouse.wheel(0, -120);
 
       await bottom.waitFor();
@@ -295,6 +319,19 @@ for (const browserName of ["chromium", "webkit"]) {
       await page.mouse.up();
       await bottom.waitFor();
       assert.equal(await room.getAttribute("data-station"), "arcade");
+      await useCabinetFace(bottom, false);
+      await assertCoinUntouched();
+      await page.mouse.move(32, 325);
+      await page.mouse.down();
+      await page.mouse.move(32, 230, { steps: 5 });
+      await page.mouse.up();
+      await page.locator('[data-room][data-station="overview"][data-settled="true"]').waitFor();
+      await page.getByRole("button", { name: /^Arcade:/ }).click();
+      await useCabinetFace(bottom, false);
+      await assertCoinUntouched();
+      await page.mouse.move(35, 350);
+      await page.mouse.wheel(0, 120);
+      await page.locator('[data-room][data-station="overview"][data-settled="true"]').waitFor();
       assert.equal(await page.locator("[data-room-panel=arcade] iframe").count(), 0);
       assert.deepEqual(realErrors(logs), []);
     } finally { await browser.close(); }
