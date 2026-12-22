@@ -64,6 +64,9 @@ for (const browserName of ["chromium", "webkit"]) {
     const enter = async () => {
       await button(/^Arcade:/).tap();
       await hint.waitFor();
+      // The projection can be present before camera travel settles. Tap the
+      // visible cabinet after arrival, not an earlier moving screen coordinate.
+      await page.locator('[data-room][data-station="arcade"][data-settled="true"]').waitFor();
     };
     const settled = count => page.waitForFunction(n => {
       const state = window.__roomCoins();
