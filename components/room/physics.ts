@@ -73,6 +73,46 @@ export function sphereBox(p: V3, r: number, b: Box, out: V3): number {
 /** True when the sphere overlaps the box at all. */
 export const overlaps = (p: V3, r: number, b: Box) => sphereBox(p, r, b, n) > 0;
 
+/**
+ * Resolve one moving sphere against a sleeping prop. This keeps the resting obstacle
+ * still, removes inward speed, and lets tangential pointer movement skirt the obstacle.
+ * Use after existing room contacts; reject a correction that penetrates furniture.
+ */
+export function blockRestingProp(moving: Body, obstacle: Pick<Body, "p" | "r">, before: V3, boxes: Box[]): boolean {
+  const x = moving.p[0] - obstacle.p[0], y = moving.p[1] - obstacle.p[1], z = moving.p[2] - obstacle.p[2];
+  const d = Math.hypot(x, y, z), radii = moving.r + obstacle.r;
+  if (d >= radii) return false;
+  const bx = before[0] - obstacle.p[0], by = before[1] - obstacle.p[1], bz = before[2] - obstacle.p[2];
+  const priorDistance = Math.hypot(bx, by, bz);
+  const nx = d > 1e-6 ? x / d : priorDistance > 1e-6 ? bx / priorDistance : 1;
+  const ny = d > 1e-6 ? y / d : priorDistance > 1e-6 ? by / priorDistance : 0;
+  const nz = d > 1e-6 ? z / d : priorDistance > 1e-6 ? bz / priorDistance : 0;
+  const pad = radii + 1e-5;
+  const safe: V3 = [obstacle.p[0] + nx * pad, obstacle.p[1] + ny * pad, obstacle.p[2] + nz * pad];
+  const r = moving.r;
+  // For an obstacle with a higher center, a radial push can point into the floor.
+  // Keep the candidate elevation and use a horizontal separation instead.
+  if (safe[1] < r && moving.p[1] >= r) {
+    const horizontal = Math.hypot(nx, nz);
+    if (horizontal > 1e-6) {
+      const shift = Math.sqrt(Math.max(0, pad * pad - y * y));
+      safe[0] = obstacle.p[0] + nx / horizontal * shift;
+      safe[1] = moving.p[1];
+      safe[2] = obstacle.p[2] + nz / horizontal * shift;
+    }
+  }
+  const fits = safe[1] >= r && safe[1] <= ROOM.maxY - r &&
+    safe[0] >= ROOM.minX + r && safe[0] <= ROOM.maxX - r &&
+    safe[2] >= ROOM.minZ + r && safe[2] <= ROOM.maxZ - r &&
+    !boxes.some(box => sphereBox(safe, r, box, n) > 1e-6);
+  if (!fits && priorDistance < radii - 1e-6) return false;
+  const p = fits ? safe : before;
+  moving.p[0] = p[0]; moving.p[1] = p[1]; moving.p[2] = p[2];
+  const inward = Math.min(0, moving.v[0] * nx + moving.v[1] * ny + moving.v[2] * nz);
+  moving.v[0] -= inward * nx; moving.v[1] -= inward * ny; moving.v[2] -= inward * nz;
+  return true;
+}
+
 const RESTITUTION = 0.32;
 const SLEEP_SPEED = 0.03;
 const SLEEP_AFTER = 0.35;
