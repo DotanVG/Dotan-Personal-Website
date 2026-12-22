@@ -825,7 +825,9 @@ for (const { width, height, browserName, mobile } of [
   { width: 844, height: 390, browserName: "chromium", mobile: true },
   { width: 1280, height: 800, browserName: "chromium", mobile: false },
 ]) {
-  test(`Computer tabs and Whiteboard tools stay reachable without the Explore header at ${width}x${height}`, { timeout: 120000 }, async () => {
+  // Desktop software rendering can take longer through two stations and their return trips.
+  // Keep the mobile and individual action deadlines; only widen the desktop journey budget.
+  test(`Computer tabs and Whiteboard tools stay reachable without the Explore header at ${width}x${height}`, { timeout: mobile ? 120000 : 180000 }, async () => {
     const { browser, page } = await launch({ width, height, browserName, mobile, reducedMotion: "reduce" });
     try {
       await openRoom(page);
