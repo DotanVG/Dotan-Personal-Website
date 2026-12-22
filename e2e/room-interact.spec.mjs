@@ -1842,3 +1842,47 @@ for (const { width, height, browserName, mobile } of [
     } finally { await browser.close(); }
   });
 }
+
+for (const mobile of [true, false]) {
+  test(`deep zoom unlocks vertical and horizontal room tilt via ${mobile ? "touch" : "mouse"}`, { timeout: 120000 }, async () => {
+    const width = mobile ? 390 : 1280, height = mobile ? 844 : 800;
+    const { browser, page, logs } = await launch({ width, height, mobile, reducedMotion: "reduce" });
+    try {
+      await openRoom(page);
+      const cabinet = () => at(page, "wheel-station-arcade");
+      const initial = await cabinet();
+      const t = mobile ? await touchSession(page) : null;
+      if (t) {
+        // A long pinch reaches beyond the former 1.65x limit.
+        await t.down(11, 155, 470); await t.down(12, 235, 470);
+        await t.move(11, 25, 470); await t.move(12, 365, 470);
+        await t.up(11); await t.up(12);
+      } else {
+        await page.mouse.move(25, 325);
+        await page.keyboard.down("Shift"); await page.mouse.wheel(0, 1000); await page.keyboard.up("Shift");
+      }
+      await page.waitForFunction((x) => window.__roomScreenOf("wheel-station-arcade")[0] < x - 150, initial[0]);
+      const zoomed = await cabinet();
+      const x = mobile ? 45 : 140, y = mobile ? 240 : 220;
+      if (t) {
+        await t.down(13, x, y); await t.move(13, x, y + 20); await t.move(13, x, y + 130); await t.up(13);
+      } else {
+        await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 20); await page.mouse.move(x, y + 130, { steps: 5 }); await page.mouse.up();
+      }
+      await page.waitForFunction((y) => Math.abs(window.__roomScreenOf("wheel-station-arcade")[1] - y) > 30, zoomed[1]);
+      const tilted = await cabinet();
+      if (t) {
+        await t.down(14, x, y); await t.move(14, x + 20, y); await t.move(14, x + 140, y); await t.up(14);
+      } else {
+        await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 20, y); await page.mouse.move(x + 140, y, { steps: 5 }); await page.mouse.up();
+      }
+      await page.waitForFunction((x) => Math.abs(window.__roomScreenOf("wheel-station-arcade")[0] - x) > 30, tilted[0]);
+      assert.equal(await attr(page, "station"), "overview");
+      const overview = page.getByRole("button", { name: "Overview", exact: true });
+      if (t) await overview.tap(); else await overview.click();
+      await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+      assert.ok(dist(initial, await cabinet()) < 2, "Overview snaps to initial wide view on both axes");
+      assert.deepEqual(realErrors(logs), []);
+    } finally { await browser.close(); }
+  });
+}
