@@ -23,6 +23,8 @@ export type Body = {
   held: boolean;
 };
 
+export type RestingPropSources = Set<() => Body[]>;
+
 export function body(p: V3, r: number): Body {
   return { p: [...p], v: [0, 0, 0], r, asleep: true, still: 0, grounded: true, held: false };
 }

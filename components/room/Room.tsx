@@ -9,6 +9,7 @@ import type { Quality } from "./quality";
 import { ARCADE, ARCADE_SCREEN_LOCAL, WHITEBOARD, surfaceFor, type StationId, type Vec3 } from "./stations";
 import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
 import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, BOARD_SUPPORT, CONTROL_PANEL, DESK_SUPPORT, DESK_DETAILS, deskDetailPosition, LOUNGE, LOUNGE_LEG, POSTERS } from "./layout";
+import type { RestingPropSources } from "./physics";
 import { DiscoParty } from "./DiscoParty";
 import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
 import { breathe, neonLevel } from "./flicker";
@@ -87,6 +88,7 @@ function useStationEvents(id: StationId, onHover: Props["onHover"], onSelect: Pr
 }
 
 export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, onSelect }: Props) {
+  const looseContacts = useMemo<RestingPropSources>(() => new Set(), []);
   const [torn, setTorn] = useState<Partial<Record<StationId, boolean>>>({});
   const dragging = useRoom((s) => s.dragging);
   const spot = !dragging && focus && !torn[focus] ? focus : null;
@@ -141,8 +143,8 @@ export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, 
         <Plant m={m} />
       </Reactive>
       <Posters reduced={reduced} />
-      <GrabProps reduced={reduced} mats={propMats} />
-      <PendantLamps reduced={reduced} touch={touch} spot={spot} high={high} onTorn={(id, value) => setTorn((last) => ({ ...last, [id]: value }))} />
+      <GrabProps looseContacts={looseContacts} reduced={reduced} mats={propMats} />
+      <PendantLamps looseContacts={looseContacts} reduced={reduced} touch={touch} spot={spot} high={high} onTorn={(id, value) => setTorn((last) => ({ ...last, [id]: value }))} />
       <DiscoParty reduced={reduced} bounds={[W, D, H, Z0]} />
       <StationGlow glow={rim} reduced={reduced} />
 

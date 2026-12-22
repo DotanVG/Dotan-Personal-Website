@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { body, nudge, ROOM, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type Rope, type V3 } from "./physics";
+import { blockRestingProp, body, nudge, ROOM, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type RestingPropSources, type Rope, type V3 } from "./physics";
 import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, type PropDef } from "./layout";
 import { ARCADE, SURFACES, WHITEBOARD, deskRimPose, type StationId } from "./stations";
 import { claimPointer, clickSuppressed, releaseClaim, suppressClick, useRoom } from "./roomStore";
@@ -162,7 +162,14 @@ type PropSim = {
   hop: boolean;
 };
 
-export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats }) {
+function heldContacts(b: Body, before: V3 | undefined, sources: RestingPropSources) {
+  if (!before) return;
+  for (const read of sources) {
+    for (const obstacle of read()) if (obstacle !== b) blockRestingProp(b, obstacle, before, COLLIDERS);
+  }
+}
+
+export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; mats: PropMats; looseContacts: RestingPropSources }) {
   const group = useRef<THREE.Group>(null);
   useLiveLayer(group);
   const refs = useRef<(THREE.Group | null)[]>([]);
@@ -174,6 +181,11 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
       }),
     [],
   );
+  useEffect(() => {
+    const read = () => sims.filter(s => !s.back && s.body.asleep && !s.body.held).map(s => s.body);
+    looseContacts.add(read);
+    return () => { looseContacts.delete(read); };
+  }, [looseContacts, sims]);
   const drag = useDrag();
   const setChanged = useRoom((s) => s.setChanged);
   const setDragging = useRoom((s) => s.setDragging);
@@ -208,7 +220,11 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
         }
       } else {
         const steps = Math.ceil(dt / (1 / 240));
-        for (let n = 0; n < steps; n++) stepBody(b, dt / steps, COLLIDERS, KEEP_OUT, b.held ? s.target : undefined, s.contact);
+        for (let n = 0; n < steps; n++) {
+          const before: V3 | undefined = b.held ? [...b.p] : undefined;
+          stepBody(b, dt / steps, COLLIDERS, KEEP_OUT, b.held ? s.target : undefined, s.contact);
+          heldContacts(b, before, looseContacts);
+        }
         orient(s, dt);
       }
       const g = refs.current[i];
@@ -622,13 +638,19 @@ const lampSim = (i: number): LampSim => {
   };
 };
 
-export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
+export function PendantLamps({ reduced, touch, spot, high, onTorn, looseContacts }: {
+  looseContacts: RestingPropSources;
   reduced: boolean; touch: boolean; spot: StationId | null; high: boolean;
   onTorn: (station: StationId, torn: boolean) => void;
 }) {
   const root = useRef<THREE.Group>(null);
   useLiveLayer(root);
   const sims = useMemo(() => LAMPS.map((_, i) => lampSim(i)), []);
+  useEffect(() => {
+    const read = () => sims.flatMap(({ fixture }) => fixture?.asleep && !fixture.held ? [fixture] : []);
+    looseContacts.add(read);
+    return () => { looseContacts.delete(read); };
+  }, [looseContacts, sims]);
   const drag = useDrag();
   const cancelFixtureDrag = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cancelFixtureDrag.current?.(), []);
@@ -838,7 +860,9 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
         if (s.fixture) {
           const fb = s.fixture;
           const vy = fb.v[1];
+          const before: V3 | undefined = fb.held ? [...fb.p] : undefined;
           stepBody(fb, SUB, COLLIDERS, [], fb.held ? s.fixtureTarget : undefined);
+          heldContacts(fb, before, looseContacts);
           // The glass breaks on the first hard contact.
           if (s.glass && (fb.grounded || Math.abs(fb.v[1] - vy) > 1.2)) {
             v2.set(0, -0.08, 0).applyQuaternion(s.fq).add(v1.set(...fb.p));
