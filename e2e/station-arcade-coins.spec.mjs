@@ -27,6 +27,22 @@ async function checkLens(page, press) {
   }, button, { timeout: 4000 });
 }
 
+// The short cabinet apron shares screen space with picker hardware. Click a
+// point on the actual face, not the center of its box if a control is in front.
+async function cabinetPoint(button) {
+  const point = await button.page().waitForFunction(el => {
+    const r = el.getBoundingClientRect();
+    for (const v of [0.75, 0.5, 0.25]) {
+      for (const u of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+        const x = r.left + r.width * u, y = r.top + r.height * v;
+        if (document.elementFromPoint(x, y) === el) return [x, y];
+      }
+    }
+    return false;
+  }, await button.elementHandle());
+  return point.jsonValue();
+}
+
 for (const browserName of ["chromium", "webkit"]) {
   const reduced = browserName === "webkit";
   test(browserName + ": lower cabinet, physical return, room lifetime and audio", { timeout: 180000 }, async () => {
@@ -142,7 +158,7 @@ for (const browserName of ["chromium", "webkit"]) {
       await page.keyboard.press("Escape");
       await hint.waitFor();
       assert.equal(await selected.textContent(), title);
-      await hint.click();
+      await page.mouse.click(...await cabinetPoint(hint));
       await press.waitFor();
       await settled(555);
       await button("Back to games").click();
@@ -151,14 +167,14 @@ for (const browserName of ["chromium", "webkit"]) {
       await page.locator('[data-station="overview"][data-settled="true"]').waitFor();
       await page.getByRole("switch", { name: "Room sound" }).click();
       await enter();
-      await hint.tap();
+      await page.touchscreen.tap(...await cabinetPoint(hint));
       await press.waitFor();
       await settled(555);
       await button(/^Back$/).click();
       await button("Reset room").click();
       await settled(0);
       await enter();
-      await hint.tap();
+      await page.touchscreen.tap(...await cabinetPoint(hint));
       await press.waitFor();
       const before = await page.evaluate(() => window.sounds.length);
       await press.tap();
@@ -188,7 +204,7 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
     });
     await bottom.waitFor();
     assert.equal(await bottom.textContent(), "");
-    await bottom.tap();
+    await page.touchscreen.tap(...await cabinetPoint(bottom));
     await coin.waitFor();
     assert.deepEqual(await untouched(), [0, 0, 0]);
     assert.equal(await back.textContent(), "");
@@ -215,19 +231,12 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
     await bottom.waitFor();
     assert.deepEqual(await untouched(), [0, 0, 0]);
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForFunction(() => {
-      const el = document.querySelector('[aria-label="Below deck"]');
-      const rect = el?.getBoundingClientRect();
-      return rect && rect.height > 20 && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === el;
-    });
-    await bottom.tap();
+    await page.touchscreen.tap(...await cabinetPoint(bottom));
     await coin.waitFor();
     assert.deepEqual(await untouched(), [0, 0, 0]);
     await back.tap();
     await bottom.waitFor();
-    const apron = await bottom.boundingBox();
-    assert.ok(apron);
-    const ax = apron.x + apron.width / 2, ay = apron.y + apron.height / 2;
+    const [ax, ay] = await cabinetPoint(bottom);
     assert.ok(ay < 330, "landscape tap target must be above the dock");
     assert.ok(await bottom.evaluate((el, [x, y]) => document.elementFromPoint(x, y) === el, [ax, ay]));
     await t.down(4, ax, ay);
