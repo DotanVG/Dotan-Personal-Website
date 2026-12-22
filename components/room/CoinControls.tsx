@@ -4,6 +4,7 @@ import { useEffect, type RefObject } from "react";
 import { roomAudio } from "./audioManager";
 import { useRoom } from "./roomStore";
 import { dockPx } from "./stations";
+import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 
 export function CoinControls({ lower, move, target, cabinetBottom, background }: {
   lower: boolean; move: (lower: boolean) => void;
@@ -25,6 +26,10 @@ export function CoinControls({ lower, move, target, cabinetBottom, background }:
       start = { id: e.pointerId, x: e.clientX, y: e.clientY, cabinet, moved: false };
     };
     const drag = (e: PointerEvent) => {
+      if (start && e.pointerId === start.id && e.pointerType === "mouse" && !(e.buttons & 1)) {
+        cancel();
+        return;
+      }
       if (start && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 10) start.moved = true;
     };
     const up = (e: PointerEvent) => {
@@ -35,15 +40,38 @@ export function CoinControls({ lower, move, target, cabinetBottom, background }:
       else if (start.cabinet && !start.moved && dx < 10 && Math.abs(distance) < 10 && e.target === cabinetBottom.current) move(true);
       cancel();
     };
+    let wheel: WheelSum = { sum: 0, at: -Infinity };
+    const scroll = (e: WheelEvent) => {
+      // Leave game controls, the dock and browser zoom alone.
+      if (e.target !== cabinetBottom.current && e.target !== background.current) return;
+      if (start || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey ||
+        document.fullscreenElement || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const now = performance.now();
+      const delta = wheelPx(e.deltaY, e.deltaMode, innerHeight);
+      if (lower ? delta >= 0 : delta <= 0) {
+        wheel = { sum: 0, at: now };
+        return;
+      }
+      e.preventDefault();
+      wheel = wheelStep(wheel, delta, now);
+      if (Math.abs(wheel.sum) >= WHEEL_MIN) {
+        wheel = { sum: 0, at: now };
+        move(!lower);
+      }
+    };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointermove", drag, true);
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", cancel, true);
+    window.addEventListener("blur", cancel);
+    window.addEventListener("wheel", scroll, { capture: true, passive: false });
     return () => {
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointermove", drag, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", cancel, true);
+      window.removeEventListener("blur", cancel);
+      window.removeEventListener("wheel", scroll, true);
     };
   }, [lower, move, cabinetBottom, background]);
 

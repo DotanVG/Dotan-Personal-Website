@@ -253,3 +253,54 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
+
+for (const browserName of ["chromium", "webkit"]) {
+  test(browserName + ": desktop arcade changes decks by click, wheel and mouse drag", { timeout: 120000 }, async () => {
+    const { browser, page, logs } = await launch({ browserName, width: 1366, height: 768, reducedMotion: "reduce" });
+    try {
+      await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
+      const room = page.locator("[data-room][data-ready=true][data-settled=true]");
+      await room.waitFor();
+      assert.equal(await page.locator("[data-room-hint]").count(), 0);
+      await page.getByRole("button", { name: /^Arcade:/ }).click();
+      const bottom = page.getByRole("button", { name: "Below deck" });
+      const back = page.getByRole("button", { name: "Back to games" });
+      const coin = page.getByRole("button", { name: "Press coin return" });
+      const assertCoinUntouched = async () => {
+        await coin.waitFor();
+        assert.equal(await page.getByText(/^\d+ coins?$/).count(), 0, "deck navigation does not trigger the coin return");
+      };
+      await bottom.waitFor();
+      await page.mouse.click(...await cabinetPoint(bottom));
+      await assertCoinUntouched();
+      await back.click();
+
+      await bottom.waitFor();
+      await page.getByRole("option").first().hover();
+      await page.mouse.wheel(0, 110);
+      assert.equal(await coin.count(), 0, "wheel over a game tile must stay with the picker");
+      await page.mouse.move(...await cabinetPoint(bottom));
+      await page.mouse.wheel(0, 120);
+      await assertCoinUntouched();
+      await page.mouse.move(35, 350);
+      await page.mouse.wheel(0, -120);
+
+      await bottom.waitFor();
+      await page.setViewportSize({ width: 960, height: 540 });
+      const [x, y] = await cabinetPoint(bottom);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y - 88, { steps: 5 });
+      await page.mouse.up();
+      await assertCoinUntouched();
+      await page.mouse.move(32, 230);
+      await page.mouse.down();
+      await page.mouse.move(32, 325, { steps: 5 });
+      await page.mouse.up();
+      await bottom.waitFor();
+      assert.equal(await room.getAttribute("data-station"), "arcade");
+      assert.equal(await page.locator("[data-room-panel=arcade] iframe").count(), 0);
+      assert.deepEqual(realErrors(logs), []);
+    } finally { await browser.close(); }
+  });
+}
