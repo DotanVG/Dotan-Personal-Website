@@ -882,7 +882,7 @@ for (const mobile of [true, false]) {
         await t.up(11); await t.up(12);
       } else {
         await page.mouse.move(25, 325);
-        await page.keyboard.down("Shift"); await page.mouse.wheel(0, 1000); await page.keyboard.up("Shift");
+        await page.keyboard.down("Shift"); await page.mouse.wheel(0, -1000); await page.keyboard.up("Shift");
       }
       await page.waitForFunction((x) => window.__roomScreenOf("wheel-station-arcade")[0] < x - 150, initial[0]);
       const zoomed = await cabinet();

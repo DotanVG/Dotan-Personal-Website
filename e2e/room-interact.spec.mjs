@@ -313,8 +313,13 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     const atScene = (x, y) => page.mouse.move(x, y);
     const waitStation = (name) => page.waitForSelector('[data-room][data-station="' + name + '"][data-settled="true"]');
     await atScene(22, 325);
-    await page.mouse.wheel(0, 110);
-    assert.equal(await attr(page, "station"), "overview", "no station under the wheel");
+    const cabinetX = await page.evaluate(() => window.__roomScreenOf("wheel-station-arcade")[0]);
+    await page.mouse.wheel(0, -240);
+    await page.waitForFunction(x => window.__roomScreenOf("wheel-station-arcade")[0] < x - 30, cabinetX);
+    assert.equal(await attr(page, "station"), "overview", "a plain wheel zooms on empty room space");
+    await page.mouse.wheel(0, 240);
+    await page.waitForFunction(x => Math.abs(window.__roomScreenOf("wheel-station-arcade")[0] - x) < 2, cabinetX);
+    await sleep(220);
     const [monitorX, monitorY] = await monitorPoint(page);
     await atScene(monitorX, monitorY);
     await page.waitForSelector('[data-room][data-glow="computer"]');
@@ -327,7 +332,7 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     assert.equal(await attr(page, "station"), "overview");
     // A tiny delta over a station is not a deliberate scroll: it neither enters nor is cancelled.
     const tinyUncancelled = await page.locator("[data-room-canvas] canvas").evaluate((canvas, [x, y]) =>
-      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 6, clientX: x, clientY: y })),
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -6, clientX: x, clientY: y })),
       [monitorX, monitorY],
     );
     assert.equal(tinyUncancelled, true, "a tiny wheel delta is left alone");
@@ -347,12 +352,12 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
         else delete performance.now;
       }
     }, { now: t0 + offset, deltaY, deltaX, monitorX, monitorY });
-    assert.equal(await timedWheel(0, 110), false, "the initial forward event enters");
+    assert.equal(await timedWheel(0, -110), false, "the initial forward event enters");
     await waitStation("computer");
     // The final reversal is later than 400 ms from entry, but the horizontal
     // event extends the same gesture. CI rendering load must not alter that timing.
-    assert.equal(await timedWheel(220, -10, 110), true);
-    assert.equal(await timedWheel(440, -110), true, "trailing momentum never exits");
+    assert.equal(await timedWheel(220, 10, 110), true);
+    assert.equal(await timedWheel(440, 110), true, "trailing momentum never exits");
     await waitStation("computer");
     assert.equal(await attr(page, "open"), "true");
     const back = page.getByRole("button", { name: "Back", exact: true });
@@ -393,7 +398,7 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
       }, selector);
       await page.mouse.wheel(0, -1800);
       await page.waitForFunction((s) => document.querySelector(s)?.scrollTop === 0, selector);
-      await page.mouse.wheel(0, -140);
+      await page.mouse.wheel(0, 140);
       assert.equal(await attr(page, "station"), station, "the scroll boundary never exits");
       // Return the fixture to React before switching panels.
       await content.evaluate((element) => { element.querySelector("[data-wheel-fixture]")?.remove(); element.style.removeProperty("display"); element.style.removeProperty("overflow-anchor"); delete element.dataset.wheelFinished; });
@@ -402,17 +407,17 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
         const frame = page.frameLocator('[data-room-panel] iframe');
         const stub = frame.getByRole("heading", { name: "game stub" });
         await stub.hover();
-        await page.mouse.wheel(0, -150);
+        await page.mouse.wheel(0, 150);
         assert.equal(await attr(page, "station"), "arcade", "nested content must not exit");
       }
     }
     await atScene(22, 325);
-    await page.mouse.wheel(0, -150);
+    await page.mouse.wheel(0, 150);
     await waitStation("overview");
     await sleep(440);
     // Deliver the next wheel location without any pointer-move/hover event.
     await page.locator("[data-room-canvas] canvas").evaluate((canvas, [x, y]) => {
-      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 150, clientX: x, clientY: y }));
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -150, clientX: x, clientY: y }));
     }, await monitorPoint(page));
     await waitStation("computer");
     await page.keyboard.press("Escape");

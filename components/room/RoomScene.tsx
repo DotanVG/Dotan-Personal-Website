@@ -774,40 +774,52 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     const root = roomRoot.current;
     if (!root || touch || !ready || lost) return;
     let wheel: WheelSum = { sum: 0, at: -Infinity };
+    let zoomBurst = { at: -Infinity, direction: 0 };
+    function zoomOverview(delta: number, now: number, event: WheelEvent) {
+      // Use the same optical range as touch pinch; wheel up zooms toward the room.
+      pan.current.zoom = pinchZoom(pan.current.zoom, 1, Math.exp(-Math.max(-600, Math.min(600, delta)) * 0.0025));
+      zoomBurst = { at: now, direction: Math.sign(delta) };
+      event.preventDefault();
+    }
     const onWheel = (event: WheelEvent) => {
-      // Real station content, dock buttons and nested frames retain native scrolling.
-      // In particular, do not exit a panel just because its scroll offset is zero.
+      // Panels, native browser zoom, dock controls and nested frames retain scrolling.
       if (event.ctrlKey || event.metaKey || (event.deltaX === 0 && event.deltaY === 0)) return;
-      if (event.shiftKey && stationRef.current === null && event.target === wheelScene.current?.canvas &&
-        !event.defaultPrevented && !document.fullscreenElement && !useRoom.getState().dragging && !useRoom.getState().rubikOpen) {
-        const delta = wheelPx(event.deltaY || event.deltaX, event.deltaMode, innerHeight);
-        pan.current.zoom = pinchZoom(pan.current.zoom, 1, Math.exp(Math.max(-600, Math.min(600, delta)) * 0.0025));
-        event.preventDefault();
-        return;
-      }
       const now = performance.now();
-      // Track momentum crossing onto a panel or switching axis, without cancelling those events.
+      // Momentum can cross from the scene onto a panel or switch axes.
       if (now - lastWheelActivity.current < 400) {
         lastWheelActivity.current = now;
         return;
       }
       const renderer = wheelScene.current;
-      if (!renderer || event.target !== renderer.canvas || event.defaultPrevented ||
-        Math.abs(event.deltaY) <= Math.abs(event.deltaX) || document.fullscreenElement ||
-        useRoom.getState().dragging || useRoom.getState().boardDrawing) return;
-      // Tiny deltas (a trackpad resting, noise) must not enter or leave: add them up first.
-      wheel = wheelStep(wheel, wheelPx(event.deltaY, event.deltaMode, innerHeight), now);
+      const state = useRoom.getState();
+      if (!renderer || event.target !== renderer.canvas || event.defaultPrevented || document.fullscreenElement ||
+        state.dragging || state.boardDrawing || state.rubikOpen) return;
+      const inOverview = stationRef.current === null;
+      const forceZoom = inOverview && event.shiftKey;
+      if (!forceZoom && Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const delta = wheelPx(forceZoom ? event.deltaY || event.deltaX : event.deltaY, event.deltaMode, innerHeight);
+      // Lock continuous overview zoom to its gesture, even when shifting geometry
+      // brings a station under the cursor. A new gesture can enter it normally.
+      if (inOverview && (forceZoom || (now - zoomBurst.at < 200 && Math.sign(delta) === zoomBurst.direction))) {
+        wheel = { sum: 0, at: now };
+        zoomOverview(delta, now, event);
+        return;
+      }
+      wheel = wheelStep(wheel, delta, now);
       if (Math.abs(wheel.sum) < WHEEL_MIN) return;
+      const amount = wheel.sum;
       wheel = { sum: 0, at: now };
-      if (stationRef.current === null) {
-        if (event.deltaY <= 0) return;
-        // Wheel input can arrive without a preceding pointermove after the camera moves.
-        const target = renderer.pick(event.clientX, event.clientY);
-        if (!target) return;
+      if (inOverview) {
+        const target = amount < 0 ? renderer.pick(event.clientX, event.clientY) : null;
+        if (!target) {
+          zoomOverview(amount, now, event);
+          return;
+        }
         lastWheelActivity.current = now;
+        zoomBurst = { at: -Infinity, direction: 0 };
         event.preventDefault();
         openStation(target);
-      } else if (event.deltaY < 0) {
+      } else if (amount > 0) {
         lastWheelActivity.current = now;
         event.preventDefault();
         overview();
@@ -817,7 +829,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     return () => root.removeEventListener("wheel", onWheel);
   }, [touch, ready, lost, openStation, overview]);
 
-  // Drag empty room space to pan; touch pinch and Shift+wheel change optical zoom.
+  // Drag empty room space to pan; touch pinch or desktop wheel change optical zoom.
   const pan = useRef<Pan>({ yaw: 0, pitch: 0, zoom: OVERVIEW_WIDEST_ZOOM, active: false });
   useEffect(() => {
     const root = roomRoot.current;
