@@ -377,10 +377,24 @@ test("touch callout cannot interrupt held cabinet input without disabling text s
     const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
     const joy = page.locator('[data-play-joystick]');
     await joy.waitFor();
-    const box = await joy.boundingBox();
-    assert.ok(box);
+    // The projected control can be visible before its hit area settles.
+    // Sample the real center only after it remains clickable across frames.
+    const [x, y] = await joy.evaluate(async (el) => {
+      let previous = "", frames = 0;
+      const deadline = performance.now() + 8000;
+      while (performance.now() < deadline) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const r = el.getBoundingClientRect();
+        const x = r.x + r.width / 2, y = r.y + r.height / 2;
+        const point = [x, y].map((n) => Math.round(n * 4)).join(",");
+        const hit = el.contains(document.elementFromPoint(x, y));
+        frames = hit ? (point === previous ? frames + 1 : 1) : 0;
+        if (frames === 4) return [x, y];
+        previous = point;
+      }
+      throw new Error("Joystick projection did not become stable and hittable");
+    });
     const t = await touchSession(page);
-    const x = box.x + box.width / 2, y = box.y + box.height / 2;
     await t.down(1, x, y);
     await t.move(1, x + 40, y);
     const movement = () => frame.locator("body").getAttribute("data-movement");
