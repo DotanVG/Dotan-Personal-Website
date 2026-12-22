@@ -214,6 +214,29 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
     await t.up(2);
     await bottom.waitFor();
     assert.deepEqual(await untouched(), [0, 0, 0]);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[aria-label="Below deck"]');
+      const rect = el?.getBoundingClientRect();
+      return rect && rect.height > 20 && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === el;
+    });
+    await bottom.tap();
+    await coin.waitFor();
+    assert.deepEqual(await untouched(), [0, 0, 0]);
+    await back.tap();
+    await bottom.waitFor();
+    const apron = await bottom.boundingBox();
+    assert.ok(apron);
+    const ax = apron.x + apron.width / 2, ay = apron.y + apron.height / 2;
+    assert.ok(ay < 330, "landscape tap target must be above the dock");
+    assert.ok(await bottom.evaluate((el, [x, y]) => document.elementFromPoint(x, y) === el, [ax, ay]));
+    await t.down(4, ax, ay);
+    await t.move(4, ax, ay - 70);
+    await t.up(4);
+    await coin.waitFor();
+    assert.deepEqual(await untouched(), [0, 0, 0]);
+    await page.keyboard.press("Escape");
+    await bottom.waitFor();
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });

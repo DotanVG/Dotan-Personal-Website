@@ -117,7 +117,8 @@ export function CoinPile({ target, cabinetBottom, reduced, minimal }: {
   const firstEmission = useRef<{ drop: typeof drop; y: number; z: number; press: number } | null>(null);
   const pose = useMemo(() => new THREE.Object3D(), []);
   const point = useMemo(() => new THREE.Vector3(), []);
-  const corners = useMemo(() => [[-0.29, 0.9], [0.29, 0.9], [0.29, 0.06], [-0.29, 0.06]].map(([x, y]) => arcadeToWorld([x, y, 0.305])), []);
+  const corners = useMemo(() => [0.9, 1.13].map(top =>
+    [[-0.29, top], [0.29, top], [0.29, 0.06], [-0.29, 0.06]].map(([x, y]) => arcadeToWorld([x, y, 0.305]))), []);
   // An InstancedMesh initially draws its entire capacity. Restore sleeping
   // transforms on the first frame too, including a full pile on context retry.
   useLayoutEffect(() => { if (mesh.current) mesh.current.count = 0; }, [drop]);
@@ -141,7 +142,9 @@ export function CoinPile({ target, cabinetBottom, reduced, minimal }: {
     const panel = cabinetBottom.current;
     if (panel) {
       camera.updateMatrixWorld();
-      const points = corners.map(corner => {
+      // Short landscape frames crop the coin door, so use the visible apron
+      // under the picker as the same cabinet-bottom affordance.
+      const points = corners[size.height < 500 ? 1 : 0].map(corner => {
         point.set(...corner).project(camera);
         return { x: (1 + point.x) * size.width / 2, y: (1 - point.y) * size.height / 2 };
       });
