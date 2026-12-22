@@ -16,6 +16,8 @@ import { spotlightStep } from "./spotlight";
 import { roomAudio } from "./audioManager";
 import { lavaWax, stepWax } from "./lava";
 import { waxMaterial, updateWaxMaterial } from "./waxMaterial";
+import { RoomRubik, RubikRoomConfetti } from "./RoomRubik";
+import { addCirclePoint, circleGesture, type CirclePoint } from "./rubikGesture";
 
 /** Live objects render on layer 1: lit, pickable and shadowed, but left out of the contact shadows baked once at load. */
 export const LIVE_LAYER = 1;
@@ -38,6 +40,7 @@ type DragHandlers = {
   /** The pointer moved past the tap threshold: this is a drag. */
   start: (touch: boolean) => void;
   move: (point: THREE.Vector3, onFloor: boolean) => void;
+  pointerSample?: (x: number, y: number) => void;
   /** Lowest possible height of the originally grabbed point, for loose props only. */
   floorHeight?: () => number;
   lockToFloor?: () => boolean;
@@ -74,6 +77,7 @@ function useDrag() {
         dragging = true;
         h.start(touch);
       }
+      h.pointerSample?.(ev.clientX, ev.clientY);
       const r = gl.domElement.getBoundingClientRect();
       ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
@@ -160,6 +164,8 @@ type PropSim = {
   changed: boolean;
   /** In the air from a tap: its own hop and wobble are a reaction, not a change. */
   hop: boolean;
+  circle: CirclePoint[];
+  circleFired: boolean;
 };
 
 function heldContacts(b: Body, before: V3 | undefined, sources: RestingPropSources) {
@@ -177,7 +183,7 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
     () =>
       PROPS.map((def) => {
         const home = new THREE.Quaternion().setFromAxisAngle(UP, def.yaw);
-        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], back: null, changed: false, hop: false, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
+        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], back: null, changed: false, hop: false, circle: [], circleFired: false, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
       }),
     [],
   );
@@ -264,6 +270,8 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
           onPointerDown={(e) =>
             drag(e, {
               start: () => {
+                s.circle = [[e.nativeEvent.clientX, e.nativeEvent.clientY]];
+                s.circleFired = false;
                 const b = s.body;
                 s.back = null;
                 s.hop = false;
@@ -274,6 +282,14 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
                 setDragging(true);
                 setCursor("grabbing");
               },
+              pointerSample: (x,y) => {
+                if (s.def.kind !== "cube" || s.circleFired) return;
+                addCirclePoint(s.circle,[x,y]);
+                if (circleGesture(s.circle)) {
+                  s.circleFired = true;
+                  useRoom.getState().startRubikMagic();
+                }
+              },
               floorHeight: () => s.def.r - s.offset[1],
               move: (pt, onFloor) => {
                 s.target = looseBodyTarget(pt, s.offset, s.def.r, onFloor);
@@ -282,6 +298,12 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
                 const b = s.body;
                 b.held = false;
                 b.asleep = false;
+                if (tap && s.def.kind === "cube") {
+                  // Unlike other loose props, a single cube tap opens its puzzle.
+                  useRoom.getState().openRubik();
+                  setCursor("");
+                  return;
+                }
                 if (tap) {
                   // A tap is a small hop, never a move.
                   // Only a prop still at home: one already moved keeps its Reset steady through the hop.
@@ -301,6 +323,7 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
           <PropMesh kind={s.def.kind} m={mats} reduced={reduced} />
         </group>
       ))}
+      <RubikRoomConfetti reduced={reduced} />
     </group>
   );
 }
@@ -335,20 +358,6 @@ function orient(s: PropSim, dt: number) {
 export type PropMats = ReturnType<typeof usePropMats>;
 export function usePropMats() {
   const mats = useMemo(() => {
-    const cube = document.createElement("canvas");
-    cube.width = cube.height = 96;
-    const g = cube.getContext("2d")!;
-    g.fillStyle = "#101014";
-    g.fillRect(0, 0, 96, 96);
-    const colors = ["#e8463c", "#f5a623", "#f7e14b", "#3fb950", "#2f81f7", "#f0f0f0"];
-    for (let i = 0; i < 9; i++) {
-      g.fillStyle = colors[(i * 5 + 2) % 6];
-      g.beginPath();
-      g.roundRect((i % 3) * 32 + 3, Math.floor(i / 3) * 32 + 3, 26, 26, 4);
-      g.fill();
-    }
-    const cubeMap = new THREE.CanvasTexture(cube);
-    cubeMap.colorSpace = THREE.SRGBColorSpace;
     // Basketball: seams computed per texel on the unit sphere (SphereGeometry's UV mapping), so they
     // sit exactly on the ball: equator y=0, meridian x=0, and the two curved seams |x|=0.58.
     const ball = document.createElement("canvas");
@@ -381,7 +390,6 @@ export function usePropMats() {
       coffee: new THREE.MeshStandardMaterial({ color: "#2b160b", roughness: 0.2 }),
       can: new THREE.MeshStandardMaterial({ color: "#159d93", roughness: 0.3, metalness: 0.6 }),
       alu: new THREE.MeshStandardMaterial({ color: "#c9ccd1", roughness: 0.3, metalness: 1 }),
-      cube: new THREE.MeshStandardMaterial({ map: cubeMap, roughness: 0.35 }),
       ball: new THREE.MeshStandardMaterial({ map: ballMap, roughness: 0.7 }),
       // Charcoal matte shell, darker controls; faint emissive keeps them legible in the dark room.
       pad: new THREE.MeshStandardMaterial({ color: "#7b879e", roughness: 0.72, emissive: "#39455d", emissiveIntensity: 0.14 }),
@@ -485,11 +493,7 @@ function PropMesh({ kind, m, reduced }: { kind: PropDef["kind"]; m: PropMats; re
         </group>
       );
     case "cube":
-      return (
-        <mesh material={m.cube} castShadow>
-          <boxGeometry args={[0.056, 0.056, 0.056]} />
-        </mesh>
-      );
+      return <RoomRubik reduced={reduced} />;
     case "ball":
       return (
         <mesh material={m.ball} castShadow>

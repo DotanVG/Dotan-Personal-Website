@@ -1,0 +1,96 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { BASE, launch, realErrors, shot, touchSession } from "./lib.mjs";
+
+const overlaySelector = "[data-rubik-overlay]";
+const signature = (page) => page.locator("[data-rubik-face]").evaluateAll(elements =>
+  elements.map(element => [element.dataset.rubikFace, element.dataset.rubikPosition, element.dataset.rubikColor]).join("|"));
+
+async function roomCube(page) {
+  await page.waitForFunction(() => typeof window.__roomScreenOf === "function");
+  const point = await page.evaluate(() => window.__roomScreenOf("cube"));
+  assert.ok(point, "the real room cube has a screen coordinate");
+  return point;
+}
+
+async function visibleTile(page) {
+  const point = await page.locator("[data-rubik-face]").evaluateAll(elements => {
+    for (const el of elements) {
+      const box = el.getBoundingClientRect();
+      const x = box.left + box.width / 2, y = box.top + box.height / 2;
+      if (box.width < 7 || box.height < 7) continue;
+      if (document.elementFromPoint(x, y)?.closest("[data-rubik-face]") === el) return [x, y];
+    }
+    return null;
+  });
+  assert.ok(point, "there is a real visible interactive sticker");
+  return point;
+}
+
+async function openRoom(page) {
+  await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
+  await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]', { timeout: 60000 });
+}
+
+test("room cube tap opens an isolated floating cube; mouse orbits and turns it, and Escape preserves state", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+  try {
+    await openRoom(page);
+    const [x, y] = await roomCube(page);
+    await page.mouse.click(x, y);
+    const overlay = page.locator(overlaySelector);
+    await overlay.waitFor({ state: "visible" });
+    assert.equal(await overlay.getAttribute("role"), "dialog");
+    assert.equal(await overlay.locator("[data-rubik-face]").count(), 54);
+    await shot(page,"rubik-overlay-desktop");
+    const state0 = await signature(page);
+    const orbit = overlay.locator("[data-rubik-orbit]");
+    const originalOrbit = await orbit.getAttribute("data-rubik-orbit");
+    await page.mouse.move(125, 350); await page.mouse.down();
+    await page.mouse.move(205, 380, { steps: 5 }); await page.mouse.up();
+    assert.notEqual(await orbit.getAttribute("data-rubik-orbit"), originalOrbit);
+    assert.equal(await signature(page), state0, "orbit does not modify stickers");
+    const [tx, ty] = await visibleTile(page);
+    const count = await overlay.getAttribute("data-rubik-moves");
+    await page.mouse.move(tx, ty); await page.mouse.down();
+    await page.mouse.move(tx + 56, ty + 2, { steps: 5 }); await page.mouse.up();
+    await page.waitForFunction(old => document.querySelector("[data-rubik-overlay]")?.getAttribute("data-rubik-moves") !== old, count);
+    const state1 = await signature(page);
+    assert.notEqual(state1, state0, "swiping a real sticker turns a legal layer");
+    await page.keyboard.press("Escape");
+    await overlay.waitFor({ state: "detached" });
+    await page.mouse.click(...await roomCube(page));
+    await overlay.waitFor({ state: "visible" });
+    assert.equal(await signature(page), state1, "closing and reopening preserves cube state");
+    await overlay.getByRole("button", { name: "Close puzzle cube" }).click();
+    await overlay.waitFor({ state: "detached" });
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
+
+test("portrait touch turns and orbits the cube with reduced motion", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const touch = await touchSession(page);
+    const [x, y] = await roomCube(page);
+    await touch.down(1, x, y); await touch.up(1);
+    const overlay = page.locator(overlaySelector);
+    await overlay.waitFor({ state: "visible" });
+    await shot(page,"rubik-overlay-portrait");
+    const orbit = overlay.locator("[data-rubik-orbit]");
+    const original = await orbit.getAttribute("data-rubik-orbit");
+    const state0 = await signature(page);
+    await touch.down(2, 25, 300); await touch.move(2, 75, 320); await touch.up(2);
+    await page.waitForFunction(old => document.querySelector("[data-rubik-orbit]")?.getAttribute("data-rubik-orbit") !== old, original);
+    assert.equal(await signature(page), state0, "outside touch is orbit only");
+    const [tx, ty] = await visibleTile(page);
+    await touch.down(3, tx, ty); await touch.move(3, tx + 48, ty); await touch.up(3);
+    await page.waitForFunction(old => Array.from(document.querySelectorAll("[data-rubik-face]"))
+      .map(el => [el.dataset.rubikFace, el.dataset.rubikPosition, el.dataset.rubikColor]).join("|") !== old, state0);
+    assert.equal(await overlay.getAttribute("data-rubik-turning"), "false");
+    await overlay.getByRole("button", { name: "Close puzzle cube" }).tap();
+    await overlay.waitFor({ state: "detached" });
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});

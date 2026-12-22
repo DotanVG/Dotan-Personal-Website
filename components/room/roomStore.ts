@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { IDLE, type ArcadeInput } from "./arcadeInput";
+import { initialRubikMoves, appendRubikMove, isRubikSolved, type RubikMove } from "./rubik";
 
 export type BoardPoint = readonly [number, number];
 export type BoardInk = "blue" | "black" | "red";
@@ -24,6 +25,15 @@ type RoomState = {
   /** A prop or lamp is being dragged: the camera holds its parallax still. */
   dragging: boolean;
   setDragging: (d: boolean) => void;
+  rubikMoves: readonly RubikMove[];
+  rubikOpen: boolean;
+  rubikMagic: boolean;
+  rubikCelebration: number;
+  openRubik: () => void;
+  closeRubik: () => void;
+  turnRubik: (move: RubikMove) => void;
+  startRubikMagic: () => void;
+  finishRubikMagic: () => void;
   /** Read every frame with getState(), so updates never re-render React. */
   arcade: ArcadeInput;
   arcadeGutters: boolean;
@@ -65,10 +75,29 @@ export const useRoom = create<RoomState>((set, get) => ({
   reset: () => set((state) => {
     const changed = { ...state.changed };
     delete changed.whiteboardInk;
-    return { resetAt: state.resetAt + 1, changed, brokenLamps: [], boardStrokes: [], boardDrawing: false };
+    delete changed.rubikPuzzle;
+    return { resetAt: state.resetAt + 1, changed, brokenLamps: [], boardStrokes: [], boardDrawing: false, rubikMoves: initialRubikMoves(), rubikOpen: false, rubikMagic: false };
   }),
   dragging: false,
   setDragging: (dragging) => set({ dragging }),
+  rubikMoves: initialRubikMoves(),
+  rubikOpen: false,
+  rubikMagic: false,
+  rubikCelebration: 0,
+  openRubik: () => { if (!get().rubikMagic) set({ rubikOpen: true }); },
+  closeRubik: () => set({ rubikOpen: false }),
+  turnRubik: (move) => set((state) => ({
+    rubikMoves: appendRubikMove(state.rubikMoves, move),
+    changed: { ...state.changed, rubikPuzzle: true },
+  })),
+  startRubikMagic: () => {
+    const state = get();
+    if (!state.rubikOpen && !state.rubikMagic && !isRubikSolved(state.rubikMoves)) set({ rubikMagic: true });
+  },
+  finishRubikMagic: () => set((state) => state.rubikMagic ? ({
+    rubikMoves: [], rubikMagic: false, rubikCelebration: state.rubikCelebration + 1,
+    changed: { ...state.changed, rubikPuzzle: true },
+  }) : {}),
   arcade: IDLE,
   arcadeGutters: false,
   setArcade: (arcade) => set({ arcade }),

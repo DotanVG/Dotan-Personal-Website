@@ -40,6 +40,7 @@ const ArcadePanel = dynamic(() => loadPanels().then((m) => m.ArcadePanel), { ssr
 const ComputerPanel = dynamic(() => loadPanels().then((m) => m.ComputerPanel), { ssr: false });
 const EmbedPlayer = dynamic(() => loadPanels().then((m) => m.EmbedPlayer), { ssr: false });
 const WhiteboardPanel = dynamic(() => loadPanels().then((m) => m.WhiteboardPanel), { ssr: false });
+const RubikOverlay = dynamic(() => import("./RubikOverlay").then((m) => m.RubikOverlay), { ssr: false });
 
 function webglAvailable(): boolean {
   try {
@@ -568,6 +569,14 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
   const changed = useRoomChanged();
   const resetRoom = useRoom((s) => s.reset);
+  const rubikOpen = useRoom((s) => s.rubikOpen);
+  const rubikMoves = useRoom((s) => s.rubikMoves);
+  const rubikMagic = useRoom((s) => s.rubikMagic);
+  const rubikCelebration = useRoom((s) => s.rubikCelebration);
+  const closeRubik = useRoom((s) => s.closeRubik);
+  const turnRubik = useRoom((s) => s.turnRubik);
+  useEffect(() => () => useRoom.getState().closeRubik(), []);
+  useEffect(() => { if (station !== null) closeRubik(); }, [station,closeRubik]);
   const setArcade = useRoom((s) => s.setArcade);
 
   useEffect(() => {
@@ -870,7 +879,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   // Keyboard: arrows cycle, Enter opens, Esc steps back (game -> station -> overview).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || useRoom.getState().rubikOpen) return;
       const target = e.target instanceof Element ? e.target : null;
       const inPanel = !!target?.closest("[data-room-panel]");
       if (e.key === "Escape") {
@@ -1079,6 +1088,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       data-settled={settled ? "true" : "false"}
       data-quality={quality}
       data-room-disco={discoActive}
+      data-room-rubik-magic={rubikMagic ? "active" : "idle"}
+      data-room-rubik-moves={rubikMoves.length}
+      data-room-rubik-celebration={rubikCelebration}
       data-ready={ready ? "true" : "false"}
       data-glow={glow ?? "none"}
     >
@@ -1335,6 +1347,9 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         </p>
       )}
 
+      {rubikOpen && ready && !lost && (
+        <RubikOverlay moves={rubikMoves} onMove={turnRubik} onClose={closeRubik} reducedMotion={reduced} />
+      )}
       {!ready && <LoadingScreen />}
       {lost && (
         <Fallback
@@ -1357,7 +1372,7 @@ function DebugProbe() {
   useEffect(() => {
     if (process.env.MINI_DEBUG !== "1") return;
     const v = new THREE.Vector3();
-    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
+    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomRubikParticles?: () => { count: number; landed: number } | null; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
     w.__roomScreenOf = (name) => {
       const o = scene.getObjectByName(name);
       if (!o) return null;
@@ -1371,6 +1386,17 @@ function DebugProbe() {
       if (!spin) return null;
       const sweep = Array.from({ length: 6 }, (_, i) => party?.getObjectByName("disco-head-" + i)?.getObjectByName("disco-moving-head")?.quaternion.toArray() ?? []).flat();
       return { angle: spin.rotation.y, velocity: spin.userData.velocity ?? 0, sweep };
+    };
+    w.__roomRubikParticles = () => {
+      const confetti = scene.getObjectByName("rubik-room-confetti") as THREE.InstancedMesh | undefined;
+      if (!confetti) return null;
+      const matrix = new THREE.Matrix4();
+      let landed = 0;
+      for (let i = 0; i < confetti.count; i++) {
+        confetti.getMatrixAt(i,matrix);
+        if (matrix.elements[13] <= 0.018) landed++;
+      }
+      return { count: confetti.count, landed };
     };
     // Local browser regression fixture: put the real ball on the same screen ray
     // at two depths without depending on the timing of a simulated throw.
@@ -1401,7 +1427,7 @@ function DebugProbe() {
       return pool && { scale: pool.scale.x, opacity: pool.material.opacity, exposure: gl.toneMappingExposure, rim: rim?.visible,
         beam: beam?.visible ? beam.material.uniforms.strength.value : 0, anchor: anchor?.getWorldPosition(v).toArray(), fixture: fixture?.getWorldPosition(v).toArray() };
     };
-    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomDiscoMotion; delete w.__roomLighting; delete w.__roomScreenDepth; };
+    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomDiscoMotion; delete w.__roomRubikParticles; delete w.__roomLighting; delete w.__roomScreenDepth; };
   }, [camera, gl, invalidate, scene, size]);
   return null;
 }
