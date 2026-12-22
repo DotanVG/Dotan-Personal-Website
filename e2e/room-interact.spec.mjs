@@ -1033,6 +1033,39 @@ test("two-finger pinch zooms the overview only and leaves the dock and one-finge
   }
 });
 
+for (const reducedMotion of ["reduce", "no-preference"]) {
+  test(`Overview recenters immediately after pinch and retains station Back (${reducedMotion})`, { timeout: 180000 }, async () => {
+    const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion });
+    try {
+      await openRoom(page);
+      const t = await touchSession(page);
+      const cabinet = () => at(page, "wheel-station-arcade");
+      const initial = await cabinet();
+      const tolerance = reducedMotion === "reduce" ? 2 : 20; // normal ambient drift is intentional
+      for (const [a, b] of [[11, 12], [21, 22]]) {
+        await t.down(a, 118, 470);
+        await t.down(b, 272, 470);
+        await t.move(a, 62, 470);
+        await t.move(b, 328, 470);
+        await page.waitForFunction((x) => window.__roomScreenOf("wheel-station-arcade")[0] < x - 65, initial[0]);
+        await t.up(a);
+        await t.up(b);
+        await page.getByRole("button", { name: "Overview", exact: true }).tap();
+        await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+        assert.ok(dist(initial, await cabinet()) < tolerance, "camera returns to its centered wide position");
+      }
+      await page.getByRole("button", { name: /^Whiteboard/ }).tap();
+      await page.waitForSelector('[data-room][data-station="whiteboard"][data-settled="true"]');
+      await page.getByRole("button", { name: "Back", exact: true }).tap();
+      await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+      assert.ok(dist(initial, await cabinet()) < tolerance, "Back retains the default overview camera");
+      assert.deepEqual(realErrors(logs), []);
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
 test("liquid glass rail is clearer while hovered and transparent again on leave", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
