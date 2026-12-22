@@ -111,11 +111,15 @@ export function RoomRubik({ reduced }: { reduced: boolean }) {
       return;
     }
     if (reduced) { state.finishRubikMagic(); refresh([]); return; }
-    if (!clock.active) {
+    const firstSolveFrame = !clock.active;
+    if (firstSolveFrame) {
       clock.active=true; clock.elapsed=0; clock.sparkAge=0;
       clock.interval=Math.min(0.24,2.5/Math.max(1,state.rubikMoves.length));
     }
-    clock.elapsed+=dt; clock.sparkAge+=dt;
+    // The legal reversal is presentation, not physics. Let it catch up on slow
+    // frames without fast-forwarding the first visible twist or a tab-resume gap.
+    clock.elapsed += firstSolveFrame ? dt : Math.min(delta, 0.25);
+    clock.sparkAge += dt;
     let moves=state.rubikMoves;
     while (clock.elapsed>=clock.interval && moves.length) {
       clock.elapsed-=clock.interval;
