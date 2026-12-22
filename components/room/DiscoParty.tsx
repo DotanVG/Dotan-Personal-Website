@@ -317,7 +317,7 @@ function DiscoRig({ active, reduced, bounds }: { active: boolean; reduced: boole
           <boxGeometry args={[0.023, 0.105, 0.035]} />
           <meshStandardMaterial color="#1d2028" metalness={0.43} roughness={0.52} />
         </mesh>)}
-        <group ref={m => { heads.current[i] = m; }} position-y={-0.024}>
+        <group ref={m => { heads.current[i] = m; }} name="disco-moving-head" position-y={-0.024}>
           <mesh raycast={ignoreRay}>
             <cylinderGeometry args={[0.053, 0.067, 0.093, 12]} />
             <meshStandardMaterial color="#101219" metalness={0.5} roughness={0.42} />

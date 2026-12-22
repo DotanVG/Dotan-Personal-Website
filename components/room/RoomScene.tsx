@@ -1352,7 +1352,7 @@ function DebugProbe() {
       const party = scene.getObjectByName("disco-party");
       const spin = party?.getObjectByName("disco-spin");
       if (!spin) return null;
-      const sweep = Array.from({ length: 6 }, (_, i) => party?.getObjectByName("disco-head-" + i)?.children.at(-1)?.quaternion.toArray() ?? []).flat();
+      const sweep = Array.from({ length: 6 }, (_, i) => party?.getObjectByName("disco-head-" + i)?.getObjectByName("disco-moving-head")?.quaternion.toArray() ?? []).flat();
       return { angle: spin.rotation.y, sweep };
     };
     // Local browser regression fixture: put the real ball on the same screen ray
