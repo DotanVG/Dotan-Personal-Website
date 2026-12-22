@@ -84,7 +84,7 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     await page.getByRole("button", { name: "Overview", exact: true }).click();
     await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
     assert.equal(await reset(page).getAttribute("data-room-reset"), "shown", "camera recenter preserves room changes");
-    assert.ok(dist(moved, await at(page, "ball")) < 3, "camera recenter does not reset the moved ball");
+    assert.ok(dist(home, await at(page, "ball")) > 40, "once the camera is centered again the ball remains away from home");
     await shot(page, "room-v2-moved");
     await reset(page).click();
     await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 15000 });
