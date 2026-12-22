@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BASE, launch, realErrors, shot, touchSession } from "./lib.mjs";
+import { BASE, launch, realErrors, shot, sleep, touchSession } from "./lib.mjs";
 
 const roomSelector="[data-room]";
 const cubePoint = async page => {
@@ -14,6 +14,15 @@ async function openRoom(page){
 }
 const ring=(x,y,r,n=28)=>Array.from({length:n+1},(_,i)=>[x-r+r*Math.cos(2*Math.PI*i/n), y+r*Math.sin(2*Math.PI*i/n)]);
 
+// Schedule native mouse events at a real gesture cadence. Awaiting each individual
+// move serializes input to the SwiftShader/compositor round trip instead of a user swipe.
+async function moveHeldMouse(cdp, points) {
+  await Promise.all(points.map(async ([x,y], index) => {
+    await sleep(index*65);
+    await cdp.send("Input.dispatchMouseEvent", {type:"mouseMoved", x, y, buttons:1, pointerType:"mouse"});
+  }));
+}
+
 test("a real room cube pickup swirl solves it once, launches confetti and lets it settle on the rug", {timeout:120000},async()=>{
   const { browser,page,logs }=await launch({width:1280,height:800});
   try {
@@ -23,28 +32,38 @@ test("a real room cube pickup swirl solves it once, launches confetti and lets i
     const celebration=Number(await root.getAttribute("data-room-rubik-celebration"));
     assert.ok(initial>0);
     const [x,y]=await cubePoint(page);
-    await page.mouse.move(x,y); await page.mouse.down();
-    // Observe rendered frames during the actual mouse movement. Slow software WebGL
-    // may spend hundreds of ms between input samples; do not wait for a stale peak afterward.
+    const cdp=await page.context().newCDPSession(page);
+    // Observe rendered state on animation frames, not the previous frame inside an input
+    // listener. Spin and trail must be visible before the magic animation can produce either.
     await page.evaluate(()=>{
-      window.__rubikMotionSeen={velocity:0,trail:0,pull:0};
-      window.addEventListener("pointermove",()=>{
-        const v=window.__roomRubikMotion?.();if(!v)return;
-        window.__rubikMotionSeen.velocity=Math.max(window.__rubikMotionSeen.velocity,Math.abs(v.velocity));
-        window.__rubikMotionSeen.trail=Math.max(window.__rubikMotionSeen.trail,v.trail);
-        window.__rubikMotionSeen.pull=Math.max(window.__rubikMotionSeen.pull,v.pull);
-      },true);
+      const seen=window.__rubikMotionSeen={velocity:0,trail:0,pull:0,frames:0,moves:0};
+      window.addEventListener("pointermove",e=>{ if(e.buttons&1) seen.moves++; },true);
+      const sample=()=>{
+        const state=document.querySelector("[data-room]")?.dataset.roomRubikMagic;
+        const current=window.__roomRubikMotion?.();
+        seen.frames++;
+        if(current){
+          if(state==="idle" && !seen.pull){
+            seen.velocity=Math.max(seen.velocity,Math.abs(current.velocity));
+            seen.trail=Math.max(seen.trail,current.trail);
+          }
+          seen.pull=Math.max(seen.pull,current.pull);
+        }
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
     });
+    await page.mouse.move(x,y); await page.mouse.down();
     const path=ring(x,y,45,40);
-    for(const [px,py] of path.slice(0,15)) await page.mouse.move(px,py);
-    const held=await page.evaluate(()=>window.__rubikMotionSeen);
-    assert.ok(held.velocity>0.5&&held.trail>0,JSON.stringify(held));
-    await shot(page,"rubik-room-warm-trail");
-    for(const [px,py] of path.slice(15)) await page.mouse.move(px,py);
-    const triggered=await page.evaluate(()=>({ seen:window.__rubikMotionSeen,current:window.__roomRubikMotion?.() }));
-    if(triggered.seen.pull<=0.055&&triggered.current?.pull<=0.055){
-      await page.waitForFunction(()=>(window.__roomRubikMotion?.()?.pull??0)>0.055,undefined,{timeout:2500});
+    await moveHeldMouse(cdp,path.slice(0,17));
+    try {
+      await page.waitForFunction(()=>window.__rubikMotionSeen.velocity>0.5&&window.__rubikMotionSeen.trail>0,undefined,{timeout:3500});
+    } catch {
+      assert.fail("Held cube never rendered spin and warm trail: "+JSON.stringify(await page.evaluate(()=>window.__rubikMotionSeen)));
     }
+    await shot(page,"rubik-room-warm-trail");
+    await moveHeldMouse(cdp,path.slice(17));
+    await page.waitForFunction(()=>window.__rubikMotionSeen.pull>0.055,undefined,{timeout:6000});
     await shot(page,"rubik-room-magic-focus");
     await page.mouse.up();
     await page.waitForFunction(n=>Number(document.querySelector('[data-room]').dataset.roomRubikCelebration)===n+1,celebration,{timeout:15000});
