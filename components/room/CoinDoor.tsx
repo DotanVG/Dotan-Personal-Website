@@ -109,8 +109,8 @@ export function CoinDoor() {
 const face = arcadeToWorld([0, BUTTON_Y, BUTTON_Z + 0.022]);
 const edge = arcadeToWorld([0.083, BUTTON_Y, BUTTON_Z + 0.022]);
 
-export function CoinPile({ target, cabinetBottom, reduced, minimal }: {
-  target: RefObject<HTMLButtonElement | null>; cabinetBottom: RefObject<HTMLButtonElement | null>; reduced: boolean; minimal: boolean;
+export function CoinPile({ target, cabinetBottom, desktop, reduced, minimal }: {
+  target: RefObject<HTMLButtonElement | null>; cabinetBottom: RefObject<HTMLButtonElement | null>; desktop: boolean; reduced: boolean; minimal: boolean;
 }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const drop = useRoom(s => s.coins);
@@ -149,13 +149,21 @@ export function CoinPile({ target, cabinetBottom, reduced, minimal }: {
         return { x: (1 + point.x) * size.width / 2, y: (1 - point.y) * size.height / 2 };
       });
       const left = Math.min(...points.map(p => p.x)), top = Math.min(...points.map(p => p.y));
-      const width = Math.max(1, Math.max(...points.map(p => p.x)) - left);
-      const height = Math.max(1, Math.min(size.height - dockPx(size.height), Math.max(...points.map(p => p.y))) - top);
-      panel.style.left = left + "px";
-      panel.style.top = top + "px";
-      panel.style.width = width + "px";
-      panel.style.height = height + "px";
-      panel.style.clipPath = "polygon(" + points.map(p => (p.x - left) + "px " + (p.y - top) + "px").join(",") + ")";
+      const right = Math.max(...points.map(p => p.x));
+      const dockTop = size.height - dockPx(size.height);
+      const bottom = Math.min(dockTop, Math.max(...points.map(p => p.y)));
+      // Desktop framing can put the entire coin-door polygon behind the dock.
+      // In that case the visible apron above the dock is the click/drag affordance.
+      const cropped = desktop && bottom - top < 56;
+      const hitTop = cropped ? dockTop - 76 : top;
+      const hitLeft = cropped ? Math.max(0, left) : left;
+      const hitRight = cropped ? Math.min(size.width, right) : right;
+      const hitBottom = cropped ? dockTop : bottom;
+      panel.style.left = hitLeft + "px";
+      panel.style.top = hitTop + "px";
+      panel.style.width = Math.max(1, hitRight - hitLeft) + "px";
+      panel.style.height = Math.max(1, hitBottom - hitTop) + "px";
+      panel.style.clipPath = cropped ? "none" : "polygon(" + points.map(p => (p.x - left) + "px " + (p.y - top) + "px").join(",") + ")";
       panel.hidden = false;
     }
     const el = target.current;
