@@ -114,6 +114,7 @@ export function CoinPile({ target, reduced, minimal }: {
 }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const drop = useRoom(s => s.coins);
+  const firstEmission = useRef<{ drop: typeof drop; y: number; z: number; press: number } | null>(null);
   const pose = useMemo(() => new THREE.Object3D(), []);
   const point = useMemo(() => new THREE.Vector3(), []);
   // An InstancedMesh initially draws its entire capacity. Restore sleeping
@@ -130,7 +131,7 @@ export function CoinPile({ target, reduced, minimal }: {
     const w = window as Window & { __roomCoins?: () => unknown };
     w.__roomCoins = () => ({
       pending: drop.pending, active: drop.active.size, count: mesh.current?.count,
-      first: drop.coins[0], press: drop.pressTime, reduced, minimal,
+      first: drop.coins[0], press: drop.pressTime, reduced, minimal, firstEmission: firstEmission.current?.drop === drop ? { y: firstEmission.current.y, z: firstEmission.current.z, press: firstEmission.current.press } : null,
     });
     return () => { delete w.__roomCoins; };
   }, [drop, reduced, minimal]);
@@ -169,7 +170,7 @@ export function CoinPile({ target, reduced, minimal }: {
       instances.instanceMatrix.needsUpdate = true;
     }
     if (!drop.pending && !drop.active.size && !drop.pressTime) return;
-    if (drop.advance(dt, reduced, write)) roomAudio.cabinet("coin");
+    if (drop.advance(dt, reduced, write, process.env.MINI_DEBUG === "1" ? (y, z, press) => { firstEmission.current = { drop, y, z, press }; } : undefined)) roomAudio.cabinet("coin");
     instances.count = drop.coins.length;
     instances.instanceMatrix.needsUpdate = true;
     if (!drop.active.size && !drop.pending && useRoom.getState().settledCoins !== instances.count) {

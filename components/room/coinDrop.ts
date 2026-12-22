@@ -37,7 +37,7 @@ export class CoinDrop {
     return this.seed / 4294967296;
   }
 
-  private emit(reduced: boolean) {
+  private emit(reduced: boolean, onFirstEmission?: (y: number, z: number, press: number) => void) {
     const i = this.coins.length;
     const direction = i < 2 ? (i ? 0.45 : -0.45) : this.random() * 2 - 1;
     this.active.add(i);
@@ -47,6 +47,10 @@ export class CoinDrop {
       tilt: this.random() * 0.5, spin: reduced ? 1 : 12 + this.random() * 26,
       yaw: this.random() * Math.PI * 2, hits: 0,
     });
+    if (i === 0 && onFirstEmission) {
+      const coin = this.coins[i];
+      onFirstEmission(coin.y, coin.z, this.pressTime);
+    }
   }
 
   // One height per coin-width cell, not pairwise mesh collisions. Adjacent edges
@@ -82,7 +86,7 @@ export class CoinDrop {
   }
 
   /** Bound catch-up after hidden tabs and slow frames. Report first impacts only. */
-  advance(dt: number, reduced: boolean, dirty: (index: number) => void) {
+  advance(dt: number, reduced: boolean, dirty: (index: number) => void, onFirstEmission?: (y: number, z: number, press: number) => void) {
     if (!Number.isFinite(dt) || dt <= 0) return 0;
     this.elapsed += Math.min(dt, 0.1);
     let impacts = 0;
@@ -92,7 +96,7 @@ export class CoinDrop {
       if (this.pending) {
         this.credit += STEP * (reduced ? 360 : 170);
         while (this.credit >= 1 && this.pending) {
-          this.emit(reduced);
+          this.emit(reduced, onFirstEmission);
           this.credit--;
         }
         if (!this.pending) this.credit = 0;

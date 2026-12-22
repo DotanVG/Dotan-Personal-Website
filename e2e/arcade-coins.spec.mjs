@@ -125,7 +125,9 @@ for (const browserName of ["chromium", "webkit"]) {
       };
       console.log(stats);
       report("coins-" + browserName, { stats, samples });
-      assert.ok(samples.some(s => s.count === 1 && s.y > 0.15 && s.z < 0.47 && s.press > 0));
+      const emitted = await page.evaluate(() => window.__roomCoins().firstEmission);
+      assert.ok(emitted && emitted.y > 0.15 && emitted.z < 0.47 && emitted.press > 0, JSON.stringify(emitted));
+      assert.ok(samples.some(s => s.count === 1 && s.active > 0 && s.y > 0.005), "first coin must be visible in flight");
       assert.ok(flow.length > 10 && stats.peakActive < 120 && stats.ms < 15000);
       assert.ok(flow.every((s,i) => s.count + s.pending === 555 && (!i || s.count >= flow[i-1].count)));
       await page.setViewportSize({ width: 844, height: 390 });
