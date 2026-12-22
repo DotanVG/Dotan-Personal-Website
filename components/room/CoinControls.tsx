@@ -73,7 +73,7 @@ export function CoinControls({ lower, move, target, cabinetBottom, background }:
       ) : (
         <button ref={cabinetBottom} hidden type="button" aria-label={label}
           onClick={(event) => { if (event.detail === 0) move(true); }}
-          className="absolute z-10 cursor-pointer touch-none border-0 bg-transparent focus-visible:bg-white/15" />
+          className="absolute z-[5] cursor-pointer touch-none border-0 bg-transparent focus-visible:bg-white/15" />
       )}
     </div>
   );
