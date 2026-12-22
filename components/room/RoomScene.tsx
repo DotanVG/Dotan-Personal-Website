@@ -20,7 +20,7 @@ import type { Game } from "./games";
 import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
 import { RoomGlass, RoomGlassFollow } from "./RoomGlass";
-import { FOV, OVERVIEW_WIDEST_ZOOM, STATIONS, STATION_LABEL, cabinetGutterLayout, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
+import { FOV, OVERVIEW_MAX_ZOOM, OVERVIEW_WIDEST_ZOOM, STATIONS, STATION_LABEL, cabinetGutterLayout, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragPitch, dragYaw, fitGameFrame, overviewPitchBounds, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { pickerControls } from "./arcadePicker";
@@ -156,8 +156,8 @@ class SceneBoundary extends Component<{ onRetry: () => void; children: ReactNode
   }
 }
 
-/** Overview-only touch camera targets; zoom 1 is the authored view. */
-type Pan = { yaw: number; zoom: number; active: boolean };
+/** Overview-only camera targets; zoom 1 is the authored view. */
+type Pan = { yaw: number; pitch: number; zoom: number; active: boolean };
 
 type RigProps = {
   station: StationId | null;
@@ -170,6 +170,8 @@ type RigProps = {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const look = new THREE.Vector3();
+const panRight = new THREE.Vector3();
+const magicLook = new THREE.Vector3();
 
 /** Flies (or, with reduced motion, cuts) the camera to the station's framing. */
 function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }: RigProps) {
@@ -189,32 +191,35 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
     }
     return { position, target };
   }, [station, scrubStation, size.width, size.height]);
-  const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; yaw: number; zoom: number; reported: number } | null>(null);
+  const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; yaw: number; pitch: number; zoom: number; reported: number } | null>(null);
+  const magic = useRef({ wasActive: false, eligible: false, weight: 0, target: new THREE.Vector3() });
   const previousStation = useRef(station);
   const previousGeneration = useRef(generation);
   const reveal = useRef({ wasActive: false, age: 0, eligible: false, weight: 0, target: new THREE.Vector3() });
   const canvas = useThree((s) => s.gl.domElement);
   useEffect(() => {
-    const interrupt = () => { reveal.current.eligible = false; };
+    const interrupt = () => { reveal.current.eligible = false; magic.current.eligible = false; };
     canvas.addEventListener("pointerdown", interrupt, true);
     return () => canvas.removeEventListener("pointerdown", interrupt, true);
   }, [canvas]);
   const parallax = useRef(new THREE.Vector2());
   const ambientTime = useRef(0);
-  const limits = useRef({ width: 0, height: 0, zoom: 0, yaw: 0 });
+  const limits = useRef({ width: 0, height: 0, zoom: 0, yaw: 0, pitch: [0, 0] as [number, number] });
   useFrame(({ pointer, scene }, delta) => {
-    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), yaw: 0, zoom: station ? 1 : pan.current.zoom, reported: -1 });
+    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), yaw: 0, pitch: 0, zoom: station ? 1 : pan.current.zoom, reported: -1 });
     // A repeat Overview request recenters immediately, without resetting room state.
     // A normal station exit keeps the existing camera flight.
     const recenter = !station && previousStation.current === null && previousGeneration.current !== generation;
     previousGeneration.current = generation;
     if (recenter) {
       pan.current.yaw = 0;
+      pan.current.pitch = 0;
       pan.current.zoom = OVERVIEW_WIDEST_ZOOM;
       pan.current.active = false;
       s.base.copy(goal.position);
       s.look.copy(goal.target);
       s.yaw = 0;
+      s.pitch = 0;
       s.zoom = OVERVIEW_WIDEST_ZOOM;
       parallax.current.set(0, 0);
       ambientTime.current = 0;
@@ -234,6 +239,7 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
     if (previousStation.current !== station) {
       if (!station) {
         p.yaw = 0;
+        p.pitch = 0;
         p.zoom = OVERVIEW_WIDEST_ZOOM;
       }
       previousStation.current = station;
@@ -244,25 +250,29 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
       limit.height = size.height;
       limit.zoom = p.zoom;
       limit.yaw = overviewYawLimit(size.width, size.height, FOV, p.zoom);
+      limit.pitch = overviewPitchBounds(size.width, size.height, FOV, p.zoom);
     }
     p.yaw = station ? 0 : Math.min(limit.yaw, Math.max(-limit.yaw, p.yaw));
+    p.pitch = station ? 0 : Math.min(limit.pitch[1], Math.max(limit.pitch[0], p.pitch));
     const yaw = scrubStation ? 0 : p.yaw;
+    const pitch = scrubStation ? 0 : p.pitch;
     const zoom = station || scrubStation ? 1 : p.zoom;
     const aim = reduced ? 1 : 1 - Math.exp(-dt * (p.active || scrubStation ? 14 : 3.4));
-    s.yaw += (yaw - s.yaw) * aim;
+    // A held prop uses the camera plane from pickup; do not shift that plane.
+    if (!useRoom.getState().dragging || station || scrubStation || recenter) {
+      s.yaw += (yaw - s.yaw) * aim;
+      s.pitch += (pitch - s.pitch) * aim;
+    }
     // Holding an object locks the view against its drag plane, even if the zoom was settling.
     if (!useRoom.getState().dragging) s.zoom += (zoom - s.zoom) * aim;
     const near = s.base.distanceToSquared(goal.position) < 1e-4 && s.look.distanceToSquared(goal.target) < 1e-4 &&
-      Math.abs(s.yaw - yaw) < 1e-3 && Math.abs(s.zoom - zoom) < 1e-3;
+      Math.abs(s.yaw - yaw) < 1e-3 && Math.abs(s.pitch - pitch) < 1e-3 && Math.abs(s.zoom - zoom) < 1e-3;
     if (near) {
       s.base.copy(goal.position);
       s.look.copy(goal.target);
       s.yaw = yaw;
+      s.pitch = pitch;
       s.zoom = zoom;
-    }
-    if (camera.zoom !== s.zoom) {
-      camera.zoom = s.zoom;
-      camera.updateProjectionMatrix();
     }
     camera.position.copy(s.base);
     // Overview only: a slow breathing drift and a little pointer parallax. Never with reduced motion.
@@ -287,6 +297,7 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
       if (party.age >= 3.1) {
         party.eligible = false;
         p.yaw = 0;
+        p.pitch = 0;
         p.zoom = OVERVIEW_WIDEST_ZOOM;
       }
     }
@@ -296,9 +307,30 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
     // Keep this separate from the station pose: an interrupted reveal must not delay controls.
     party.weight = reduced ? 0 : THREE.MathUtils.lerp(party.weight, desired, 1 - Math.exp(-dt * 4.2));
     if (Math.abs(desired - party.weight) < 1e-3) party.weight = desired;
-    camera.lookAt(look.copy(s.look).lerp(party.target, party.weight).sub(camera.position)
-      .applyAxisAngle(UP, s.yaw * (1 - party.weight)).add(camera.position));
-    if (!near || party.weight !== desired) invalidate(); // also settle a cancelled preview in demand mode with a game open
+    // The magic camera follows the visible cube gently, after release (never while holding a prop).
+    const focus = magic.current;
+    if (room.rubikMagic && !focus.wasActive) focus.eligible = !station && !scrubStation && !reduced;
+    focus.wasActive = room.rubikMagic;
+    if (!room.rubikMagic || station || scrubStation || reduced || p.active || recenter) focus.eligible = false;
+    const focusedCube = focus.eligible && !room.dragging ? scene.getObjectByName("cube") : undefined;
+    if (focusedCube) focusedCube.getWorldPosition(focus.target);
+    const focusGoal = focusedCube ? 1 : 0;
+    focus.weight = reduced || recenter || room.dragging || station || scrubStation ? 0 : THREE.MathUtils.lerp(focus.weight, focusGoal, 1 - Math.exp(-dt * 5));
+    if (Math.abs(focusGoal - focus.weight) < 1e-3) focus.weight = focusGoal;
+    const effectiveZoom = Math.min(OVERVIEW_MAX_ZOOM, s.zoom + 0.18 * focus.weight);
+    if (camera.zoom !== effectiveZoom) {
+      camera.zoom = effectiveZoom;
+      camera.updateProjectionMatrix();
+    }
+    look.copy(s.look).lerp(party.target, party.weight).sub(camera.position).applyAxisAngle(UP, s.yaw * (1 - party.weight));
+    panRight.crossVectors(look, UP).normalize();
+    look.applyAxisAngle(panRight, s.pitch * (1 - party.weight));
+    if (focus.weight > 0) {
+      magicLook.copy(focus.target).sub(camera.position).setLength(look.length());
+      look.lerp(magicLook, 0.28 * focus.weight);
+    }
+    camera.lookAt(look.add(camera.position));
+    if (!near || party.weight !== desired || focus.weight !== focusGoal) invalidate(); // also settle a cancelled preview in demand mode with a game open
     if (near && !scrubStation && s.reported !== generation) {
       s.reported = generation;
       onArrive(generation);
@@ -738,6 +770,13 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       // Real station content, dock buttons and nested frames retain native scrolling.
       // In particular, do not exit a panel just because its scroll offset is zero.
       if (event.ctrlKey || event.metaKey || (event.deltaX === 0 && event.deltaY === 0)) return;
+      if (event.shiftKey && stationRef.current === null && event.target === wheelScene.current?.canvas &&
+        !event.defaultPrevented && !document.fullscreenElement && !useRoom.getState().dragging && !useRoom.getState().rubikOpen) {
+        const delta = wheelPx(event.deltaY || event.deltaX, event.deltaMode, innerHeight);
+        pan.current.zoom = pinchZoom(pan.current.zoom, 1, Math.exp(Math.max(-600, Math.min(600, delta)) * 0.0025));
+        event.preventDefault();
+        return;
+      }
       const now = performance.now();
       // Track momentum crossing onto a panel or switching axis, without cancelling those events.
       if (now - lastWheelActivity.current < 400) {
@@ -770,14 +809,14 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     return () => root.removeEventListener("wheel", onWheel);
   }, [touch, ready, lost, openStation, overview]);
 
-  // One finger pans the cropped overview; two fingers change its optical zoom.
-  const pan = useRef<Pan>({ yaw: 0, zoom: OVERVIEW_WIDEST_ZOOM, active: false });
+  // Drag empty room space to pan; touch pinch and Shift+wheel change optical zoom.
+  const pan = useRef<Pan>({ yaw: 0, pitch: 0, zoom: OVERVIEW_WIDEST_ZOOM, active: false });
   useEffect(() => {
     const root = roomRoot.current;
     if (!root || !ready || lost) return;
     type Finger = { id: number; x: number; y: number };
     const fingers = new Map<number, Finger>();
-    let drag: (Finger & { yaw: number; on: boolean }) | null = null;
+    let drag: (Finger & { yaw: number; pitch: number; on: boolean }) | null = null;
     let pinch: { pair: [Finger, Finger]; distance: number; zoom: number } | null = null;
     let pinched = false;
     let interrupted: number | null = null;
@@ -819,21 +858,22 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     // Bubble: touchable meshes have already had the chance to claim this pointer.
     const down = (e: PointerEvent) => {
       const canvas = wheelScene.current?.canvas;
-      if (!canvas || e.target !== canvas || e.pointerType !== "touch" || !e.isPrimary || stationRef.current !== null) return;
+      if (!canvas || e.target !== canvas || !e.isPrimary || stationRef.current !== null ||
+        (e.pointerType !== "touch" && (e.pointerType !== "mouse" || e.button !== 0))) return;
       const finger = { id: e.pointerId, x: e.clientX, y: e.clientY };
-      fingers.set(e.pointerId, finger);
-      if (!pointerClaimed(e.pointerId) && overviewYawLimit(canvas.clientWidth, canvas.clientHeight, FOV, pan.current.zoom) > 0) {
-        drag = { ...finger, yaw: pan.current.yaw, on: false };
+      if (e.pointerType === "touch") fingers.set(e.pointerId, finger);
+      const [minPitch, maxPitch] = overviewPitchBounds(canvas.clientWidth, canvas.clientHeight, FOV, pan.current.zoom);
+      if (!pointerClaimed(e.pointerId) && (overviewYawLimit(canvas.clientWidth, canvas.clientHeight, FOV, pan.current.zoom) > 0 || minPitch < maxPitch)) {
+        drag = { ...finger, yaw: pan.current.yaw, pitch: pan.current.pitch, on: false };
       }
     };
     // A pinched finger never starts a pan when the other lifts; both must leave first.
     const move = (e: PointerEvent) => {
       const canvas = wheelScene.current?.canvas;
       const finger = fingers.get(e.pointerId);
-      if (!canvas || !finger) return;
-      if (stationRef.current !== null) return stop();
-      finger.x = e.clientX;
-      finger.y = e.clientY;
+      if (!canvas || (!finger && drag?.id !== e.pointerId)) return;
+      if (stationRef.current !== null || useRoom.getState().rubikOpen) return stop();
+      if (finger) { finger.x = e.clientX; finger.y = e.clientY; }
       if (pinched) {
         e.stopPropagation();
         if (pinch) pan.current.zoom = pinchZoom(pinch.zoom, pinch.distance, separation(pinch.pair));
@@ -844,14 +884,16 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         const dx = e.clientX - drag.x;
         const dy = e.clientY - drag.y;
         if (Math.hypot(dx, dy) < 10) return; // a tap still taps
-        if (Math.abs(dx) < Math.abs(dy) * 1.2) return stopDrag(); // vertical: not a pan
+        if (pan.current.zoom <= 1 && Math.abs(dx) < Math.abs(dy) * 1.2) return stopDrag(); // vertical only when zoomed in
         drag.on = pan.current.active = true;
         canvas.setPointerCapture(e.pointerId);
         drag.x = e.clientX; // start from here: no jump by the slop
+        drag.y = e.clientY;
         setHovered(null);
       }
       e.stopPropagation();
       pan.current.yaw = dragYaw(drag.yaw, e.clientX - drag.x, canvas.clientWidth, canvas.clientHeight, FOV, pan.current.zoom);
+      pan.current.pitch = dragPitch(drag.pitch, e.clientY - drag.y, canvas.clientWidth, canvas.clientHeight, FOV, pan.current.zoom);
     };
     const up = (e: PointerEvent) => {
       if (drag?.id === e.pointerId) stopDrag();
@@ -872,6 +914,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     window.addEventListener("pointercancel", up);
     root.addEventListener("lostpointercapture", up);
     window.addEventListener("resize", stop);
+    window.addEventListener("blur", stop);
     return () => {
       root.removeEventListener("pointerdown", secondDown, true);
       root.removeEventListener("pointerdown", down);
@@ -880,6 +923,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       window.removeEventListener("pointercancel", up);
       root.removeEventListener("lostpointercapture", up);
       window.removeEventListener("resize", stop);
+      window.removeEventListener("blur", stop);
       stop();
     };
   }, [ready, lost, travel.generation]);
@@ -1348,11 +1392,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           {touch ? (
             <>
               Tap a station &middot; Pinch to zoom
-              {/* Only where the overview crops the room (see overviewYawLimit) does a drag turn it. */}
-              <span className="hidden [@media(max-aspect-ratio:3/2)]:inline"> &middot; Drag to look around</span>
+              <span> &middot; Drag to look around</span>
             </>
           ) : (
-            <>Click a station &middot; &larr; &rarr; to move &middot; Enter to open &middot; Esc to step back</>
+            <>Click a station &middot; Shift + scroll to zoom &middot; Drag to look around &middot; Esc to step back</>
           )}
         </p>
       )}
