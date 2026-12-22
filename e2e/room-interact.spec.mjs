@@ -1320,7 +1320,7 @@ test("computer opens a public GitHub repo and external project inside its screen
   }
 });
 
-for (const browserName of ["chromium", "webkit"]) test(`native desk formats a real GitHub README without loading remote content (${browserName})`, { timeout: 240000 }, async () => {
+for (const browserName of ["chromium", "webkit"]) test(`native desk formats a real GitHub README with confined media (${browserName})`, { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce", browserName });
   try {
     const remote = [];
@@ -1339,12 +1339,27 @@ for (const browserName of ["chromium", "webkit"]) test(`native desk formats a re
     assert.equal(await docs.getAttribute("href"), "https://docs.claude.com/en/docs/claude-code/skills");
     assert.equal(await docs.getAttribute("target"), "_blank");
     assert.match(await docs.getAttribute("rel"), /noopener/);
-    await page.setViewportSize({ width: 844, height: 390 });
+    const gif = readme.getByRole("img", { name: /16:9 example: kinetic hook/ });
+    await gif.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => {
+      const img = document.querySelector('[data-desk-readme] img[src$="/trailer-16x9.gif"]');
+      return img && img.complete && img.naturalWidth > 0;
+    }, null, { timeout: 30000 });
+    for (const [width, height] of [[390,844], [844,390]]) {
+      if (width !== 390) await page.setViewportSize({ width, height });
+      await page.waitForFunction(() => {
+        const article = document.querySelector('[data-desk-readme]');
+        const panel = article?.closest('[role="tabpanel"]');
+        const img = article?.querySelector('img[src$="/trailer-16x9.gif"]');
+        return !!panel && !!img && img.getBoundingClientRect().width <= article.getBoundingClientRect().width
+          && panel.scrollWidth <= panel.clientWidth + 1;
+      });
+    }
     await readme.getByRole("heading", { name: /Video Director/i, level: 5 }).waitFor();
     const widths = await readme.evaluate((el) => [el.scrollWidth, el.clientWidth]);
     assert.ok(widths[0] <= widths[1] + 1, "scrollable tables stay inside the computer preview");
     assert.match(await readme.innerText(), /HyperFrames/i);
-    assert.equal(await readme.locator("img, iframe, script").count(), 0);
+    assert.equal(await readme.locator("iframe, script").count(), 0);
     await page.getByRole("button", { name: "Back", exact: true }).tap();
     const monitor = page.locator("[data-desk-presentation=preview][data-desk-position=preview]");
     await monitor.waitFor({ state: "visible" });
@@ -1354,7 +1369,8 @@ for (const browserName of ["chromium", "webkit"]) test(`native desk formats a re
     await page.getByRole("tab", { name: "Projects", exact: true }).tap();
     await page.locator('button[data-desk-source="https://github.com/DotanVG/video-director-skill"]').tap();
     await readme.getByRole("table").first().getByRole("cell", { name: /Directs/i }).waitFor();
-    assert.deepEqual(remote, [], "README is already stored with the site; visitors never fetch it from GitHub");
+    assert.ok(remote.length > 0 && remote.every((url) => /^https:\/\/raw\.githubusercontent\.com\/DotanVG\/video-director-skill\/HEAD\/examples\/[\w-]+\.gif$/i.test(url)),
+      "only the current repository’s original GIF media is fetched, never README data or third-party badges");
     await page.getByRole("tab", { name: "LinkedIn", exact: true }).tap();
     await page.getByText("Portfolio view", { exact: false }).waitFor();
     assert.match(await page.getByRole("link", { name: /View on LinkedIn/ }).getAttribute("href"), /^https:\/\/(www\.)?linkedin\.com\//);

@@ -283,7 +283,7 @@ export function ComputerPanel({ onPick }: { onPick: (project: ReturnType<typeof 
         <span className="min-w-0 flex-1 truncate rounded-md border border-white/15 bg-black/25 px-2 py-2 font-mono text-[11px] text-white/80"
           aria-label={`Current address: ${address}`} title={address}>{address}</span>
       </div>
-      <div role="tabpanel" id={`desk-panel-${tab}`} aria-labelledby={`desk-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto p-[3%]">
+      <div role="tabpanel" id={`desk-panel-${tab}`} aria-labelledby={`desk-tab-${tab}`} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-[3%]">
         {tab === "projects" && (projectDetail
           ? <>
               <DeskDetail title={projectDetail.title} description={projectDetail.description} url={projectDetail.url}
@@ -316,7 +316,7 @@ function DeskDetail({ title, description, url, metadata, note, sourceUrl }: {
   sourceUrl?: string;
 }) {
   return (
-    <article className="break-words rounded-xl border border-white/15 bg-black/45 p-4" data-desk-detail>
+    <article className="min-w-0 [overflow-wrap:anywhere] rounded-xl border border-white/15 bg-black/45 p-4" data-desk-detail>
       <h3 tabIndex={-1} className="text-lg font-semibold text-white">{title}</h3>
       <p className="mt-2 text-sm leading-relaxed text-white/80">{description || "No public description."}</p>
       <p className="mt-3 text-xs text-white/70">{metadata}</p>
