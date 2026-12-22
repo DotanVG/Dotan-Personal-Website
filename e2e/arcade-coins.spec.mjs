@@ -1,0 +1,172 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { BASE, OUT, launch, realErrors, report, shot, touchSession } from "./lib.mjs";
+
+// Windows headless WebKit can omit the WebGL layer in a screenshot after
+// rotation. Check the actual red lens under the DOM hit area in both engines.
+async function checkLens(page, press) {
+  const button = await press.elementHandle();
+  assert.ok(button, "coin return keeps its hit target");
+  // The drawing buffer and projected hit area can resize on different frames.
+  await page.waitForFunction(button => {
+    const canvas = document.querySelector("[data-room-canvas] canvas");
+    const gl = canvas.getContext("webgl2");
+    const rect = button.getBoundingClientRect();
+    const x = Math.round(rect.left * canvas.width / canvas.clientWidth);
+    const y = canvas.height - Math.round((rect.top + rect.height / 2) * canvas.height / canvas.clientHeight);
+    const width = Math.round(rect.width * canvas.width / canvas.clientWidth);
+    if (width <= 0 || x < 0 || x + width > canvas.width || y < 0 || y >= canvas.height) return false;
+    const pixels = new Uint8Array(width * 4);
+    gl.readPixels(x, y, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    let red = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 145 && pixels[i] > pixels[i + 1] * 2) red++;
+    }
+    return red / width > 0.2;
+  }, button, { timeout: 4000 });
+}
+
+for (const browserName of ["chromium", "webkit"]) {
+  const reduced = browserName === "webkit";
+  test(browserName + ": lower cabinet, physical return, room lifetime and audio", { timeout: 180000 }, async () => {
+    const { browser, page, logs } = await launch({
+      browserName, mobile: true, width: 390, height: 844, reducedMotion: reduced ? "reduce" : "no-preference",
+      init: () => {
+        window.sounds = [];
+        if (!window.AudioBufferSourceNode) return;
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+          window.sounds.push(Math.round(this.buffer.duration * 1000));
+          return start.apply(this, args);
+        };
+      },
+    });
+    const button = name => page.getByRole("button", { name });
+    const press = button("Press coin return");
+    const hint = button("Below deck");
+    const enter = async () => {
+      await button(/^Arcade:/).tap();
+      await hint.waitFor();
+    };
+    const settled = count => page.waitForFunction(n => {
+      const state = window.__roomCoins();
+      return state.count === n && !state.active && !state.pending;
+    }, count);
+    const capture = name => shot(page, "coins-" + browserName + "-" + name);
+    try {
+      await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
+      await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]', { timeout: 60000 });
+      assert.deepEqual(await page.evaluate(() => window.sounds), []);
+      await enter();
+      await page.locator('[data-cabinet-selected="true"]:focus').waitFor();
+      await page.keyboard.press("ArrowRight");
+      const selected = page.locator('[data-cabinet-selected="true"]');
+      await page.waitForTimeout(400);
+      const title = await selected.textContent();
+      await capture("picker");
+      if (reduced) {
+        await page.keyboard.press("Shift+Tab");
+        assert.ok(await hint.evaluate(el => document.activeElement === el));
+        await page.keyboard.press("Enter");
+      } else {
+        const touch = await touchSession(page);
+        await touch.down(1, 195, 725);
+        await touch.move(1, 195, 690);
+        await touch.move(1, 196, 590);
+        await touch.up(1);
+      }
+      await press.waitFor();
+      await checkLens(page, press);
+      assert.equal(await page.evaluate(() => scrollY), 0);
+      assert.equal(await page.evaluate(() => window.__roomCoins().reduced), reduced);
+      await capture("door");
+      await page.evaluate(() => {
+        window.samples = [];
+        const sample = time => {
+          const { count, active, pending, first, press } = window.__roomCoins();
+          window.samples.push({ time, count, active, pending, y: first?.y, z: first?.z, press });
+          if (count < 555 || active) requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+      await press.tap();
+      await settled(1);
+      const first = await page.evaluate(() => window.__roomCoins().first);
+      assert.ok(first.y > 0 && first.y < 0.005);
+      assert.ok(first.z > 0.392);
+      await capture("first");
+      await press.focus();
+      await page.keyboard.press("Space");
+      await settled(2);
+      const sounds = await page.evaluate(() => window.sounds);
+      if (await page.evaluate(() => !!window.AudioBufferSourceNode)) {
+        assert.equal(sounds.filter(ms => ms === 75).length, 2, JSON.stringify(sounds));
+        assert.equal(sounds.filter(ms => ms === 260).length, 2, JSON.stringify(sounds));
+      } else {
+        assert.equal(browserName, "webkit");
+        assert.deepEqual(sounds, []);
+      }
+      await press.click();
+      await page.waitForFunction(() => window.__roomCoins().count > 20);
+      await capture("pour");
+      await press.focus();
+      for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
+      await settled(555);
+      await page.getByText("555 coins", { exact: true }).waitFor();
+      await capture("settled");
+      const samples = await page.evaluate(() => window.samples);
+      const flow = samples.filter(s => s.count > 2);
+      const intervals = flow.slice(1).map((s,i) => s.time - flow[i].time).sort((a,b) => a-b);
+      const stats = {
+        browser: browser.version(), frames: flow.length, ms: flow.at(-1).time - flow[0].time,
+        peakActive: Math.max(...flow.map(s => s.active)), p95: intervals[Math.floor(intervals.length * 0.95)],
+        quality: await page.locator("[data-room]").getAttribute("data-quality"),
+      };
+      console.log(stats);
+      report("coins-" + browserName, { stats, samples });
+      assert.ok(samples.some(s => s.count === 1 && s.y > 0.15 && s.z < 0.47 && s.press > 0));
+      assert.ok(flow.length > 10 && stats.peakActive < 120 && stats.ms < 15000);
+      assert.ok(flow.every((s,i) => s.count + s.pending === 555 && (!i || s.count >= flow[i-1].count)));
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForTimeout(reduced ? 300 : 1750);
+      await checkLens(page, press);
+      if (browserName === "webkit") {
+        const png = await page.locator("[data-room-canvas] canvas").evaluate(c => c.toDataURL().split(",")[1]);
+        writeFileSync(OUT + "/coins-webkit-landscape-buffer.png", Buffer.from(png, "base64"));
+      } else await capture("landscape");
+      await press.tap();
+      await settled(555);
+      await page.keyboard.press("Escape");
+      await hint.waitFor();
+      assert.equal(await selected.textContent(), title);
+      await hint.click();
+      await press.waitFor();
+      await settled(555);
+      await button("Back to games").click();
+      await hint.waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator('[data-station="overview"][data-settled="true"]').waitFor();
+      await page.getByRole("switch", { name: "Room sound" }).click();
+      await enter();
+      await hint.tap();
+      await press.waitFor();
+      await settled(555);
+      await button(/^Back$/).click();
+      await button("Reset room").click();
+      await settled(0);
+      await enter();
+      await hint.tap();
+      await press.waitFor();
+      const before = await page.evaluate(() => window.sounds.length);
+      await press.tap();
+      await settled(1);
+      assert.equal(await page.evaluate(() => window.sounds.length), before);
+      assert.deepEqual(realErrors(logs), []);
+    } catch (error) {
+      console.log(realErrors(logs), await page.evaluate(() => [window.__roomCoins?.(), window.sounds?.slice(0,8), document.activeElement?.outerHTML.slice(0,160)]));
+      await capture("failure");
+      throw error;
+    } finally { await browser.close(); }
+  });
+}

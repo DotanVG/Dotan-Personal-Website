@@ -113,8 +113,13 @@ export function fitDistance(w: number, h: number, fovDeg: number, aspect: number
  * Camera pose that shows the surface head-on, centred in the part of the
  * viewport the dock leaves free.
  */
-export function poseFor(station: StationId | null, width: number, height: number, fovDeg = FOV) {
-  const s = station ? surfaceFor(station, width, height) : OVERVIEW;
+export function poseFor(station: StationId | null, width: number, height: number, fovDeg = FOV, lower = false) {
+  const s: Surface = station === "arcade" && lower ? {
+    center: arcadeToWorld([0, 0.27, 0.45]),
+    normal: arcadeDir([0, Math.sin(0.38), Math.cos(0.38)]),
+    up: arcadeDir([0, Math.cos(0.38), -Math.sin(0.38)]),
+    w: 0.59, h: 0.92,
+  } : station ? surfaceFor(station, width, height) : OVERVIEW;
   const below = s.below ?? 0;
   const dock = dockPx(height);
   const freeH = Math.max(1, height - dock - TOP_PX);
