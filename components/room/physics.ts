@@ -92,9 +92,9 @@ export function blockRestingProp(moving: Body, obstacle: Pick<Body, "p" | "r">, 
   const pad = radii + 1e-5;
   const safe: V3 = [obstacle.p[0] + nx * pad, obstacle.p[1] + ny * pad, obstacle.p[2] + nz * pad];
   const r = moving.r;
-  // For an obstacle with a higher center, a radial push can point into the floor.
-  // Keep the candidate elevation and use a horizontal separation instead.
-  if (safe[1] < r && moving.p[1] >= r) {
+  // A mostly horizontal floor/table drag should glance around, not ride over, an obstacle.
+  // Keeping its elevation also prevents a radial push into the floor.
+  if ((Math.abs(moving.p[1] - before[1]) < .01 || safe[1] < r) && moving.p[1] >= r) {
     const horizontal = Math.hypot(nx, nz);
     if (horizontal > 1e-6) {
       const shift = Math.sqrt(Math.max(0, pad * pad - y * y));
