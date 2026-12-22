@@ -1350,7 +1350,7 @@ function DebugProbe() {
   useEffect(() => {
     if (process.env.MINI_DEBUG !== "1") return;
     const v = new THREE.Vector3();
-    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomLighting?: (id: StationId) => unknown; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
+    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
     w.__roomScreenOf = (name) => {
       const o = scene.getObjectByName(name);
       if (!o) return null;
@@ -1358,6 +1358,13 @@ function DebugProbe() {
       return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height];
     };
     w.__roomArcade = () => useRoom.getState().arcade;
+    w.__roomDiscoMotion = () => {
+      const party = scene.getObjectByName("disco-party");
+      const spin = party?.getObjectByName("disco-spin");
+      if (!spin) return null;
+      const sweep = Array.from({ length: 6 }, (_, i) => party?.getObjectByName("disco-head-" + i)?.getObjectByName("disco-moving-head")?.quaternion.toArray() ?? []).flat();
+      return { angle: spin.rotation.y, velocity: spin.userData.velocity ?? 0, sweep };
+    };
     // Local browser regression fixture: put the real ball on the same screen ray
     // at two depths without depending on the timing of a simulated throw.
     const home = new THREE.Vector3();
@@ -1387,7 +1394,7 @@ function DebugProbe() {
       return pool && { scale: pool.scale.x, opacity: pool.material.opacity, exposure: gl.toneMappingExposure, rim: rim?.visible,
         beam: beam?.visible ? beam.material.uniforms.strength.value : 0, anchor: anchor?.getWorldPosition(v).toArray(), fixture: fixture?.getWorldPosition(v).toArray() };
     };
-    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomLighting; delete w.__roomScreenDepth; };
+    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomDiscoMotion; delete w.__roomLighting; delete w.__roomScreenDepth; };
   }, [camera, gl, invalidate, scene, size]);
   return null;
 }

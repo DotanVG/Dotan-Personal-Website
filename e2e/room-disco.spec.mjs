@@ -85,7 +85,7 @@ test("pulling down every lamp starts the disco, reduced motion holds it still, a
 
 for (const reducedMotion of ["no-preference", "reduce"]) {
   test('third lamp disco camera: ' + reducedMotion, { timeout: 180000 }, async () => {
-    const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion });
+    const { browser, page, logs } = await launch({ width: 1280, height: 800, touch: true, reducedMotion });
     try {
       await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
       await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]', { timeout: 60000 });
@@ -139,8 +139,66 @@ for (const reducedMotion of ["no-preference", "reduce"]) {
         const pt = window.__roomScreenOf("neon-sign");
         return pt && Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) < 20;
       }, original, { timeout: 10000 });
+      const motion = () => page.evaluate(() => window.__roomDiscoMotion());
+      const sample = async () => {
+        const from = await motion();
+        await sleep(520);
+        const to = await motion();
+        return { velocity: to.velocity, angle: to.angle - from.angle, sweep: Math.hypot(...to.sweep.map((v, i) => v - from.sweep[i])) };
+      };
+      const [x, y] = await screen("disco-ball");
+      if (reducedMotion === "no-preference") {
+        const baseline = await sample();
+        assert.ok(baseline.angle > 0, "normal disco rotation is running");
+        // CDP timestamps describe the real gesture cadence. Waiting for each
+        // input's ACK can otherwise add >600ms on software WebGL, which is
+        // correctly classified as holding still rather than flicking.
+        const cdp = await page.context().newCDPSession(page);
+        const mouseStart = Date.now() / 1000;
+        const mouse = (type, offset, ms, buttons) => cdp.send("Input.dispatchMouseEvent", {
+          type, x: x + offset, y, timestamp: mouseStart + ms / 1000,
+          button: type === "mouseMoved" ? "none" : "left", buttons, clickCount: 1,
+        });
+        await mouse("mouseMoved", 0, 0, 0);
+        await mouse("mousePressed", 0, 8, 1);
+        await mouse("mouseMoved", 16, 22, 1);
+        await mouse("mouseMoved", 46, 42, 1);
+        await mouse("mouseReleased", 46, 57, 0);
+        const fast = await page.waitForFunction(() => {
+          const velocity = window.__roomDiscoMotion()?.velocity ?? 0;
+          return velocity > 2.3 ? velocity : false;
+        }, null, { timeout: 4000 });
+        assert.ok(await fast.jsonValue() <= 3, "a hard flick reaches the higher speed without exceeding the cap");
+        const flick = await sample();
+        assert.ok(flick.velocity > baseline.velocity * 1.6, "mouse flick carries momentum after release");
+        assert.ok(flick.sweep > 0.002, `stage heads sweep during the ball's extra rotation: ${JSON.stringify({ baseline, flick })}`);
+        await page.waitForFunction((velocity) => {
+          const motion = window.__roomDiscoMotion();
+          return motion && motion.velocity < velocity / 1.2;
+        }, flick.velocity, { timeout: 12000 });
+        const settled = await sample();
+        assert.ok(flick.velocity > settled.velocity * 1.2 && settled.velocity >= baseline.velocity, "it eases back toward normal");
+        const [tx, ty] = await screen("disco-ball");
+        const touchStart = Date.now() / 1000;
+        const touch = (type, offset, ms) => cdp.send("Input.dispatchTouchEvent", {
+          type, timestamp: touchStart + ms / 1000,
+          touchPoints: type === "touchEnd" ? [] : [{ id: 1, x: tx + offset, y: ty, radiusX: 8, radiusY: 8, force: 1 }],
+        });
+        await touch("touchStart", 0, 0);
+        await touch("touchMove", -16, 18);
+        await touch("touchMove", -42, 37);
+        await touch("touchEnd", -42, 52);
+        await page.waitForFunction(() => window.__roomDiscoMotion()?.velocity < -0.2);
+        const reverse = await sample();
+        assert.ok(reverse.velocity < 0 && reverse.angle < 0, "an opposite touch flick reverses the ball briefly");
+      } else {
+        const before = await motion();
+        await drag(page, [x, y], [50, 0], { steps: 3 });
+        assert.deepEqual(await motion(), before, "reduced motion keeps the ball and lights stationary under a swipe");
+      }
       await page.locator('[data-room-reset="shown"]').click();
       await page.waitForSelector('[data-room-disco="false"]');
+      await page.waitForFunction(() => window.__roomDiscoMotion() === null);
       assert.deepEqual(realErrors(logs), []);
     } finally {
       await browser.close();
