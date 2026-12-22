@@ -216,8 +216,10 @@ test("clicking a station in the 3D scene flies there and opens it", { timeout: 9
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {
     await openRoom(page);
-    // The monitor sits at the centre of the overview.
-    await page.mouse.click(660, 330);
+    // Click the real monitor projection; orbit/framing changes move it in the overview.
+    await page.waitForFunction(() => !!window.__roomScreenOf?.("computer-monitor-face"));
+    const [x, y] = await page.evaluate(() => window.__roomScreenOf("computer-monitor-face"));
+    await page.mouse.click(x, y);
     await settled(page, "computer");
     await page.locator('[data-room-panel="computer"]').waitFor();
     assert.deepEqual(realErrors(logs), []);
