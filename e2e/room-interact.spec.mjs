@@ -81,6 +81,10 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     const box = await reset(page).boundingBox();
     assert.ok(box.width >= 44 && box.height >= 44, "44 px target");
     assert.ok(box.x + box.width <= 1280 && box.x > 1280 - 80 && box.y < 80, "top-right corner");
+    await page.getByRole("button", { name: "Overview", exact: true }).click();
+    await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+    assert.equal(await reset(page).getAttribute("data-room-reset"), "shown", "camera recenter preserves room changes");
+    assert.ok(dist(moved, await at(page, "ball")) < 3, "camera recenter does not reset the moved ball");
     await shot(page, "room-v2-moved");
     await reset(page).click();
     await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 15000 });
@@ -1005,6 +1009,12 @@ test("two-finger pinch zooms the overview only and leaves the dock and one-finge
     await t.move(15, 250, 280);
     await t.up(15);
     await page.waitForFunction((x) => window.__roomScreenOf("wheel-station-arcade")[0] > x + 12, left[0]);
+
+    // Overview is also a camera-only reset while already viewing the room.
+    // At this point the pan and zoom have both been changed by real touch input.
+    await page.getByRole("button", { name: "Overview", exact: true }).tap();
+    await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+    assert.ok(dist(initial, await cabinet()) < 2, "Overview restores the original centered wide camera");
 
     await page.getByRole("button", { name: /^Whiteboard/ }).tap();
     await page.waitForSelector('[data-room][data-station="whiteboard"][data-settled="true"]');

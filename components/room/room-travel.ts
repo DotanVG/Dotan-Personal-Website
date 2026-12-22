@@ -18,7 +18,8 @@ export function roomTravel(state: RoomTravel, action: TravelAction): RoomTravel 
     return state;
   }
   if (action.target === null) {
-    return state.target === null ? state : {
+    // A second Overview click is a new camera request, not a no-op.
+    return {
       phase: "exiting", target: null, open: false, generation: state.generation + 1,
     };
   }

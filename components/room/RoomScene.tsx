@@ -190,6 +190,7 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
   }, [station, scrubStation, size.width, size.height]);
   const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; yaw: number; zoom: number; reported: number } | null>(null);
   const previousStation = useRef(station);
+  const previousGeneration = useRef(generation);
   const reveal = useRef({ wasActive: false, age: 0, eligible: false, weight: 0, target: new THREE.Vector3() });
   const canvas = useThree((s) => s.gl.domElement);
   useEffect(() => {
@@ -202,8 +203,23 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
   const limits = useRef({ width: 0, height: 0, zoom: 0, yaw: 0 });
   useFrame(({ pointer, scene }, delta) => {
     const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), yaw: 0, zoom: station ? 1 : pan.current.zoom, reported: -1 });
+    // A repeat Overview request recenters immediately, without resetting room state.
+    // A normal station exit keeps the existing camera flight.
+    const recenter = !station && previousStation.current === null && previousGeneration.current !== generation;
+    previousGeneration.current = generation;
+    if (recenter) {
+      pan.current.yaw = 0;
+      pan.current.zoom = OVERVIEW_WIDEST_ZOOM;
+      pan.current.active = false;
+      s.base.copy(goal.position);
+      s.look.copy(goal.target);
+      s.yaw = 0;
+      s.zoom = OVERVIEW_WIDEST_ZOOM;
+      parallax.current.set(0, 0);
+      ambientTime.current = 0;
+    }
     // Holds still while a prop or lamp is dragged, so the drag plane does not slide.
-    if (!useRoom.getState().dragging && !pan.current.active) {
+    if (!recenter && !useRoom.getState().dragging && !pan.current.active) {
       parallax.current.lerp(pointer, 1 - Math.exp(-Math.min(delta, 1) * 6));
       ambientTime.current += Math.min(delta, 1);
     }
@@ -263,6 +279,7 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
       party.eligible = !station && !scrubStation && !reduced && !p.active;
     }
     party.wasActive = disco;
+    if (recenter) { party.eligible = false; party.weight = 0; }
     if (!disco || station || scrubStation || reduced || p.active || room.dragging) party.eligible = false;
     if (party.eligible) {
       party.age += dt;
@@ -848,7 +865,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       window.removeEventListener("resize", stop);
       stop();
     };
-  }, [ready, lost]);
+  }, [ready, lost, travel.generation]);
 
   // Keyboard: arrows cycle, Enter opens, Esc steps back (game -> station -> overview).
   useEffect(() => {
