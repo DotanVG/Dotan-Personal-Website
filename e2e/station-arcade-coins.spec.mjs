@@ -1,0 +1,255 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { BASE, OUT, launch, realErrors, report, shot, touchSession } from "./lib.mjs";
+
+// Windows headless WebKit can omit the WebGL layer in a screenshot after
+// rotation. Check the actual red lens under the DOM hit area in both engines.
+async function checkLens(page, press) {
+  const button = await press.elementHandle();
+  assert.ok(button, "coin return keeps its hit target");
+  // The drawing buffer and projected hit area can resize on different frames.
+  await page.waitForFunction(button => {
+    const canvas = document.querySelector("[data-room-canvas] canvas");
+    const gl = canvas.getContext("webgl2");
+    const rect = button.getBoundingClientRect();
+    const x = Math.round(rect.left * canvas.width / canvas.clientWidth);
+    const y = canvas.height - Math.round((rect.top + rect.height / 2) * canvas.height / canvas.clientHeight);
+    const width = Math.round(rect.width * canvas.width / canvas.clientWidth);
+    if (width <= 0 || x < 0 || x + width > canvas.width || y < 0 || y >= canvas.height) return false;
+    const pixels = new Uint8Array(width * 4);
+    gl.readPixels(x, y, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    let red = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 145 && pixels[i] > pixels[i + 1] * 2) red++;
+    }
+    return red / width > 0.2;
+  }, button, { timeout: 4000 });
+}
+
+// The short cabinet apron shares screen space with picker hardware. Click a
+// point on the actual face, not the center of its box if a control is in front.
+async function cabinetPoint(button) {
+  const point = await button.page().waitForFunction(el => {
+    const r = el.getBoundingClientRect();
+    for (const v of [0.75, 0.5, 0.25]) {
+      for (const u of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+        const x = r.left + r.width * u, y = r.top + r.height * v;
+        if (document.elementFromPoint(x, y) === el) return [x, y];
+      }
+    }
+    return false;
+  }, await button.elementHandle());
+  return point.jsonValue();
+}
+
+for (const browserName of ["chromium", "webkit"]) {
+  const reduced = browserName === "webkit";
+  test(browserName + ": lower cabinet, physical return, room lifetime and audio", { timeout: 180000 }, async () => {
+    const { browser, page, logs } = await launch({
+      browserName, mobile: true, width: 390, height: 844, reducedMotion: reduced ? "reduce" : "no-preference",
+      init: () => {
+        window.sounds = [];
+        if (!window.AudioBufferSourceNode) return;
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+          window.sounds.push(Math.round(this.buffer.duration * 1000));
+          return start.apply(this, args);
+        };
+      },
+    });
+    const button = name => page.getByRole("button", { name });
+    const press = button("Press coin return");
+    const hint = button("Below deck");
+    const enter = async () => {
+      await button(/^Arcade:/).tap();
+      await hint.waitFor();
+      // The projection can be present before camera travel settles. Tap the
+      // visible cabinet after arrival, not an earlier moving screen coordinate.
+      await page.locator('[data-room][data-station="arcade"][data-settled="true"]').waitFor();
+    };
+    const settled = count => page.waitForFunction(n => {
+      const state = window.__roomCoins();
+      return state.count === n && !state.active && !state.pending;
+    }, count);
+    const capture = name => shot(page, "coins-" + browserName + "-" + name);
+    try {
+      await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
+      await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]', { timeout: 60000 });
+      assert.deepEqual(await page.evaluate(() => window.sounds), []);
+      await enter();
+      await page.locator('[data-cabinet-selected="true"]:focus').waitFor();
+      await page.keyboard.press("ArrowRight");
+      const selected = page.locator('[data-cabinet-selected="true"]');
+      await page.waitForTimeout(400);
+      const title = await selected.textContent();
+      await capture("picker");
+      if (reduced) {
+        await page.keyboard.press("Shift+Tab");
+        assert.ok(await hint.evaluate(el => document.activeElement === el));
+        await page.keyboard.press("Enter");
+      } else {
+        const touch = await touchSession(page);
+        await touch.down(1, 195, 725);
+        await touch.move(1, 195, 690);
+        await touch.move(1, 196, 590);
+        await touch.up(1);
+      }
+      await press.waitFor();
+      await checkLens(page, press);
+      assert.equal(await page.evaluate(() => scrollY), 0);
+      assert.equal(await page.evaluate(() => window.__roomCoins().reduced), reduced);
+      await capture("door");
+      await page.evaluate(() => {
+        window.samples = [];
+        const sample = time => {
+          const { count, active, pending, first, press } = window.__roomCoins();
+          window.samples.push({ time, count, active, pending, y: first?.y, z: first?.z, press });
+          if (count < 555 || active) requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+      await press.tap();
+      await settled(1);
+      const first = await page.evaluate(() => window.__roomCoins().first);
+      assert.ok(first.y > 0 && first.y < 0.005);
+      assert.ok(first.z > 0.392);
+      await capture("first");
+      await press.focus();
+      await page.keyboard.press("Space");
+      await settled(2);
+      const sounds = await page.evaluate(() => window.sounds);
+      if (await page.evaluate(() => !!window.AudioBufferSourceNode)) {
+        assert.equal(sounds.filter(ms => ms === 75).length, 2, JSON.stringify(sounds));
+        assert.equal(sounds.filter(ms => ms === 260).length, 2, JSON.stringify(sounds));
+      } else {
+        assert.equal(browserName, "webkit");
+        assert.deepEqual(sounds, []);
+      }
+      await press.click();
+      // The in-page sampler proves progressive rendered motion. Do not pause
+      // the compositor for a screenshot or API round trips during this interval.
+      await settled(555);
+      await press.focus();
+      for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
+      await settled(555);
+      await page.getByText("555 coins", { exact: true }).waitFor();
+      await capture("settled");
+      const samples = await page.evaluate(() => window.samples);
+      const flow = samples.filter(s => s.count > 2);
+      const intervals = flow.slice(1).map((s,i) => s.time - flow[i].time).sort((a,b) => a-b);
+      const stats = {
+        browser: browser.version(), frames: flow.length, ms: flow.at(-1).time - flow[0].time,
+        peakActive: Math.max(...flow.map(s => s.active)), p95: intervals[Math.floor(intervals.length * 0.95)],
+        quality: await page.locator("[data-room]").getAttribute("data-quality"),
+      };
+      console.log(stats);
+      report("coins-" + browserName, { stats, samples });
+      const emitted = await page.evaluate(() => window.__roomCoins().firstEmission);
+      assert.ok(emitted && emitted.y > 0.15 && emitted.z < 0.47 && emitted.press > 0, JSON.stringify(emitted));
+      assert.ok(samples.some(s => s.count === 1 && s.active > 0 && s.y > 0.005), "first coin must be visible in flight");
+      assert.ok(flow.length > 10 && stats.peakActive < 120 && stats.ms < 15000, JSON.stringify(stats));
+      assert.ok(flow.every((s,i) => s.count + s.pending === 555 && (!i || s.count >= flow[i-1].count)));
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForTimeout(reduced ? 300 : 1750);
+      await checkLens(page, press);
+      if (browserName === "webkit") {
+        const png = await page.locator("[data-room-canvas] canvas").evaluate(c => c.toDataURL().split(",")[1]);
+        writeFileSync(OUT + "/coins-webkit-landscape-buffer.png", Buffer.from(png, "base64"));
+      } else await capture("landscape");
+      await press.tap();
+      await settled(555);
+      await page.keyboard.press("Escape");
+      await hint.waitFor();
+      assert.equal(await selected.textContent(), title);
+      await page.mouse.click(...await cabinetPoint(hint));
+      await press.waitFor();
+      await settled(555);
+      await button("Back to games").click();
+      await hint.waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator('[data-station="overview"][data-settled="true"]').waitFor();
+      await page.getByRole("switch", { name: "Room sound" }).click();
+      await enter();
+      await page.touchscreen.tap(...await cabinetPoint(hint));
+      await press.waitFor();
+      await settled(555);
+      await button(/^Back$/).click();
+      await button("Reset room").click();
+      await settled(0);
+      await enter();
+      await page.touchscreen.tap(...await cabinetPoint(hint));
+      await press.waitFor();
+      const before = await page.evaluate(() => window.sounds.length);
+      await press.tap();
+      await settled(1);
+      assert.equal(await page.evaluate(() => window.sounds.length), before);
+      assert.deepEqual(realErrors(logs), []);
+    } catch (error) {
+      console.log(realErrors(logs), await page.evaluate(() => [window.__roomCoins?.(), window.sounds?.slice(0,8), document.activeElement?.outerHTML.slice(0,160)]));
+      await capture("failure");
+      throw error;
+    } finally { await browser.close(); }
+  });
+}
+
+test("mobile: cabinet face tap and swipe reveal hidden coin deck without activating it", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ mobile: true, width: 390, height: 844, reducedMotion: "reduce" });
+  try {
+    await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
+    await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]');
+    await page.getByRole("button", { name: /^Arcade:/ }).tap();
+    const bottom = page.getByRole("button", { name: "Below deck" });
+    const back = page.getByRole("button", { name: "Back to games" });
+    const coin = page.getByRole("button", { name: "Press coin return" });
+    const untouched = () => page.evaluate(() => {
+      const { count, pending, active } = window.__roomCoins();
+      return [count, pending, active];
+    });
+    await bottom.waitFor();
+    assert.equal(await bottom.textContent(), "");
+    await page.touchscreen.tap(...await cabinetPoint(bottom));
+    await coin.waitFor();
+    assert.deepEqual(await untouched(), [0, 0, 0]);
+    assert.equal(await back.textContent(), "");
+    assert.equal(await page.locator('[data-room-panel="arcade"] iframe').count(), 0);
+    await back.tap();
+    await bottom.waitFor();
+    const t = await touchSession(page);
+    const box = await bottom.boundingBox();
+    assert.ok(box);
+    const x = box.x + box.width / 2, y = Math.min(box.y + box.height / 2, 740);
+    assert.ok(await bottom.evaluate((el, [x, y]) => document.elementFromPoint(x, y) === el, [x, y]));
+    await t.down(3, x, y);
+    await t.move(3, x, y - 70);
+    await t.cancel();
+    assert.equal(await coin.count(), 0, "cancelled swipe cannot enter the lower deck");
+    await t.down(1, x, y);
+    await t.move(1, x, y - 70);
+    await t.up(1);
+    await coin.waitFor();
+    assert.deepEqual(await untouched(), [0, 0, 0]);
+    await t.down(2, 190, 425);
+    await t.move(2, 190, 530);
+    await t.up(2);
+    await bottom.waitFor();
+    assert.deepEqual(await untouched(), [0, 0, 0]);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.touchscreen.tap(...await cabinetPoint(bottom));
+    await coin.waitFor();
+    assert.deepEqual(await untouched(), [0, 0, 0]);
+    await back.tap();
+    await bottom.waitFor();
+    const [ax, ay] = await cabinetPoint(bottom);
+    assert.ok(ay < 330, "landscape tap target must be above the dock");
+    assert.ok(await bottom.evaluate((el, [x, y]) => document.elementFromPoint(x, y) === el, [ax, ay]));
+    await t.down(4, ax, ay);
+    await t.move(4, ax, ay - 70);
+    await t.up(4);
+    await coin.waitFor();
+    assert.deepEqual(await untouched(), [0, 0, 0]);
+    await page.keyboard.press("Escape");
+    await bottom.waitFor();
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});

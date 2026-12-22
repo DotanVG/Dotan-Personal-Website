@@ -74,6 +74,12 @@ test("two-finger pinch zooms the overview only and leaves the dock and one-finge
     await t.up(15);
     await page.waitForFunction((x) => window.__roomScreenOf("wheel-station-arcade")[0] > x + 12, left[0]);
 
+    // Overview is also a camera-only reset while already viewing the room.
+    // At this point the pan and zoom have both been changed by real touch input.
+    await page.getByRole("button", { name: "Overview", exact: true }).tap();
+    await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+    assert.ok(dist(initial, await cabinet()) < 2, "Overview restores the original centered wide camera");
+
     await page.getByRole("button", { name: /^Whiteboard/ }).tap();
     await page.waitForSelector('[data-room][data-station="whiteboard"][data-settled="true"]');
     assert.equal(await touchAction(), "pinch-zoom", "station canvas allows native pinch; station panels opt into their own gestures");
@@ -90,6 +96,39 @@ test("two-finger pinch zooms the overview only and leaves the dock and one-finge
     await browser.close();
   }
 });
+
+for (const reducedMotion of ["reduce", "no-preference"]) {
+  test(`Overview recenters immediately after pinch and retains station Back (${reducedMotion})`, { timeout: 180000 }, async () => {
+    const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion });
+    try {
+      await openRoom(page);
+      const t = await touchSession(page);
+      const cabinet = () => at(page, "wheel-station-arcade");
+      const initial = await cabinet();
+      const tolerance = reducedMotion === "reduce" ? 2 : 20; // normal ambient drift is intentional
+      for (const [a, b] of [[11, 12], [21, 22]]) {
+        await t.down(a, 118, 470);
+        await t.down(b, 272, 470);
+        await t.move(a, 62, 470);
+        await t.move(b, 328, 470);
+        await page.waitForFunction((x) => window.__roomScreenOf("wheel-station-arcade")[0] < x - 65, initial[0]);
+        await t.up(a);
+        await t.up(b);
+        await page.getByRole("button", { name: "Overview", exact: true }).tap();
+        await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+        assert.ok(dist(initial, await cabinet()) < tolerance, "camera returns to its centered wide position");
+      }
+      await page.getByRole("button", { name: /^Whiteboard/ }).tap();
+      await page.waitForSelector('[data-room][data-station="whiteboard"][data-settled="true"]');
+      await page.getByRole("button", { name: "Back", exact: true }).tap();
+      await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+      assert.ok(dist(initial, await cabinet()) < tolerance, "Back retains the default overview camera");
+      assert.deepEqual(realErrors(logs), []);
+    } finally {
+      await browser.close();
+    }
+  });
+}
 
 test("liquid glass rail is clearer while hovered and transparent again on leave", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
@@ -345,7 +384,7 @@ test("computer opens a public GitHub repo and external project inside its screen
   }
 });
 
-for (const browserName of ["chromium", "webkit"]) test(`native desk formats a real GitHub README without loading remote content (${browserName})`, { timeout: 240000 }, async () => {
+for (const browserName of ["chromium", "webkit"]) test(`native desk formats a real GitHub README with confined media (${browserName})`, { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce", browserName });
   try {
     const remote = [];
@@ -364,12 +403,34 @@ for (const browserName of ["chromium", "webkit"]) test(`native desk formats a re
     assert.equal(await docs.getAttribute("href"), "https://docs.claude.com/en/docs/claude-code/skills");
     assert.equal(await docs.getAttribute("target"), "_blank");
     assert.match(await docs.getAttribute("rel"), /noopener/);
-    await page.setViewportSize({ width: 844, height: 390 });
-    await readme.getByRole("heading", { name: /Video Director/i, level: 5 }).waitFor();
+    const gif = readme.getByRole("img", { name: /16:9 example: kinetic hook/ });
+    await gif.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => {
+      const img = document.querySelector('[data-desk-readme] img[src$="/trailer-16x9.gif"]');
+      return img && img.complete && img.naturalWidth > 0;
+    }, null, { timeout: 30000 });
+    await readme.getByRole("heading", { name: /Video Director/i, level: 5 }).waitFor({ state: "attached" });
+    const activeDesk = page.locator('[data-room-panel="computer"][data-desk-position="active"]');
+    for (const [width, height, orientation] of [[390, 844, "portrait"], [844, 390, "landscape"]]) {
+      if (width !== 390) await page.setViewportSize({ width, height });
+      // The DOM is intentionally retained during orientation changes. Wait for the
+      // projected desktop to catch up, not just for the README nodes to still exist.
+      await activeDesk.and(page.locator(`[data-desk-orientation="${orientation}"]`)).waitFor();
+      const text = readme.getByText(/HyperFrames/i).first();
+      await text.scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => {
+        const desk = document.querySelector('[data-room-panel="computer"][data-desk-position="active"]');
+        const article = desk?.querySelector('[data-desk-readme]');
+        const panel = article?.closest('[role="tabpanel"]');
+        const img = article?.querySelector('img[src$="/trailer-16x9.gif"]');
+        return !!panel && !!img && /HyperFrames/i.test(article.innerText)
+          && img.getBoundingClientRect().width <= article.getBoundingClientRect().width
+          && panel.scrollWidth <= panel.clientWidth + 1;
+      });
+    }
     const widths = await readme.evaluate((el) => [el.scrollWidth, el.clientWidth]);
     assert.ok(widths[0] <= widths[1] + 1, "scrollable tables stay inside the computer preview");
-    assert.match(await readme.innerText(), /HyperFrames/i);
-    assert.equal(await readme.locator("img, iframe, script").count(), 0);
+    assert.equal(await readme.locator("iframe, script").count(), 0);
     await page.getByRole("button", { name: "Back", exact: true }).tap();
     const monitor = page.locator("[data-desk-presentation=preview][data-desk-position=preview]");
     await monitor.waitFor({ state: "visible" });
@@ -379,7 +440,8 @@ for (const browserName of ["chromium", "webkit"]) test(`native desk formats a re
     await page.getByRole("tab", { name: "Projects", exact: true }).tap();
     await page.locator('button[data-desk-source="https://github.com/DotanVG/video-director-skill"]').tap();
     await readme.getByRole("table").first().getByRole("cell", { name: /Directs/i }).waitFor();
-    assert.deepEqual(remote, [], "README is already stored with the site; visitors never fetch it from GitHub");
+    assert.ok(remote.length > 0 && remote.every((url) => /^https:\/\/raw\.githubusercontent\.com\/DotanVG\/video-director-skill\/HEAD\/examples\/[\w-]+\.gif$/i.test(url)),
+      "only the current repository’s original GIF media is fetched, never README data or third-party badges");
     await page.getByRole("tab", { name: "LinkedIn", exact: true }).tap();
     await page.getByText("Portfolio view", { exact: false }).waitFor();
     assert.match(await page.getByRole("link", { name: /View on LinkedIn/ }).getAttribute("href"), /^https:\/\/(www\.)?linkedin\.com\//);
@@ -763,7 +825,9 @@ for (const { width, height, browserName, mobile } of [
   { width: 844, height: 390, browserName: "chromium", mobile: true },
   { width: 1280, height: 800, browserName: "chromium", mobile: false },
 ]) {
-  test(`Computer tabs and Whiteboard tools stay reachable without the Explore header at ${width}x${height}`, { timeout: 120000 }, async () => {
+  // Desktop software rendering can take longer through two stations and their return trips.
+  // Keep the mobile and individual action deadlines; only widen the desktop journey budget.
+  test(`Computer tabs and Whiteboard tools stay reachable without the Explore header at ${width}x${height}`, { timeout: mobile ? 120000 : 180000 }, async () => {
     const { browser, page } = await launch({ width, height, browserName, mobile, reducedMotion: "reduce" });
     try {
       await openRoom(page);
@@ -798,6 +862,50 @@ for (const { width, height, browserName, mobile } of [
       await activate(nav.getByRole("button", { name: "Back", exact: true }));
       await mode.waitFor();
       assert.equal(await header.evaluate((element) => element.inert), false);
+    } finally { await browser.close(); }
+  });
+}
+
+for (const mobile of [true, false]) {
+  test(`deep zoom unlocks vertical and horizontal room tilt via ${mobile ? "touch" : "mouse"}`, { timeout: 120000 }, async () => {
+    const width = mobile ? 390 : 1280, height = mobile ? 844 : 800;
+    const { browser, page, logs } = await launch({ width, height, mobile, reducedMotion: "reduce" });
+    try {
+      await openRoom(page);
+      const cabinet = () => at(page, "wheel-station-arcade");
+      const initial = await cabinet();
+      const t = mobile ? await touchSession(page) : null;
+      if (t) {
+        // A long pinch reaches beyond the former 1.65x limit.
+        await t.down(11, 155, 470); await t.down(12, 235, 470);
+        await t.move(11, 25, 470); await t.move(12, 365, 470);
+        await t.up(11); await t.up(12);
+      } else {
+        await page.mouse.move(25, 325);
+        await page.keyboard.down("Shift"); await page.mouse.wheel(0, -1000); await page.keyboard.up("Shift");
+      }
+      await page.waitForFunction((x) => window.__roomScreenOf("wheel-station-arcade")[0] < x - 150, initial[0]);
+      const zoomed = await cabinet();
+      const x = mobile ? 45 : 140, y = mobile ? 240 : 220;
+      if (t) {
+        await t.down(13, x, y); await t.move(13, x, y + 20); await t.move(13, x, y + 130); await t.up(13);
+      } else {
+        await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 20); await page.mouse.move(x, y + 130, { steps: 5 }); await page.mouse.up();
+      }
+      await page.waitForFunction((y) => Math.abs(window.__roomScreenOf("wheel-station-arcade")[1] - y) > 30, zoomed[1]);
+      const tilted = await cabinet();
+      if (t) {
+        await t.down(14, x, y); await t.move(14, x + 20, y); await t.move(14, x + 140, y); await t.up(14);
+      } else {
+        await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 20, y); await page.mouse.move(x + 140, y, { steps: 5 }); await page.mouse.up();
+      }
+      await page.waitForFunction((x) => Math.abs(window.__roomScreenOf("wheel-station-arcade")[0] - x) > 30, tilted[0]);
+      assert.equal(await attr(page, "station"), "overview");
+      const overview = page.getByRole("button", { name: "Overview", exact: true });
+      if (t) await overview.tap(); else await overview.click();
+      await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
+      assert.ok(dist(initial, await cabinet()) < 2, "Overview snaps to initial wide view on both axes");
+      assert.deepEqual(realErrors(logs), []);
     } finally { await browser.close(); }
   });
 }

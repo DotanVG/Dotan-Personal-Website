@@ -29,3 +29,16 @@ test("obsolete arrivals cannot reopen panels when users switch stations quickly"
   assert.equal(roomTravel(again, { type: "arrive", generation: back.generation }), again);
   assert.equal(roomTravel(again, { type: "arrive", generation: again.generation }).phase, "station");
 });
+
+
+test("repeated Overview navigation generates a fresh arrival without entering a station", () => {
+  const overview = roomTravel(initialTravel, { type: "arrive", generation: 0 });
+  const recenter = roomTravel(overview, { type: "go", target: null, open: false });
+  assert.equal(recenter.generation, overview.generation + 1);
+  assert.equal(recenter.phase, "exiting");
+  assert.equal(recenter.target, null);
+  assert.equal(roomTravel(recenter, { type: "arrive", generation: overview.generation }), recenter);
+  const again = roomTravel(recenter, { type: "go", target: null, open: false });
+  assert.equal(roomTravel(again, { type: "arrive", generation: recenter.generation }), again);
+  assert.equal(roomTravel(again, { type: "arrive", generation: again.generation }).phase, "overview");
+});

@@ -4,6 +4,9 @@ import { BASE, launch, realErrors, shot, sleep, touchSession } from "./lib.mjs";
 import { openRoom, at, drag, dist, reset } from "./room-interaction-helpers.mjs";
 
 const LAMP_IDS = ["lamp-left", "lamp-mid", "lamp-right"];
+// Real held input; eight interpolation steps are enough to exercise the rope
+// drag while avoiding dozens of SwiftShader/compositor round trips per case.
+const LAMP_PULL = { distance: 265, steps: 8, hold: 2700 };
 
 // The aggregate budget includes real software-rendered input, audio, screenshot and browser cleanup.
 // Individual lamp, audio and Reset waits still retain their original deadlines.
@@ -38,7 +41,7 @@ test("pulling down every lamp starts the disco, reduced motion holds it still, a
       const home = await at(page, id);
       console.log("[disco] drag", id, home);
       // Keep the real held pull, but avoid redundant input round trips on software WebGL.
-      await drag(page, [home[0], home[1] + 8], [0, 265], { steps: 8, hold: 2700 });
+      await drag(page, [home[0], home[1] + 8], [0, LAMP_PULL.distance], LAMP_PULL);
       await page.waitForFunction(([id, home]) => window.__roomScreenOf(id)?.[1] > home[1] + 140, [id, home], { timeout: 25000 });
       console.log("[disco] lamp displaced", id);
       if (i < 2) { assert.equal(await party.count(), 0); assert.equal(musicRequests, 0); }
@@ -92,6 +95,8 @@ for (const reducedMotion of ["no-preference", "reduce"]) {
       const screen = (name) => page.evaluate((id) => window.__roomScreenOf(id), name);
       await page.waitForFunction(() => !!window.__roomScreenOf?.("neon-sign"));
       const original = await screen("neon-sign");
+      const phase = (name) => console.log(`[disco-camera:${reducedMotion}] ${name}`);
+      phase("room settled");
       if (reducedMotion === "no-preference") {
         await page.evaluate(() => {
           let since;
@@ -114,15 +119,16 @@ for (const reducedMotion of ["no-preference", "reduce"]) {
           requestAnimationFrame(observe);
         });
       }
-      for (const id of ["lamp-left", "lamp-mid", "lamp-right"]) {
+      for (const id of LAMP_IDS) {
         const [x, y] = await screen(id);
+        phase(`pulling ${id}`);
         await page.mouse.move(x, y + 8);
         await page.mouse.down();
-        for (let i = 1; i <= 21; i++) {
-          await page.mouse.move(x, y + 8 + 265 * i / 21);
+        for (let i = 1; i <= LAMP_PULL.steps; i++) {
+          await page.mouse.move(x, y + 8 + LAMP_PULL.distance * i / LAMP_PULL.steps);
           await sleep(30);
         }
-        if (id !== "lamp-right") await sleep(2700);
+        if (id !== "lamp-right") await sleep(LAMP_PULL.hold);
         else {
           await page.waitForSelector('[data-room-disco="true"]', { timeout: 10000 });
           if (reducedMotion === "no-preference") {
@@ -132,6 +138,7 @@ for (const reducedMotion of ["no-preference", "reduce"]) {
             assert.ok(Math.hypot(original[0] - stationary[0], original[1] - stationary[1]) < 2,
               "reduced motion keeps the framing");
           }
+          phase("party and reveal framing verified while third lamp is held");
         }
         await page.mouse.up();
       }
@@ -139,6 +146,7 @@ for (const reducedMotion of ["no-preference", "reduce"]) {
         const pt = window.__roomScreenOf("neon-sign");
         return pt && Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) < 20;
       }, original, { timeout: 10000 });
+      phase("Overview framing restored");
       const motion = () => page.evaluate(() => window.__roomDiscoMotion());
       const sample = async () => {
         const from = await motion();
@@ -196,6 +204,7 @@ for (const reducedMotion of ["no-preference", "reduce"]) {
         await drag(page, [x, y], [50, 0], { steps: 3 });
         assert.deepEqual(await motion(), before, "reduced motion keeps the ball and lights stationary under a swipe");
       }
+      phase("spin behavior verified");
       await page.locator('[data-room-reset="shown"]').click();
       await page.waitForSelector('[data-room-disco="false"]');
       await page.waitForFunction(() => window.__roomDiscoMotion() === null);

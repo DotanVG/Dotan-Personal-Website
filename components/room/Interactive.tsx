@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { body, dragSupportHeight, nudge, ROOM, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type Rope, type V3 } from "./physics";
+import { blockRestingProp, body, dragSupportHeight, nudge, ROOM, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type RestingPropSources, type Rope, type V3 } from "./physics";
 import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, type PropDef } from "./layout";
 import { ARCADE, SURFACES, WHITEBOARD, deskRimPose, type StationId } from "./stations";
 import { claimPointer, clickSuppressed, releaseClaim, suppressClick, useRoom } from "./roomStore";
@@ -16,6 +16,8 @@ import { spotlightStep } from "./spotlight";
 import { roomAudio } from "./audioManager";
 import { lavaWax, stepWax } from "./lava";
 import { waxMaterial, updateWaxMaterial } from "./waxMaterial";
+import { RoomRubik, RubikRoomConfetti, RubikRoomTrail } from "./RoomRubik";
+import { addCirclePoint, circleGesture, circleSpinVelocity, type CirclePoint } from "./rubikGesture";
 
 /** Live objects render on layer 1: lit, pickable and shadowed, but left out of the contact shadows baked once at load. */
 export const LIVE_LAYER = 1;
@@ -38,6 +40,7 @@ type DragHandlers = {
   /** The pointer moved past the tap threshold: this is a drag. */
   start: (touch: boolean) => void;
   move: (point: THREE.Vector3, onSupport: boolean) => void;
+  pointerSample?: (x: number, y: number, t: number) => void;
   /** Lowest possible height of the originally grabbed point, for loose props only. */
   supportHeight?: () => number;
   lockToSupport?: () => boolean;
@@ -69,10 +72,24 @@ function useDrag() {
     let dragging = false;
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
+      // A slow browser can deliver an entire section of the circle as a single
+      // PointerEvent. Read its real intermediate samples for gesture recognition;
+      // the physical drag still projects only the newest pointer position.
+      const samples = h.pointerSample ? ev.getCoalescedEvents?.() : undefined;
       if (!dragging) {
-        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < (touch ? 10 : 4)) return;
+        const pastSlop = (p: PointerEvent) => Math.hypot(p.clientX - x0, p.clientY - y0) >= (touch ? 10 : 4);
+        if (!pastSlop(ev) && !samples?.some(pastSlop)) return;
         dragging = true;
         h.start(touch);
+      }
+      if (samples) {
+        for (const sample of samples) h.pointerSample?.(sample.clientX, sample.clientY, sample.timeStamp);
+      }
+      const last = samples?.at(-1);
+      // Use the dispatch event on browsers without coalesced events and avoid
+      // replaying it if the browser already included the same final coordinates.
+      if (!last || last.clientX !== ev.clientX || last.clientY !== ev.clientY) {
+        h.pointerSample?.(ev.clientX, ev.clientY, ev.timeStamp);
       }
       const r = gl.domElement.getBoundingClientRect();
       ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
@@ -161,9 +178,19 @@ type PropSim = {
   changed: boolean;
   /** In the air from a tap: its own hop and wobble are a reaction, not a change. */
   hop: boolean;
+  circle: CirclePoint[];
+  circleFired: boolean;
+  circleAt: number;
 };
 
-export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats }) {
+function heldContacts(b: Body, before: V3 | undefined, sources: RestingPropSources) {
+  if (!before) return;
+  for (const read of sources) {
+    for (const obstacle of read()) if (obstacle !== b) blockRestingProp(b, obstacle, before, COLLIDERS);
+  }
+}
+
+export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; mats: PropMats; looseContacts: RestingPropSources }) {
   const group = useRef<THREE.Group>(null);
   useLiveLayer(group);
   const refs = useRef<(THREE.Group | null)[]>([]);
@@ -171,10 +198,15 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
     () =>
       PROPS.map((def) => {
         const home = new THREE.Quaternion().setFromAxisAngle(UP, def.yaw);
-        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], dragHeight: def.r, back: null, changed: false, hop: false, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
+        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], dragHeight: def.r, back: null, changed: false, hop: false, circle: [], circleFired: false, circleAt: 0, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
       }),
     [],
   );
+  useEffect(() => {
+    const read = () => sims.filter(s => !s.back && s.body.asleep && !s.body.held).map(s => s.body);
+    looseContacts.add(read);
+    return () => { looseContacts.delete(read); };
+  }, [looseContacts, sims]);
   const drag = useDrag();
   const setChanged = useRoom((s) => s.setChanged);
   const setDragging = useRoom((s) => s.setDragging);
@@ -209,7 +241,11 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
         }
       } else {
         const steps = Math.ceil(dt / (1 / 240));
-        for (let n = 0; n < steps; n++) stepBody(b, dt / steps, COLLIDERS, KEEP_OUT, b.held ? s.target : undefined, s.contact);
+        for (let n = 0; n < steps; n++) {
+          const before: V3 | undefined = b.held ? [...b.p] : undefined;
+          stepBody(b, dt / steps, COLLIDERS, KEEP_OUT, b.held ? s.target : undefined, s.contact);
+          heldContacts(b, before, looseContacts);
+        }
         orient(s, dt);
       }
       const g = refs.current[i];
@@ -246,9 +282,19 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
           }}
           onPointerOut={() => setCursor("")}
           onClick={(e) => e.stopPropagation()}
-          onPointerDown={(e) =>
-            drag(e, {
+          onPointerDown={(e) => {
+            if (s.def.kind === "cube" && useRoom.getState().rubikMagic) {
+              suppressClick();
+              e.stopPropagation();
+              return;
+            }
+            if (s.def.kind === "cube") suppressClick();
+            return drag(e, {
               start: () => {
+                s.circle = [[e.nativeEvent.clientX, e.nativeEvent.clientY]];
+                s.circleFired = false;
+                s.circleAt = e.nativeEvent.timeStamp;
+                if (s.def.kind === "cube") useRoom.getState().setRubikGesture(true,0,performance.now());
                 const b = s.body;
                 s.back = null;
                 s.hop = false;
@@ -261,8 +307,23 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
                 setDragging(true);
                 setCursor("grabbing");
               },
+              pointerSample: s.def.kind === "cube" ? (x,y,t) => {
+                if (s.circleFired) return;
+                const previous=s.circle.at(-1);
+                addCirclePoint(s.circle,[x,y]);
+                if (s.circle.at(-1)!==previous) {
+                  const velocity=circleSpinVelocity(s.circle,t-s.circleAt);
+                  s.circleAt=t;
+                  useRoom.getState().setRubikGesture(true,velocity,performance.now());
+                }
+                if (circleGesture(s.circle)) {
+                  s.circleFired = true;
+                  useRoom.getState().startRubikMagic();
+                }
+              } : undefined,
               supportHeight: () => s.dragHeight - s.offset[1],
               move: (pt, onSupport) => {
+                if (s.def.kind === "cube" && s.circleFired) return; // magic focuses on the last held position
                 const x = pt.x + s.offset[0];
                 const z = pt.z + s.offset[2];
                 const r = s.def.r;
@@ -274,6 +335,14 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
                 const b = s.body;
                 b.held = false;
                 b.asleep = false;
+                if (s.def.kind === "cube") useRoom.getState().setRubikGesture(false);
+                if (tap && s.def.kind === "cube") {
+                  // Claim both ends: the trailing native click must not select the desk under it.
+                  suppressClick();
+                  useRoom.getState().openRubik();
+                  setCursor("");
+                  return;
+                }
                 if (tap) {
                   // A tap is a small hop, never a move.
                   // Only a prop still at home: one already moved keeps its Reset steady through the hop.
@@ -287,12 +356,14 @@ export function GrabProps({ reduced, mats }: { reduced: boolean; mats: PropMats 
                 }
                 setCursor("grab");
               },
-            })
-          }
+            });
+          }}
         >
           <PropMesh kind={s.def.kind} m={mats} reduced={reduced} />
         </group>
       ))}
+      <RubikRoomTrail reduced={reduced} />
+      <RubikRoomConfetti reduced={reduced} />
     </group>
   );
 }
@@ -327,20 +398,6 @@ function orient(s: PropSim, dt: number) {
 export type PropMats = ReturnType<typeof usePropMats>;
 export function usePropMats() {
   const mats = useMemo(() => {
-    const cube = document.createElement("canvas");
-    cube.width = cube.height = 96;
-    const g = cube.getContext("2d")!;
-    g.fillStyle = "#101014";
-    g.fillRect(0, 0, 96, 96);
-    const colors = ["#e8463c", "#f5a623", "#f7e14b", "#3fb950", "#2f81f7", "#f0f0f0"];
-    for (let i = 0; i < 9; i++) {
-      g.fillStyle = colors[(i * 5 + 2) % 6];
-      g.beginPath();
-      g.roundRect((i % 3) * 32 + 3, Math.floor(i / 3) * 32 + 3, 26, 26, 4);
-      g.fill();
-    }
-    const cubeMap = new THREE.CanvasTexture(cube);
-    cubeMap.colorSpace = THREE.SRGBColorSpace;
     // Basketball: seams computed per texel on the unit sphere (SphereGeometry's UV mapping), so they
     // sit exactly on the ball: equator y=0, meridian x=0, and the two curved seams |x|=0.58.
     const ball = document.createElement("canvas");
@@ -373,7 +430,6 @@ export function usePropMats() {
       coffee: new THREE.MeshStandardMaterial({ color: "#2b160b", roughness: 0.2 }),
       can: new THREE.MeshStandardMaterial({ color: "#159d93", roughness: 0.3, metalness: 0.6 }),
       alu: new THREE.MeshStandardMaterial({ color: "#c9ccd1", roughness: 0.3, metalness: 1 }),
-      cube: new THREE.MeshStandardMaterial({ map: cubeMap, roughness: 0.35 }),
       ball: new THREE.MeshStandardMaterial({ map: ballMap, roughness: 0.7 }),
       // Charcoal matte shell, darker controls; faint emissive keeps them legible in the dark room.
       pad: new THREE.MeshStandardMaterial({ color: "#7b879e", roughness: 0.72, emissive: "#39455d", emissiveIntensity: 0.14 }),
@@ -477,11 +533,7 @@ function PropMesh({ kind, m, reduced }: { kind: PropDef["kind"]; m: PropMats; re
         </group>
       );
     case "cube":
-      return (
-        <mesh material={m.cube} castShadow>
-          <boxGeometry args={[0.056, 0.056, 0.056]} />
-        </mesh>
-      );
+      return <RoomRubik reduced={reduced} />;
     case "ball":
       return (
         <mesh material={m.ball} castShadow>
@@ -630,13 +682,19 @@ const lampSim = (i: number): LampSim => {
   };
 };
 
-export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
+export function PendantLamps({ reduced, touch, spot, high, onTorn, looseContacts }: {
+  looseContacts: RestingPropSources;
   reduced: boolean; touch: boolean; spot: StationId | null; high: boolean;
   onTorn: (station: StationId, torn: boolean) => void;
 }) {
   const root = useRef<THREE.Group>(null);
   useLiveLayer(root);
   const sims = useMemo(() => LAMPS.map((_, i) => lampSim(i)), []);
+  useEffect(() => {
+    const read = () => sims.flatMap(({ fixture }) => fixture?.asleep && !fixture.held ? [fixture] : []);
+    looseContacts.add(read);
+    return () => { looseContacts.delete(read); };
+  }, [looseContacts, sims]);
   const drag = useDrag();
   const cancelFixtureDrag = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cancelFixtureDrag.current?.(), []);
@@ -846,7 +904,9 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn }: {
         if (s.fixture) {
           const fb = s.fixture;
           const vy = fb.v[1];
+          const before: V3 | undefined = fb.held ? [...fb.p] : undefined;
           stepBody(fb, SUB, COLLIDERS, [], fb.held ? s.fixtureTarget : undefined);
+          heldContacts(fb, before, looseContacts);
           // The glass breaks on the first hard contact.
           if (s.glass && (fb.grounded || Math.abs(fb.v[1] - vy) > 1.2)) {
             v2.set(0, -0.08, 0).applyQuaternion(s.fq).add(v1.set(...fb.p));

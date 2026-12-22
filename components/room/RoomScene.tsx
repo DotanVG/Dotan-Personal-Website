@@ -20,11 +20,13 @@ import type { Game } from "./games";
 import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
 import { RoomGlass, RoomGlassFollow } from "./RoomGlass";
-import { FOV, OVERVIEW_WIDEST_ZOOM, STATIONS, STATION_LABEL, cabinetGutterLayout, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragYaw, fitGameFrame, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
+import { FOV, OVERVIEW_MAX_ZOOM, OVERVIEW_WIDEST_ZOOM, STATIONS, STATION_LABEL, cabinetGutterLayout, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragPitch, dragYaw, fitGameFrame, overviewPitchBounds, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { pickerControls } from "./arcadePicker";
 import { ArcadePlayControls } from "./ArcadePlayControls";
+import { coinDoorEnabled, CoinPile } from "./CoinDoor";
+import { CoinControls } from "./CoinControls";
 import { createCabinetSender } from "./cabinetSender";
 import type { ArcadeInput } from "./arcadeInput";
 import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifecycle";
@@ -40,6 +42,7 @@ const ArcadePanel = dynamic(() => loadPanels().then((m) => m.ArcadePanel), { ssr
 const ComputerPanel = dynamic(() => loadPanels().then((m) => m.ComputerPanel), { ssr: false });
 const EmbedPlayer = dynamic(() => loadPanels().then((m) => m.EmbedPlayer), { ssr: false });
 const WhiteboardPanel = dynamic(() => loadPanels().then((m) => m.WhiteboardPanel), { ssr: false });
+const RubikOverlay = dynamic(() => import("./RubikOverlay").then((m) => m.RubikOverlay), { ssr: false });
 
 function webglAvailable(): boolean {
   try {
@@ -155,10 +158,11 @@ class SceneBoundary extends Component<{ onRetry: () => void; children: ReactNode
   }
 }
 
-/** Overview-only touch camera targets; zoom 1 is the authored view. */
-type Pan = { yaw: number; zoom: number; active: boolean };
+/** Overview-only camera targets; zoom 1 is the authored view. */
+type Pan = { yaw: number; pitch: number; zoom: number; active: boolean };
 
 type RigProps = {
+  lower: boolean;
   station: StationId | null;
   scrubStation: StationId | null;
   generation: number;
@@ -169,14 +173,16 @@ type RigProps = {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const look = new THREE.Vector3();
+const panRight = new THREE.Vector3();
+const magicLook = new THREE.Vector3();
 
 /** Flies (or, with reduced motion, cuts) the camera to the station's framing. */
-function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }: RigProps) {
+function CameraRig({ lower, station, scrubStation, generation, reduced, pan, onArrive }: RigProps) {
   const camera = useThree((s) => s.camera as THREE.PerspectiveCamera);
   const invalidate = useThree((s) => s.invalidate);
   const size = useThree((s) => s.size);
   const goal = useMemo(() => {
-    const p = poseFor(station, size.width, size.height, FOV);
+    const p = poseFor(station, size.width, size.height, FOV, lower);
     const position = new THREE.Vector3(...p.position);
     const target = new THREE.Vector3(...p.target);
     if (scrubStation && scrubStation !== station) {
@@ -187,23 +193,42 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
       target.y += 0.18; // include the pendant above the station while previewing
     }
     return { position, target };
-  }, [station, scrubStation, size.width, size.height]);
-  const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; yaw: number; zoom: number; reported: number } | null>(null);
+  }, [station, lower, scrubStation, size.width, size.height]);
+  const state = useRef<{ base: THREE.Vector3; look: THREE.Vector3; yaw: number; pitch: number; zoom: number; reported: number } | null>(null);
+  const magic = useRef({ wasActive: false, eligible: false, weight: 0, target: new THREE.Vector3() });
   const previousStation = useRef(station);
+  const previousGeneration = useRef(generation);
   const reveal = useRef({ wasActive: false, age: 0, eligible: false, weight: 0, target: new THREE.Vector3() });
   const canvas = useThree((s) => s.gl.domElement);
   useEffect(() => {
-    const interrupt = () => { reveal.current.eligible = false; };
+    const interrupt = () => { reveal.current.eligible = false; magic.current.eligible = false; };
     canvas.addEventListener("pointerdown", interrupt, true);
     return () => canvas.removeEventListener("pointerdown", interrupt, true);
   }, [canvas]);
   const parallax = useRef(new THREE.Vector2());
   const ambientTime = useRef(0);
-  const limits = useRef({ width: 0, height: 0, zoom: 0, yaw: 0 });
+  const limits = useRef({ width: 0, height: 0, zoom: 0, yaw: 0, pitch: [0, 0] as [number, number] });
   useFrame(({ pointer, scene }, delta) => {
-    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), yaw: 0, zoom: station ? 1 : pan.current.zoom, reported: -1 });
+    const s = (state.current ??= { base: goal.position.clone(), look: goal.target.clone(), yaw: 0, pitch: 0, zoom: station ? 1 : pan.current.zoom, reported: -1 });
+    // A repeat Overview request recenters immediately, without resetting room state.
+    // A normal station exit keeps the existing camera flight.
+    const recenter = !station && previousStation.current === null && previousGeneration.current !== generation;
+    previousGeneration.current = generation;
+    if (recenter) {
+      pan.current.yaw = 0;
+      pan.current.pitch = 0;
+      pan.current.zoom = OVERVIEW_WIDEST_ZOOM;
+      pan.current.active = false;
+      s.base.copy(goal.position);
+      s.look.copy(goal.target);
+      s.yaw = 0;
+      s.pitch = 0;
+      s.zoom = OVERVIEW_WIDEST_ZOOM;
+      parallax.current.set(0, 0);
+      ambientTime.current = 0;
+    }
     // Holds still while a prop or lamp is dragged, so the drag plane does not slide.
-    if (!useRoom.getState().dragging && !pan.current.active) {
+    if (!recenter && !useRoom.getState().dragging && !pan.current.active) {
       parallax.current.lerp(pointer, 1 - Math.exp(-Math.min(delta, 1) * 6));
       ambientTime.current += Math.min(delta, 1);
     }
@@ -217,6 +242,7 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
     if (previousStation.current !== station) {
       if (!station) {
         p.yaw = 0;
+        p.pitch = 0;
         p.zoom = OVERVIEW_WIDEST_ZOOM;
       }
       previousStation.current = station;
@@ -227,25 +253,29 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
       limit.height = size.height;
       limit.zoom = p.zoom;
       limit.yaw = overviewYawLimit(size.width, size.height, FOV, p.zoom);
+      limit.pitch = overviewPitchBounds(size.width, size.height, FOV, p.zoom);
     }
     p.yaw = station ? 0 : Math.min(limit.yaw, Math.max(-limit.yaw, p.yaw));
+    p.pitch = station ? 0 : Math.min(limit.pitch[1], Math.max(limit.pitch[0], p.pitch));
     const yaw = scrubStation ? 0 : p.yaw;
+    const pitch = scrubStation ? 0 : p.pitch;
     const zoom = station || scrubStation ? 1 : p.zoom;
     const aim = reduced ? 1 : 1 - Math.exp(-dt * (p.active || scrubStation ? 14 : 3.4));
-    s.yaw += (yaw - s.yaw) * aim;
+    // A held prop uses the camera plane from pickup; do not shift that plane.
+    if (!useRoom.getState().dragging || station || scrubStation || recenter) {
+      s.yaw += (yaw - s.yaw) * aim;
+      s.pitch += (pitch - s.pitch) * aim;
+    }
     // Holding an object locks the view against its drag plane, even if the zoom was settling.
     if (!useRoom.getState().dragging) s.zoom += (zoom - s.zoom) * aim;
     const near = s.base.distanceToSquared(goal.position) < 1e-4 && s.look.distanceToSquared(goal.target) < 1e-4 &&
-      Math.abs(s.yaw - yaw) < 1e-3 && Math.abs(s.zoom - zoom) < 1e-3;
+      Math.abs(s.yaw - yaw) < 1e-3 && Math.abs(s.pitch - pitch) < 1e-3 && Math.abs(s.zoom - zoom) < 1e-3;
     if (near) {
       s.base.copy(goal.position);
       s.look.copy(goal.target);
       s.yaw = yaw;
+      s.pitch = pitch;
       s.zoom = zoom;
-    }
-    if (camera.zoom !== s.zoom) {
-      camera.zoom = s.zoom;
-      camera.updateProjectionMatrix();
     }
     camera.position.copy(s.base);
     // Overview only: a slow breathing drift and a little pointer parallax. Never with reduced motion.
@@ -263,12 +293,14 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
       party.eligible = !station && !scrubStation && !reduced && !p.active;
     }
     party.wasActive = disco;
+    if (recenter) { party.eligible = false; party.weight = 0; }
     if (!disco || station || scrubStation || reduced || p.active || room.dragging) party.eligible = false;
     if (party.eligible) {
       party.age += dt;
       if (party.age >= 3.1) {
         party.eligible = false;
         p.yaw = 0;
+        p.pitch = 0;
         p.zoom = OVERVIEW_WIDEST_ZOOM;
       }
     }
@@ -278,9 +310,30 @@ function CameraRig({ station, scrubStation, generation, reduced, pan, onArrive }
     // Keep this separate from the station pose: an interrupted reveal must not delay controls.
     party.weight = reduced ? 0 : THREE.MathUtils.lerp(party.weight, desired, 1 - Math.exp(-dt * 4.2));
     if (Math.abs(desired - party.weight) < 1e-3) party.weight = desired;
-    camera.lookAt(look.copy(s.look).lerp(party.target, party.weight).sub(camera.position)
-      .applyAxisAngle(UP, s.yaw * (1 - party.weight)).add(camera.position));
-    if (!near || party.weight !== desired) invalidate(); // also settle a cancelled preview in demand mode with a game open
+    // The magic camera follows the visible cube gently, after release (never while holding a prop).
+    const focus = magic.current;
+    if (room.rubikMagic && !focus.wasActive) focus.eligible = !station && !scrubStation && !reduced;
+    focus.wasActive = room.rubikMagic;
+    if (!room.rubikMagic || station || scrubStation || reduced || p.active || recenter) focus.eligible = false;
+    const focusedCube = focus.eligible && !room.dragging ? scene.getObjectByName("cube") : undefined;
+    if (focusedCube) focusedCube.getWorldPosition(focus.target);
+    const focusGoal = focusedCube ? 1 : 0;
+    focus.weight = reduced || recenter || room.dragging || station || scrubStation ? 0 : THREE.MathUtils.lerp(focus.weight, focusGoal, 1 - Math.exp(-dt * 5));
+    if (Math.abs(focusGoal - focus.weight) < 1e-3) focus.weight = focusGoal;
+    const effectiveZoom = Math.min(OVERVIEW_MAX_ZOOM, s.zoom + 0.18 * focus.weight);
+    if (camera.zoom !== effectiveZoom) {
+      camera.zoom = effectiveZoom;
+      camera.updateProjectionMatrix();
+    }
+    look.copy(s.look).lerp(party.target, party.weight).sub(camera.position).applyAxisAngle(UP, s.yaw * (1 - party.weight));
+    panRight.crossVectors(look, UP).normalize();
+    look.applyAxisAngle(panRight, s.pitch * (1 - party.weight));
+    if (focus.weight > 0) {
+      magicLook.copy(focus.target).sub(camera.position).setLength(look.length());
+      look.lerp(magicLook, 0.28 * focus.weight);
+    }
+    camera.lookAt(look.add(camera.position));
+    if (!near || party.weight !== desired || focus.weight !== focusGoal) invalidate(); // also settle a cancelled preview in demand mode with a game open
     if (near && !scrubStation && s.reported !== generation) {
       s.reported = generation;
       onArrive(generation);
@@ -511,6 +564,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const [travel, moveRoom] = useReducer(roomTravel, initialTravel);
   const station = travel.target;
   const open = travel.open;
+  const lower = travel.target === "arcade" && !!travel.lower;
+  const cabinetBottom = useRef<HTMLButtonElement>(null);
+  const coinTarget = useRef<HTMLButtonElement>(null);
+  const moveCabinet = useCallback((lower: boolean) => moveRoom({ type: "cabinet", lower }), []);
   const settled = travel.phase === "overview" || travel.phase === "station";
   const [arcadeGame, setArcadeGame] = useState<Game | null>(null);
   const arcadeLifecycle = useRef<ReturnType<typeof createArcadeLifecycle> | null>(null);
@@ -559,6 +616,14 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
   const changed = useRoomChanged();
   const resetRoom = useRoom((s) => s.reset);
+  const rubikOpen = useRoom((s) => s.rubikOpen);
+  const rubikMoves = useRoom((s) => s.rubikMoves);
+  const rubikMagic = useRoom((s) => s.rubikMagic);
+  const rubikCelebration = useRoom((s) => s.rubikCelebration);
+  const closeRubik = useRoom((s) => s.closeRubik);
+  const turnRubik = useRoom((s) => s.turnRubik);
+  useEffect(() => () => { useRoom.getState().closeRubik(); useRoom.getState().cancelRubikMagic(); }, []);
+  useEffect(() => { if (station !== null) { closeRubik(); useRoom.getState().cancelRubikMagic(); } }, [station,closeRubik]);
   const setArcade = useRoom((s) => s.setArcade);
 
   useEffect(() => {
@@ -599,6 +664,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
 
   const openStation = useCallback(
     (s: StationId) => {
+      if (useRoom.getState().rubikOpen) return;
       if (s === "computer") setDeskUnlocked(true);
       go(s, true);
       trackEvent("room_station", { station: s });
@@ -708,33 +774,52 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     const root = roomRoot.current;
     if (!root || touch || !ready || lost) return;
     let wheel: WheelSum = { sum: 0, at: -Infinity };
+    let zoomBurst = { at: -Infinity, direction: 0 };
+    function zoomOverview(delta: number, now: number, event: WheelEvent) {
+      // Use the same optical range as touch pinch; wheel up zooms toward the room.
+      pan.current.zoom = pinchZoom(pan.current.zoom, 1, Math.exp(-Math.max(-600, Math.min(600, delta)) * 0.0025));
+      zoomBurst = { at: now, direction: Math.sign(delta) };
+      event.preventDefault();
+    }
     const onWheel = (event: WheelEvent) => {
-      // Real station content, dock buttons and nested frames retain native scrolling.
-      // In particular, do not exit a panel just because its scroll offset is zero.
+      // Panels, native browser zoom, dock controls and nested frames retain scrolling.
       if (event.ctrlKey || event.metaKey || (event.deltaX === 0 && event.deltaY === 0)) return;
       const now = performance.now();
-      // Track momentum crossing onto a panel or switching axis, without cancelling those events.
+      // Momentum can cross from the scene onto a panel or switch axes.
       if (now - lastWheelActivity.current < 400) {
         lastWheelActivity.current = now;
         return;
       }
       const renderer = wheelScene.current;
-      if (!renderer || event.target !== renderer.canvas || event.defaultPrevented ||
-        Math.abs(event.deltaY) <= Math.abs(event.deltaX) || document.fullscreenElement ||
-        useRoom.getState().dragging || useRoom.getState().boardDrawing) return;
-      // Tiny deltas (a trackpad resting, noise) must not enter or leave: add them up first.
-      wheel = wheelStep(wheel, wheelPx(event.deltaY, event.deltaMode, innerHeight), now);
+      const state = useRoom.getState();
+      if (!renderer || event.target !== renderer.canvas || event.defaultPrevented || document.fullscreenElement ||
+        state.dragging || state.boardDrawing || state.rubikOpen) return;
+      const inOverview = stationRef.current === null;
+      const forceZoom = inOverview && event.shiftKey;
+      if (!forceZoom && Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const delta = wheelPx(forceZoom ? event.deltaY || event.deltaX : event.deltaY, event.deltaMode, innerHeight);
+      // Lock continuous overview zoom to its gesture, even when shifting geometry
+      // brings a station under the cursor. A new gesture can enter it normally.
+      if (inOverview && (forceZoom || (now - zoomBurst.at < 200 && Math.sign(delta) === zoomBurst.direction))) {
+        wheel = { sum: 0, at: now };
+        zoomOverview(delta, now, event);
+        return;
+      }
+      wheel = wheelStep(wheel, delta, now);
       if (Math.abs(wheel.sum) < WHEEL_MIN) return;
+      const amount = wheel.sum;
       wheel = { sum: 0, at: now };
-      if (stationRef.current === null) {
-        if (event.deltaY <= 0) return;
-        // Wheel input can arrive without a preceding pointermove after the camera moves.
-        const target = renderer.pick(event.clientX, event.clientY);
-        if (!target) return;
+      if (inOverview) {
+        const target = amount < 0 ? renderer.pick(event.clientX, event.clientY) : null;
+        if (!target) {
+          zoomOverview(amount, now, event);
+          return;
+        }
         lastWheelActivity.current = now;
+        zoomBurst = { at: -Infinity, direction: 0 };
         event.preventDefault();
         openStation(target);
-      } else if (event.deltaY < 0) {
+      } else if (amount > 0) {
         lastWheelActivity.current = now;
         event.preventDefault();
         overview();
@@ -744,14 +829,14 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     return () => root.removeEventListener("wheel", onWheel);
   }, [touch, ready, lost, openStation, overview]);
 
-  // One finger pans the cropped overview; two fingers change its optical zoom.
-  const pan = useRef<Pan>({ yaw: 0, zoom: OVERVIEW_WIDEST_ZOOM, active: false });
+  // Drag empty room space to pan; touch pinch or desktop wheel change optical zoom.
+  const pan = useRef<Pan>({ yaw: 0, pitch: 0, zoom: OVERVIEW_WIDEST_ZOOM, active: false });
   useEffect(() => {
     const root = roomRoot.current;
     if (!root || !ready || lost) return;
     type Finger = { id: number; x: number; y: number };
     const fingers = new Map<number, Finger>();
-    let drag: (Finger & { yaw: number; on: boolean }) | null = null;
+    let drag: (Finger & { yaw: number; pitch: number; on: boolean }) | null = null;
     let pinch: { pair: [Finger, Finger]; distance: number; zoom: number } | null = null;
     let pinched = false;
     let interrupted: number | null = null;
@@ -793,21 +878,22 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     // Bubble: touchable meshes have already had the chance to claim this pointer.
     const down = (e: PointerEvent) => {
       const canvas = wheelScene.current?.canvas;
-      if (!canvas || e.target !== canvas || e.pointerType !== "touch" || !e.isPrimary || stationRef.current !== null) return;
+      if (!canvas || e.target !== canvas || !e.isPrimary || stationRef.current !== null ||
+        (e.pointerType !== "touch" && (e.pointerType !== "mouse" || e.button !== 0))) return;
       const finger = { id: e.pointerId, x: e.clientX, y: e.clientY };
-      fingers.set(e.pointerId, finger);
-      if (!pointerClaimed(e.pointerId) && overviewYawLimit(canvas.clientWidth, canvas.clientHeight, FOV, pan.current.zoom) > 0) {
-        drag = { ...finger, yaw: pan.current.yaw, on: false };
+      if (e.pointerType === "touch") fingers.set(e.pointerId, finger);
+      const [minPitch, maxPitch] = overviewPitchBounds(canvas.clientWidth, canvas.clientHeight, FOV, pan.current.zoom);
+      if (!pointerClaimed(e.pointerId) && (overviewYawLimit(canvas.clientWidth, canvas.clientHeight, FOV, pan.current.zoom) > 0 || minPitch < maxPitch)) {
+        drag = { ...finger, yaw: pan.current.yaw, pitch: pan.current.pitch, on: false };
       }
     };
     // A pinched finger never starts a pan when the other lifts; both must leave first.
     const move = (e: PointerEvent) => {
       const canvas = wheelScene.current?.canvas;
       const finger = fingers.get(e.pointerId);
-      if (!canvas || !finger) return;
-      if (stationRef.current !== null) return stop();
-      finger.x = e.clientX;
-      finger.y = e.clientY;
+      if (!canvas || (!finger && drag?.id !== e.pointerId)) return;
+      if (stationRef.current !== null || useRoom.getState().rubikOpen) return stop();
+      if (finger) { finger.x = e.clientX; finger.y = e.clientY; }
       if (pinched) {
         e.stopPropagation();
         if (pinch) pan.current.zoom = pinchZoom(pinch.zoom, pinch.distance, separation(pinch.pair));
@@ -818,14 +904,16 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         const dx = e.clientX - drag.x;
         const dy = e.clientY - drag.y;
         if (Math.hypot(dx, dy) < 10) return; // a tap still taps
-        if (Math.abs(dx) < Math.abs(dy) * 1.2) return stopDrag(); // vertical: not a pan
+        if (pan.current.zoom <= 1 && Math.abs(dx) < Math.abs(dy) * 1.2) return stopDrag(); // vertical only when zoomed in
         drag.on = pan.current.active = true;
         canvas.setPointerCapture(e.pointerId);
         drag.x = e.clientX; // start from here: no jump by the slop
+        drag.y = e.clientY;
         setHovered(null);
       }
       e.stopPropagation();
       pan.current.yaw = dragYaw(drag.yaw, e.clientX - drag.x, canvas.clientWidth, canvas.clientHeight, FOV, pan.current.zoom);
+      pan.current.pitch = dragPitch(drag.pitch, e.clientY - drag.y, canvas.clientWidth, canvas.clientHeight, FOV, pan.current.zoom);
     };
     const up = (e: PointerEvent) => {
       if (drag?.id === e.pointerId) stopDrag();
@@ -846,6 +934,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     window.addEventListener("pointercancel", up);
     root.addEventListener("lostpointercapture", up);
     window.addEventListener("resize", stop);
+    window.addEventListener("blur", stop);
     return () => {
       root.removeEventListener("pointerdown", secondDown, true);
       root.removeEventListener("pointerdown", down);
@@ -854,20 +943,22 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       window.removeEventListener("pointercancel", up);
       root.removeEventListener("lostpointercapture", up);
       window.removeEventListener("resize", stop);
+      window.removeEventListener("blur", stop);
       stop();
     };
-  }, [ready, lost]);
+  }, [ready, lost, travel.generation]);
 
   // Keyboard: arrows cycle, Enter opens, Esc steps back (game -> station -> overview).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || useRoom.getState().rubikOpen) return;
       const target = e.target instanceof Element ? e.target : null;
       const inPanel = !!target?.closest("[data-room-panel]");
       if (e.key === "Escape") {
         if (document.fullscreenElement) return; // the browser leaves fullscreen first
         e.preventDefault();
-        if (game) closeGame();
+        if (lower) moveCabinet(false);
+        else if (game) closeGame();
         else if (station) overview();
         return;
       }
@@ -886,12 +977,12 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [game, station, open, overview, preview, openStation, closeGame]);
+  }, [game, station, open, overview, preview, openStation, closeGame, lower, moveCabinet]);
 
   // Opening a station (or a game) moves focus into its panel once the camera arrives.
   const showPanel = open && station !== null && settled;
   const deskActive = showPanel && station === "computer";
-  const arcadeActive = showPanel && station === "arcade";
+  const arcadeActive = showPanel && station === "arcade" && !lower;
   const cabinetActions = arcadeGame && cabinetReady ? roomCabinetActions(arcadeGame.url) : undefined;
   const bindArcade = useCallback((frame: HTMLIFrameElement) => {
     // A paused iframe navigating off-screen no longer has its trusted pause state.
@@ -930,10 +1021,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   }, [arcadeActive, arcadeSuspended, stopArcade]);
   useEffect(() => {
     const root = station === "computer" ? deskPanel.current : station === "arcade" ? arcadePanel.current : panel.current;
-    if (!showPanel || !root) return;
+    if (!showPanel || lower || !root) return;
     const focusTarget = () => {
       const view = root.querySelector("[data-desk-view]:not([hidden])") ?? root;
-      const el = view.querySelector<HTMLElement>("[data-autofocus]");
+      const el = view.querySelector<HTMLElement>("[data-cabinet-selected]") ?? view.querySelector<HTMLElement>("[data-autofocus]");
       el?.focus({ preventScroll: true });
       return !!el;
     };
@@ -945,7 +1036,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
     });
     mo.observe(root, { childList: true, subtree: true });
     return () => mo.disconnect();
-  }, [showPanel, station, game]); // also after a game opens or closes
+  }, [showPanel, station, game, lower]); // also after a game opens or closes
 
   const retry = useCallback(() => {
     setLost(false);
@@ -1072,10 +1163,13 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       data-settled={settled ? "true" : "false"}
       data-quality={quality}
       data-room-disco={discoActive}
+      data-room-rubik-magic={rubikMagic ? "active" : "idle"}
+      data-room-rubik-moves={rubikMoves.length}
+      data-room-rubik-celebration={rubikCelebration}
       data-ready={ready ? "true" : "false"}
       data-glow={glow ?? "none"}
     >
-      <div ref={depthInput} className={cn("absolute inset-0 z-0", !depthInputActive && "pointer-events-none")} style={{ touchAction: "pinch-zoom" }} />
+      <div ref={depthInput} className={cn("absolute inset-0 z-0", !depthInputActive && !lower && "pointer-events-none")} style={{ touchAction: "pinch-zoom" }} />
       <SceneBoundary key={`b${canvasKey}`} onRetry={retry}>
         <Canvas
           key={canvasKey}
@@ -1087,7 +1181,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           camera={{ fov: FOV, near: 0.05, far: 40, position: [0, 2, 4] }}
           data-room-canvas
           // The room owns overview gestures; an open station leaves native page pinch alone.
-          style={{ touchAction: station === null ? "none" : "pinch-zoom", pointerEvents: depthInputActive ? "none" : "auto" }}
+          style={{ touchAction: station === null ? "none" : "pinch-zoom", pointerEvents: depthInputActive || lower ? "none" : "auto" }}
           frameloop={!compiled ? "never" : paused ? "demand" : "always"}
           onCreated={({ gl, scene, camera }) => {
             gl.toneMappingExposure = 1.1;
@@ -1121,7 +1215,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           onPointerMissed={() => setHovered(null)}
           aria-label="A 3D room with an arcade cabinet, a computer desk and a whiteboard. Use the station buttons below to visit each one."
         >
-          <CameraRig station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
+          <CameraRig lower={lower} station={station} scrubStation={scrubStation} generation={travel.generation} reduced={reduced} pan={pan} onArrive={arrive} />
+          {coinDoorEnabled && <CoinPile target={coinTarget} cabinetBottom={cabinetBottom} reduced={reduced} minimal={quality === "minimal"} />}
           <PanelTracker station={showPanel && station === "whiteboard" ? station : null} panel={panel} />
           <PanelTracker station={arcadeActive && !scrubStation ? "arcade" : null} panel={arcadePanel} picker={arcadeActive && !arcadeGame} playControls={arcadeActive && !!arcadeGame && !scrubStation} embedded={!!arcadeGame} modeControl={modeControl} />
           <PanelTracker station={deskInteractive ? "computer" : null} panel={deskPanel} embedded={!!deskProject} modeControl={modeControl} />
@@ -1153,7 +1248,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         </div>
       )}
 
-      {(arcadeActive || arcadeGame) && (
+      {coinDoorEnabled && showPanel && station === "arcade" && !arcadeGame && !scrubStation && (
+        <CoinControls lower={lower} move={moveCabinet} target={coinTarget} cabinetBottom={cabinetBottom} background={depthInput} />
+      )}
+      {(arcadeActive || arcadeGame || (station === "arcade" && open && travel.lower !== undefined)) && (
         <div ref={arcadePanel} data-room-panel={arcadeActive ? "arcade" : undefined} data-arcade-view={arcadeGame ? "game" : "picker"}
           role="region" aria-label={STATION_LABEL.arcade} tabIndex={-1}
           hidden={!arcadeActive} inert={!arcadeActive || !!scrubStation}
@@ -1319,15 +1417,17 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           {touch ? (
             <>
               Tap a station &middot; Pinch to zoom
-              {/* Only where the overview crops the room (see overviewYawLimit) does a drag turn it. */}
-              <span className="hidden [@media(max-aspect-ratio:3/2)]:inline"> &middot; Drag to look around</span>
+              <span> &middot; Drag to look around</span>
             </>
           ) : (
-            <>Click a station &middot; &larr; &rarr; to move &middot; Enter to open &middot; Esc to step back</>
+            <>Click a station &middot; Shift + scroll to zoom &middot; Drag to look around &middot; Esc to step back</>
           )}
         </p>
       )}
 
+      {rubikOpen && ready && !lost && (
+        <RubikOverlay moves={rubikMoves} onMove={turnRubik} onClose={closeRubik} reducedMotion={reduced} />
+      )}
       {!ready && <LoadingScreen />}
       {lost && (
         <Fallback
@@ -1350,7 +1450,7 @@ function DebugProbe() {
   useEffect(() => {
     if (process.env.MINI_DEBUG !== "1") return;
     const v = new THREE.Vector3();
-    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
+    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomRubikParticles?: () => { count: number; landed: number } | null; __roomRubikMotion?: () => { angle: number; velocity: number; trail: number; pull: number } | null; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
     w.__roomScreenOf = (name) => {
       const o = scene.getObjectByName(name);
       if (!o) return null;
@@ -1364,6 +1464,22 @@ function DebugProbe() {
       if (!spin) return null;
       const sweep = Array.from({ length: 6 }, (_, i) => party?.getObjectByName("disco-head-" + i)?.getObjectByName("disco-moving-head")?.quaternion.toArray() ?? []).flat();
       return { angle: spin.rotation.y, velocity: spin.userData.velocity ?? 0, sweep };
+    };
+    w.__roomRubikMotion = () => {
+      const item = scene.getObjectByName("rubik-visual");
+      const trail = scene.getObjectByName("rubik-room-trail") as THREE.InstancedMesh | undefined;
+      return item ? {angle:item.userData.angle ?? 0,velocity:item.userData.velocity ?? 0,trail:trail?.count ?? 0,pull:item.position.length()} : null;
+    };
+    w.__roomRubikParticles = () => {
+      const confetti = scene.getObjectByName("rubik-room-confetti") as THREE.InstancedMesh | undefined;
+      if (!confetti) return null;
+      const matrix = new THREE.Matrix4();
+      let landed = 0;
+      for (let i = 0; i < confetti.count; i++) {
+        confetti.getMatrixAt(i,matrix);
+        if (matrix.elements[13] <= 0.018) landed++;
+      }
+      return { count: confetti.count, landed };
     };
     // Local browser regression fixture: put the real ball on the same screen ray
     // at two depths without depending on the timing of a simulated throw.
@@ -1394,7 +1510,7 @@ function DebugProbe() {
       return pool && { scale: pool.scale.x, opacity: pool.material.opacity, exposure: gl.toneMappingExposure, rim: rim?.visible,
         beam: beam?.visible ? beam.material.uniforms.strength.value : 0, anchor: anchor?.getWorldPosition(v).toArray(), fixture: fixture?.getWorldPosition(v).toArray() };
     };
-    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomDiscoMotion; delete w.__roomLighting; delete w.__roomScreenDepth; };
+    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomDiscoMotion; delete w.__roomRubikParticles; delete w.__roomRubikMotion; delete w.__roomLighting; delete w.__roomScreenDepth; };
   }, [camera, gl, invalidate, scene, size]);
   return null;
 }

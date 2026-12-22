@@ -113,8 +113,13 @@ export function fitDistance(w: number, h: number, fovDeg: number, aspect: number
  * Camera pose that shows the surface head-on, centred in the part of the
  * viewport the dock leaves free.
  */
-export function poseFor(station: StationId | null, width: number, height: number, fovDeg = FOV) {
-  const s = station ? surfaceFor(station, width, height) : OVERVIEW;
+export function poseFor(station: StationId | null, width: number, height: number, fovDeg = FOV, lower = false) {
+  const s: Surface = station === "arcade" && lower ? {
+    center: arcadeToWorld([0, 0.27, 0.45]),
+    normal: arcadeDir([0, Math.sin(0.38), Math.cos(0.38)]),
+    up: arcadeDir([0, Math.cos(0.38), -Math.sin(0.38)]),
+    w: 0.59, h: 0.92,
+  } : station ? surfaceFor(station, width, height) : OVERVIEW;
   const below = s.below ?? 0;
   const dock = dockPx(height);
   const freeH = Math.max(1, height - dock - TOP_PX);
@@ -159,10 +164,34 @@ export function dragYaw(startYaw: number, dx: number, width: number, height: num
 }
 
 export const OVERVIEW_WIDEST_ZOOM = 0.72;
+export const OVERVIEW_MAX_ZOOM = 2.7;
+
+/** Tilt only when close enough to inspect the room. Bound the frustum at the room's
+ * open front (floor y=0, ceiling y=3, front z=3.2) and cap rotation to stay comfortable.
+ * The camera remains outside/inside its original safe pose; this is optical zoom, not dolly. */
+export function overviewPitchBounds(width: number, height: number, fovDeg = FOV, zoom = 1): [number, number] {
+  const limit = Math.min(0.45, Math.max(0, (zoom - 1) * 0.45));
+  if (!limit) return [0, 0];
+  const { position, target } = poseFor(null, width, height, fovDeg);
+  const base = Math.atan2(target[1] - position[1], Math.hypot(target[0] - position[0], target[2] - position[2]));
+  const depth = Math.max(0.05, position[2] - 3.2);
+  const half = Math.atan(Math.tan(fovDeg * Math.PI / 360) / zoom);
+  return [
+    Math.min(0, Math.max(-limit, Math.atan2(-position[1], depth) + half - base)),
+    Math.max(0, Math.min(limit, Math.atan2(3 - position[1], depth) - half - base)),
+  ];
+}
+
+/** Vertical drag follows the pointer, matching the horizontal room pan. */
+export function dragPitch(startPitch: number, dy: number, width: number, height: number, fovDeg = FOV, zoom = 1) {
+  const [min, max] = overviewPitchBounds(width, height, fovDeg, zoom);
+  const half = Math.atan(Math.tan(fovDeg * Math.PI / 360) / zoom);
+  return Math.min(max, Math.max(min, startPitch + (dy * 2 * half) / Math.max(1, height)));
+}
 
 /** Match the change in separation, with room to zoom out without losing the room entirely. */
 export function pinchZoom(startZoom: number, startDistance: number, distance: number) {
-  return Math.min(1.65, Math.max(OVERVIEW_WIDEST_ZOOM, startZoom * distance / Math.max(1, startDistance)));
+  return Math.min(OVERVIEW_MAX_ZOOM, Math.max(OVERVIEW_WIDEST_ZOOM, startZoom * distance / Math.max(1, startDistance)));
 }
 
 /**
