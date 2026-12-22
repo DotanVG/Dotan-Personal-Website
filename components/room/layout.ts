@@ -8,6 +8,22 @@ export type PropKind = "mug" | "can" | "cube" | "ball" | "controller" | "duck" |
 export type PropDef = { id: string; kind: PropKind; home: V3; r: number; yaw: number; label: string };
 
 const DESK_Y = 0.7725;
+export const DESK_SUPPORT = {
+  offsets: [-0.86, 0.86],
+  z: -2.55,
+  upright: { y: 0.37, size: [0.04, 0.73, 0.04] as V3 },
+  foot: { y: 0.015, size: [0.05, 0.03, 0.68] as V3 },
+};
+export const BOARD_SUPPORT = {
+  x: WHITEBOARD.w / 2 + 0.06,
+  post: {
+    y: -(WHITEBOARD.pos[1] - 0.05) / 2 + WHITEBOARD.h / 4,
+    size: [0.035, WHITEBOARD.pos[1] - 0.05 + WHITEBOARD.h / 2, 0.035] as V3,
+  },
+  foot: { y: -WHITEBOARD.pos[1] + 0.06, size: [0.05, 0.03, 0.62] as V3 },
+  caster: { y: -WHITEBOARD.pos[1] + 0.025, offsets: [-0.28, 0.28], r: 0.025, axle: 0.03 },
+};
+export const LOUNGE_LEG = { x: 0.38, z: 0.32, y: 0.11, top: 0.02, bottom: 0.014, height: 0.22 };
 
 export const PROPS: PropDef[] = [
   { id: "mug", kind: "mug", home: [0.87, DESK_Y + 0.05, -2.4], r: 0.05, yaw: 0.6, label: "coffee mug" },
@@ -31,16 +47,36 @@ const boardBox = (c: V3, h: V3) => box(placed(WHITEBOARD.pos, WHITEBOARD.rotY, c
 export const LOUNGE = { pos: [2.35, 0, 1.25] as V3, rotY: -2.3 };
 const loungeBox = (c: V3, h: V3) => box(placed(LOUNGE.pos, LOUNGE.rotY, c), h, LOUNGE.rotY, "soft");
 
-/** Furniture the props bounce off. Rough boxes: props are small and the eye forgives. */
+const half = ([x, y, z]: V3): V3 => [x / 2, y / 2, z / 2];
+const deskX = SURFACES.computer.center[0];
+
+// Use the actual supports, not a slab across the space below the furniture.
+export const DESK_SUPPORT_COLLIDERS = DESK_SUPPORT.offsets.flatMap((dx) =>
+  [DESK_SUPPORT.upright, DESK_SUPPORT.foot].map(({ y, size }) =>
+    box([deskX + dx, y, DESK_SUPPORT.z], half(size), 0, "metal")));
+const boardCasters = BOARD_SUPPORT.caster;
+export const BOARD_SUPPORT_COLLIDERS = [-1, 1].flatMap((side) => {
+  const x = side * BOARD_SUPPORT.x;
+  return [
+    ...[BOARD_SUPPORT.post, BOARD_SUPPORT.foot].map(({ y, size }) => boardBox([x, y, 0], half(size))),
+    ...boardCasters.offsets.map((z) => boardBox([x, boardCasters.y, z], [boardCasters.axle / 2, boardCasters.r, boardCasters.r])),
+  ];
+});
+export const LOUNGE_LEG_COLLIDERS = [-1, 1].flatMap((sx) => [-1, 1].map((sz) =>
+  loungeBox([sx * LOUNGE_LEG.x, LOUNGE_LEG.y, sz * LOUNGE_LEG.z], [LOUNGE_LEG.top, LOUNGE_LEG.height / 2, LOUNGE_LEG.top])));
+
+/** Static furniture for both grabbable props and detached pendant lamps. */
 export const COLLIDERS: Box[] = [
   box([0.25, 0.75, -2.55], [0.95, 0.0225, 0.39]), // desk top
+  ...DESK_SUPPORT_COLLIDERS,
   box([0.25, 1.14, -2.625], [0.48, 0.29, 0.03], 0, "glass"), // monitor
   box([-0.5, 0.98, -2.55], [0.12, 0.21, 0.12], 0, "metal"), // desk lamp
   arcadeBox([0, 0.96, -0.05], [0.4, 0.96, 0.35]), // cabinet body
   arcadeBox([0, 1.0, 0.37], [0.4, 0.1, 0.08]), // control panel ledge
   boardBox([0, 0, -0.01], [1.08, 0.63, 0.03]), // whiteboard
-  ...[-1, 1].map((sx) => boardBox([sx * (WHITEBOARD.w / 2 + 0.06), -0.42, 0], [0.03, 1.03, 0.31])), // stand posts + feet
-  loungeBox([0, 0.22, 0], [0.51, 0.215, 0.42]), // seat
+  ...BOARD_SUPPORT_COLLIDERS,
+  loungeBox([0, 0.32, 0], [0.45, 0.11, 0.41]), // seat, clear underneath
+  ...LOUNGE_LEG_COLLIDERS,
   loungeBox([0, 0.62, -0.36], [0.45, 0.3, 0.1]), // back
   ...[-1, 1].map((sx) => loungeBox([sx * 0.43, 0.45, 0], [0.06, 0.15, 0.39])), // arms
   box([-1.2, 0.45, -2.62], [0.19, 0.45, 0.19], 0, "soft"), // plant
