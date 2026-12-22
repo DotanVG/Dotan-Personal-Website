@@ -62,15 +62,19 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     await openRoom(page);
     assert.equal(await reset(page).getAttribute("data-room-reset"), "hidden", "no reset control in the initial room");
     const home = await at(page, "ball");
+    // Framing may move the monitor, so prove the real projected surface can light first.
+    const monitor = await at(page, "computer-monitor-face");
+    await page.mouse.move(...monitor);
+    await page.waitForFunction(() => window.__roomLighting("computer").beam > 0.9);
     await page.mouse.move(home[0], home[1]);
     await page.mouse.down();
-    await page.mouse.move(660, 330, { steps: 12 }); // cross into the computer's hover zone
+    await page.mouse.move(...monitor, { steps: 12 }); // cross into the verified hover zone
     await page.waitForFunction(() => ["arcade", "computer", "whiteboard"].every((id) => window.__roomLighting(id).beam === 0));
     assert.equal(await attr(page, "glow"), "none", "holding a prop does not light stations underneath it");
     await page.mouse.move(home[0] + 220, home[1] - 40, { steps: 8 });
     await page.mouse.up();
     await page.mouse.move(640, 30);
-    await page.mouse.move(660, 330);
+    await page.mouse.move(...await at(page, "computer-monitor-face"));
     await page.waitForFunction(() => window.__roomLighting("computer").beam > 0.9);
     await sleep(2500);
     const moved = await at(page, "ball");
@@ -80,7 +84,11 @@ test("a dragged prop shows the reset control; reset brings it home and hides the
     assert.equal(await reset(page).locator("[data-room-reset-shine]").count(), 0, "reduced motion skips the shine layer");
     const box = await reset(page).boundingBox();
     assert.ok(box.width >= 44 && box.height >= 44, "44 px target");
-    assert.ok(box.x + box.width <= 1280 && box.x > 1280 - 80 && box.y < 80, "top-right corner");
+    const action = await page.locator("[data-explore-header] [data-header-action]").boundingBox();
+    const utility = await page.locator("[data-explore-header] [data-header-utility]").boundingBox();
+    assert.ok(action && utility && action.x >= utility.x + utility.width, "rightmost header action slot");
+    assert.ok(Math.abs(box.x - action.x) < 1 && Math.abs(box.y - action.y) < 1 &&
+      box.x + box.width <= 1280 && box.y < 80, "reset fills the reserved top-right header slot");
     await page.getByRole("button", { name: "Overview", exact: true }).click();
     await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
     assert.equal(await reset(page).getAttribute("data-room-reset"), "shown", "camera recenter preserves room changes");
