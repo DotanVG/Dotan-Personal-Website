@@ -221,3 +221,85 @@ test("quick swipes draw with the marker picked up and scroll only after returnin
     await browser.close();
   }
 });
+
+test("whiteboard keeps separate front, blank and career detail ink on the physical board", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).click();
+    const board = page.locator("[data-whiteboard-face]");
+    const marker = page.getByRole("button", { name: "Whiteboard marker" });
+    const tray = page.locator("[data-board-fixed-tray]");
+    await readyBoardBox(page);
+    const position = await tray.boundingBox();
+    async function mark(label) {
+      const area = page.getByLabel(label, { exact: true });
+      await page.getByRole("button", { name: "Whiteboard marker" }).click();
+      const r = await area.boundingBox();
+      assert.ok(r);
+      await drag(page, [Math.round(r.x + r.width * .38), Math.round(r.y + r.height * .48)], [48, 18], { steps: 3 });
+      await marker.click();
+      const stroke = page.locator("[data-board-stroke]");
+      await stroke.waitFor({ state: "attached" });
+      return await stroke.getAttribute("d");
+    }
+
+    const frontInk = await mark("Career timeline");
+    await page.getByRole("button", { name: /Electra Megason/ }).click();
+    await page.getByRole("heading", { name: "Electra Megason", exact: true }).waitFor();
+    assert.match(await board.getAttribute("data-whiteboard-face"), /^detail:/);
+    assert.equal(await page.locator("[data-board-stroke]").count(), 0);
+    const entryInk = await mark("Career detail");
+    assert.deepEqual(await tray.boundingBox(), position, "marker tray does not flip with the board");
+
+    const grip = page.locator('[data-board-grip="right"]');
+    await grip.press("Enter");
+    assert.equal(await board.getAttribute("data-whiteboard-face"), "front");
+    assert.equal(await page.locator("[data-board-stroke]").getAttribute("d"), frontInk);
+    await grip.press("Enter");
+    assert.equal(await board.getAttribute("data-whiteboard-face"), "blank");
+    assert.equal(await page.locator("[data-board-stroke]").count(), 0, "detail ink does not leak to the blank face");
+    await mark("Free drawing board");
+
+    await grip.press("Enter");
+    const kenomy = page.getByRole("button", { name: /Kenomy/ });
+    assert.ok(await kenomy.count(), "board-specific display label uses Kenomy");
+    assert.doesNotMatch(await kenomy.innerText(), /LTD/i);
+    await page.getByRole("button", { name: /Electra Megason/ }).click();
+    assert.equal(await page.locator("[data-board-stroke]").getAttribute("d"), entryInk);
+    assert.equal(await board.getAttribute("data-whiteboard-moving"), "false", "reduced motion settles immediately");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("whiteboard touch edge fling settles on a face with its tray upright", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "no-preference" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
+    await readyBoardBox(page);
+    const board = page.locator("[data-whiteboard-face]");
+    const grip = page.locator('[data-board-grip="right"]');
+    const tray = page.locator("[data-board-fixed-tray]");
+    const base = await tray.boundingBox();
+    const r = await grip.boundingBox();
+    assert.ok(r);
+    const t = await touchSession(page);
+    const x = Math.min(837, Math.round(r.x + r.width / 2));
+    const y = Math.round(r.y + r.height * .33);
+    await t.down(1, x, y);
+    await t.move(1, x, y + 36);
+    await t.move(1, x, y + 80);
+    await page.waitForFunction(() => document.querySelector("[data-whiteboard-face]")?.getAttribute("data-whiteboard-moving") === "true");
+    await t.up(1);
+    await page.waitForFunction(() => document.querySelector("[data-whiteboard-face]")?.getAttribute("data-whiteboard-moving") === "false");
+    assert.match(await board.getAttribute("data-whiteboard-face"), /^(front|blank)$/);
+    assert.deepEqual(await tray.boundingBox(), base);
+    assert.equal(await grip.evaluate((node) => getComputedStyle(node.parentElement.firstElementChild).transform), "none");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
