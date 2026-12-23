@@ -198,7 +198,7 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
     () =>
       PROPS.map((def) => {
         const home = new THREE.Quaternion().setFromAxisAngle(UP, def.yaw);
-        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], dragHeight: def.r, back: null, changed: false, hop: false, circle: [], circleFired: false, circleAt: 0, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
+        return { def, body: body(def.home, def.r, def.kind === "ball" ? "basketball" : "default"), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], dragHeight: def.r, back: null, changed: false, hop: false, circle: [], circleFired: false, circleAt: 0, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
       }),
     [],
   );

@@ -9,7 +9,7 @@ import type { Quality } from "./quality";
 import { ARCADE, ARCADE_SCREEN_LOCAL, WHITEBOARD, surfaceFor, type StationId, type Vec3 } from "./stations";
 import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
 import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, BOARD_SUPPORT, CONTROL_PANEL, DESK_SUPPORT, DESK_DETAILS, deskDetailPosition, LOUNGE, LOUNGE_LEG, POSTERS } from "./layout";
-import type { RestingPropSources } from "./physics";
+import { RUG, type RestingPropSources } from "./physics";
 import { DiscoParty } from "./DiscoParty";
 import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
 import { breathe, neonLevel } from "./flicker";
@@ -298,8 +298,8 @@ function Shell({ m }: { m: Mats }) {
         <boxGeometry args={[W, 0.1, 0.02]} />
       </mesh>
       {/* Rug */}
-      <mesh rotation-x={-Math.PI / 2} position={[0.25, 0.006, -1.05]} material={m.fabric} receiveShadow>
-        <planeGeometry args={[3, 2]} />
+      <mesh rotation-x={-Math.PI / 2} position={[RUG.x, 0.006, RUG.z]} material={m.fabric} receiveShadow>
+        <planeGeometry args={[RUG.width, RUG.depth]} />
       </mesh>
     </group>
   );
