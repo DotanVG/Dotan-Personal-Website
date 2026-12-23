@@ -1248,8 +1248,8 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
         </div>
       )}
 
-      {coinDoorEnabled && showPanel && station === "arcade" && !arcadeGame && !scrubStation && (
-        <CoinControls lower={lower} move={moveCabinet} target={coinTarget} cabinetBottom={cabinetBottom} background={depthInput} />
+      {coinDoorEnabled && open && station === "arcade" && !arcadeGame && (
+        <CoinControls active={showPanel && !scrubStation} lower={lower} move={moveCabinet} exit={overview} target={coinTarget} cabinetBottom={cabinetBottom} background={depthInput} wheelActivity={lastWheelActivity} />
       )}
       {(arcadeActive || arcadeGame || (station === "arcade" && open && travel.lower !== undefined)) && (
         <div ref={arcadePanel} data-room-panel={arcadeActive ? "arcade" : undefined} data-arcade-view={arcadeGame ? "game" : "picker"}
