@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { whiteboardCompanyLabel, whiteboardFace, whiteboardReadableAngle, whiteboardStop } from "../components/room/whiteboardFlip.ts";
+import { whiteboardCompanyLabel, whiteboardFace, whiteboardReadableAngle, whiteboardStop } from "../components/room/whiteboardFlip";
 
 test("whiteboard abbreviates only the two requested company labels", () => {
   assert.equal(whiteboardCompanyLabel("Electra Megason, LTD."), "Electra Megason");

@@ -67,8 +67,11 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     await page.keyboard.press("Enter");
     const board = page.locator('[data-room-panel="whiteboard"]');
     await board.waitFor();
-    for (const text of ["Zota", "Ness Technologies", "Kanomi LTD", "Electra Megason LTD", "HackerU Pro", "ORT College, Rehovot"]) {
+    for (const text of ["Zota", "Ness Technologies", "HackerU Pro", "ORT College, Rehovot"]) {
       assert.ok(await board.getByText(text, { exact: false }).first().isVisible(), text);
+    }
+    for (const company of [/^Kenomy \(/, /^Electra Megason \(/]) {
+      assert.ok(await board.getByRole("button", { name: company }).isVisible(), `clean company label: ${company}`);
     }
     assert.ok((await board.locator("li li").count()) >= 20, "bullets are nested under each entry");
     await page.keyboard.press("Escape");
