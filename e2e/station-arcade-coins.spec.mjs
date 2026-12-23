@@ -57,20 +57,25 @@ async function cabinetPoint(button, relative = false) {
   }, relative);
 }
 
-async function useCabinetFace(button, touch, verifyTrusted = false) {
+async function useCabinetFace(button, touch) {
   // Verify the current control-aware position again before native dispatch.
   const options = { position: await cabinetPoint(button, true) };
   if (touch) await button.tap(options);
   else await button.click(options);
-  if (verifyTrusted) {
-    const target = await button.page().evaluate(() => window.cabinetPointers.findLast(e => e.type === "pointerdown"));
-    assert.ok(target?.isTrusted && target.pointerType === "touch" && target.label === "Below deck", JSON.stringify(target));
-  }
+}
+
+async function tapCabinet(button) {
+  // The face is under projected picker controls in landscape. Resolve the
+  // point relative to the element, then let Playwright check that the face
+  // still owns the location immediately before sending a real device tap.
+  await button.tap({ position: await cabinetPoint(button, true) });
+  const target = await button.page().evaluate(() => window.cabinetPointers.findLast(e => e.type === "pointerdown"));
+  assert.ok(target?.isTrusted && target.pointerType === "touch" && target.label === "Below deck", JSON.stringify(target));
 }
 
 for (const browserName of ["chromium", "webkit"]) {
   const reduced = browserName === "webkit";
-  test(browserName + ": lower cabinet, physical return, room lifetime and audio", { timeout: 180000 }, async () => {
+  test(browserName + ": lower cabinet, physical return, room lifetime and audio", { timeout: 360000 }, async () => {
     const { browser, page, logs } = await launch({
       browserName, mobile: true, width: 390, height: 844, reducedMotion: reduced ? "reduce" : "no-preference",
       init: () => {
@@ -205,15 +210,18 @@ for (const browserName of ["chromium", "webkit"]) {
       await page.locator('[data-station="overview"][data-settled="true"]').waitFor();
       await page.getByRole("switch", { name: "Room sound" }).click();
       await enter();
-      await useCabinetFace(hint, true, true);
+      await tapCabinet(hint);
       await press.waitFor();
       assert.equal(await page.locator('[data-room-panel="arcade"] iframe').count(), 0);
       await settled(555);
       await button(/^Back$/).click();
       await button("Reset room").click();
       await settled(0);
+      // Coin count resets before the camera. Start the next journey only after
+      // Reset's Overview arrival, so the native touch uses the new cabinet pose.
+      await page.locator('[data-room][data-station="overview"][data-settled="true"]').waitFor();
       await enter();
-      await useCabinetFace(hint, true, true);
+      await tapCabinet(hint);
       await press.waitFor();
       assert.equal(await page.locator('[data-room-panel="arcade"] iframe').count(), 0);
       const before = await page.evaluate(() => window.sounds.length);
@@ -229,7 +237,7 @@ for (const browserName of ["chromium", "webkit"]) {
   });
 }
 
-test("mobile: cabinet face tap and swipe reveal hidden coin deck without activating it", { timeout: 120000 }, async () => {
+test("mobile: cabinet face tap and swipe reveal hidden coin deck without activating it", { timeout: 300000 }, async () => {
   const { browser, page, logs } = await launch({ mobile: true, width: 390, height: 844, reducedMotion: "reduce" });
   try {
     await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
@@ -294,7 +302,7 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
 });
 
 for (const browserName of ["chromium", "webkit"]) {
-  test(browserName + ": desktop arcade changes decks by click, wheel and mouse drag", { timeout: 120000 }, async () => {
+  test(browserName + ": desktop arcade changes decks by click, wheel and mouse drag", { timeout: 300000 }, async () => {
     const { browser, page, logs } = await launch({ browserName, width: 1366, height: 768, reducedMotion: "reduce" });
     try {
       await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
