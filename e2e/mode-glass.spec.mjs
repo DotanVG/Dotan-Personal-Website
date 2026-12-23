@@ -112,8 +112,8 @@ for (const browserName of ["webkit", "chromium"]) {
 // that has to survive that document's teardown. Keep partial reports so CI
 // can distinguish a missing pointer release, skipped animation, or low FPS.
 const departureReportKey = "__e2e_mode_departure";
-async function recordDeparture(group) {
-  await group.evaluate((rail, key) => {
+async function recordDeparture(group, readySignal = null) {
+  await group.evaluate((rail, { key, readySignal }) => {
     const root = document.documentElement;
     const lens = rail.querySelector(".mode-glass-lens");
     const pet = document.querySelector("[data-mini-dotan] button[aria-label='Contact Dotan']:not([data-ghost])");
@@ -150,10 +150,11 @@ async function recordDeparture(group) {
         });
         save();
         if (report.frames.length < 4) requestAnimationFrame(sample);
+        else if (readySignal) console.debug(readySignal);
       }
       requestAnimationFrame(sample);
     }, { capture: true, once: true });
-  }, departureReportKey);
+  }, { key: departureReportKey, readySignal });
 }
 
 async function readDeparture(page, pointerType) {
@@ -223,9 +224,12 @@ test("the phone lens stays on Clean while the old Explore document is visible", 
   try {
     await page.goto(new URL("?mode=explore", BASE).href, { waitUntil: "domcontentloaded" });
     await page.locator('[data-room][data-ready="true"]').waitFor({ timeout: 45000 });
-    // Leave the old document visible long enough to observe a rebound.
+    // Release the navigation only after the old document has recorded the four
+    // samples. A fixed response delay can run out on a software-rendered runner.
+    const readySignal = "e2e: clean departure frames recorded";
+    let framesReady;
     await page.route((url) => url.pathname === "/" && !url.searchParams.has("mode"), async (route) => {
-      if (route.request().isNavigationRequest()) await new Promise((resolve) => setTimeout(resolve, 750));
+      if (route.request().isNavigationRequest()) await framesReady;
       await route.continue();
     });
     const group = page.getByRole("group", { name: "Site mode" });
@@ -238,12 +242,19 @@ test("the phone lens stays on Clean while the old Explore document is visible", 
     await input.move(1, x + 2, 260);
     const end = await group.locator(".mode-glass-lens").evaluate((lens) => new DOMMatrix(getComputedStyle(lens).transform).m41);
     assert.ok(Math.abs(end) <= 1, "touch did not reach Clean");
-    await recordDeparture(group);
+    await recordDeparture(group, readySignal);
+    framesReady = page.waitForEvent("console", {
+      predicate: (message) => message.type() === "debug" && message.text() === readySignal,
+      timeout: 15000,
+    }).then(() => true, () => false);
     await input.up(1);
     // Read the old document's samples only after the new document commits;
     // Playwright evaluation can block while a navigation is in flight.
-    await page.waitForURL((url) => !url.searchParams.has("mode"), { waitUntil: "commit", timeout: 15000 });
-    const { frames } = await page.evaluate((key) => JSON.parse(sessionStorage.getItem(key)), departureReportKey);
+    await page.waitForURL((url) => !url.searchParams.has("mode"), { waitUntil: "commit", timeout: 20000 });
+    const report = await page.evaluate((key) => JSON.parse(sessionStorage.getItem(key)), departureReportKey);
+    assert.ok(await framesReady, "timed out waiting for four frames from the departing Explore document: " + JSON.stringify(report));
+    assert.equal(report?.release?.type, "touch", "expected a real touch release");
+    const { frames } = report;
     assert.equal(frames.length, 4, "expected four frames from the departing Explore document");
     assert.ok(frames.every(({ x, pending }) => Math.abs(x - end) <= 1 && pending === "clean"),
       "the lens returned to Explore while Clean was loading: " + JSON.stringify(frames));

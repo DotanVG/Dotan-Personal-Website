@@ -35,6 +35,7 @@ const en: Section[] = [
     body: [
       <>The games are also published on itch.io and similar portals. Those sites have their own privacy policies and may collect data themselves. That collection is outside my control. The cookie choice on my sites covers only Google Analytics on my own sites.</>,
       <>An itch.io page may embed a game in an iframe, or it may link to the game on my site. Inside an iframe, the game shows no cookie prompt and does not load Google Analytics.</>,
+      <>When Count Dawn or BeatEmPie opens inside the Man Cave arcade, the game starts without an analytics prompt because the embedded game does not load optional analytics (Google Analytics, Vercel Web Analytics or Speed Insights). It does not change any existing cookie choice. Game settings may be stored in your browser, and normal game-server requests, including leaderboard features, can still occur. The surrounding site and standalone games keep their own privacy settings.</>,
     ],
   },
   {
@@ -106,6 +107,7 @@ const he: Section[] = [
     body: [
       <>המשחקים מתפרסמים גם ב-itch.io ובפורטלים דומים. לאתרים האלה יש מדיניות פרטיות משלהם, והם עשויים לאסוף מידע בעצמם. האיסוף הזה לא בשליטתי. בחירת העוגיות באתרים שלי מכסה רק את Google Analytics באתרים שלי.</>,
       <>עמוד ב-itch.io יכול להטמיע משחק בתוך iframe, או לקשר לאתר המשחק. בתוך iframe לא מוצגת בקשת העוגיות, ו-Google Analytics לא נטען.</>,
+      <>כשפותחים את Count Dawn או את BeatEmPie במכונת הארקייד ב־Man Cave, המשחק מתחיל בלי חלון מדידה כי ההטמעה לא טוענת מדידה אופציונלית (Google Analytics, ‏Vercel Web Analytics או Speed Insights). בחירת העוגיות הקיימת לא משתנה. הגדרות המשחק עשויות להישמר בדפדפן, ובקשות רגילות לשרת המשחק, כולל עבור לוח התוצאות, עדיין עשויות להישלח. הגדרות הפרטיות של האתר ושל גרסאות המשחק העצמאיות נשארות נפרדות.</>,
     ],
   },
   {

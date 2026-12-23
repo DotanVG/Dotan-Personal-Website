@@ -8,7 +8,7 @@ import { experience } from "@/content/experience";
 import { githubProfile } from "@/content/github-profile";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import { frameUrl, roomPlayerUrl } from "@/content/room-embed";
-import { ORBITAL_ROOM_PLAYER, POSEIDON_ITCH_PAGE, POSEIDON_STAGE_PLAYER, WHACK_GODOT_PLAYER, WHACK_UNITY_PAGE, poseidonStageRosterEnabled } from "@/content/poseidon-stage";
+import { ORBITAL_ROOM_PLAYER, POSEIDON_ITCH_PAGE, POSEIDON_STAGE_PLAYER, WHACK_GODOT_PLAYER, WHACK_UNITY_PAGE, extendedRoomRosterEnabled } from "@/content/poseidon-stage";
 import { site } from "@/content/site";
 import { cn } from "@/lib/cn";
 import { deskLinks, roomDeskProjects, roomPickerGames, type Game } from "./games";
@@ -28,8 +28,8 @@ const years = (start: string, end: string) => (start === end ? start : `${start}
 
 export function ArcadePanel({ onPick }: { onPick: (g: Game) => void }) {
   const [selected, setSelected] = useState(0);
-  const [poseidonPreview] = useState(poseidonStageRosterEnabled);
-  const games = roomPickerGames(poseidonPreview);
+  const [extendedRoster] = useState(extendedRoomRosterEnabled);
+  const games = roomPickerGames(extendedRoster);
   const [failedArt, setFailedArt] = useState<Set<string>>(() => new Set());
   const list = useRef<HTMLUListElement>(null);
   const tiles = useRef<(HTMLButtonElement | null)[]>([]);
@@ -335,18 +335,18 @@ function ProjectsApp({ onPick, onBrowse }: {
   onPick: (project: ReturnType<typeof roomDeskProjects>[number]) => void;
   onBrowse: (project: (typeof deskLinks)[number]) => void;
 }) {
-  const [poseidonPreview] = useState(poseidonStageRosterEnabled);
+  const [extendedRoster] = useState(extendedRoomRosterEnabled);
   return (
     <ul className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))]">
-      {roomDeskProjects(poseidonPreview).map((p) => (
+      {roomDeskProjects(extendedRoster).map((p) => (
         <ProjectCard key={p.url} title={p.title} description={p.description} tags={p.tags} url={p.url} note={p.role}>
           <button type="button" onClick={() => onPick(p)} className={cn(pill, "bg-white text-black")}>
             Open project
           </button>
-          {p.sourceUrl && <a href={p.sourceUrl} target="_blank" rel="noopener" className={cn(pill, "border border-white/25")}>Source</a>}
+          {p.sourceUrl && <a href={p.sourceUrl} target="_blank" rel="noopener" className={cn(pill, "border border-white/25")}>Source ↗</a>}
         </ProjectCard>
       ))}
-      {deskLinks.filter((p) => !poseidonPreview || (p.url !== POSEIDON_ITCH_PAGE && p.url !== WHACK_UNITY_PAGE)).map((p) => (
+      {deskLinks.filter((p) => !extendedRoster || (p.url !== POSEIDON_ITCH_PAGE && p.url !== WHACK_UNITY_PAGE)).map((p) => (
         <ProjectCard key={p.url} title={p.title} description={p.description} tags={p.tags} url={p.url}>
           <button type="button" data-desk-source={p.url} onClick={() => onBrowse(p)} className={cn(pill, "bg-white text-black")}>View project</button>
           {p.sourceUrl && p.sourceUrl !== p.url && (

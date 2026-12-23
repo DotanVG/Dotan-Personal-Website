@@ -85,10 +85,12 @@ export class CoinDrop {
     return false;
   }
 
-  /** Bound catch-up after hidden tabs and slow frames. Report first impacts only. */
-  advance(dt: number, reduced: boolean, dirty: (index: number) => void, onFirstEmission?: (y: number, z: number, press: number) => void) {
+  /** Use bounded catch-up for slow visible pours; keep isolated drops and resumes conservative. */
+  advance(dt: number, reduced: boolean, dirty: (index: number) => void, onFirstEmission?: (y: number, z: number, press: number) => void, resumed = false) {
     if (!Number.isFinite(dt) || dt <= 0) return 0;
-    this.elapsed += Math.min(dt, 0.1);
+    const visibleBulkPour = this.requested === COIN_LIMIT && this.coins.length >= 2 && !reduced && !resumed && dt < 2;
+    // Never integrate more than 30 of the same 120Hz steps in one frame.
+    this.elapsed += Math.min(dt, visibleBulkPour ? 0.25 : 0.1);
     let impacts = 0;
     while (this.elapsed >= STEP) {
       this.elapsed -= STEP;

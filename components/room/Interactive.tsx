@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { blockRestingProp, body, nudge, ROOM, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type RestingPropSources, type Rope, type V3 } from "./physics";
+import { blockRestingProp, body, dragSupportHeight, nudge, ROOM, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type RestingPropSources, type Rope, type V3 } from "./physics";
 import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, type PropDef } from "./layout";
 import { ARCADE, SURFACES, WHITEBOARD, deskRimPose, type StationId } from "./stations";
 import { claimPointer, clickSuppressed, releaseClaim, suppressClick, useRoom } from "./roomStore";
@@ -39,11 +39,11 @@ const setCursor = (c: string) => (document.body.style.cursor = c);
 type DragHandlers = {
   /** The pointer moved past the tap threshold: this is a drag. */
   start: (touch: boolean) => void;
-  move: (point: THREE.Vector3, onFloor: boolean) => void;
+  move: (point: THREE.Vector3, onSupport: boolean) => void;
   pointerSample?: (x: number, y: number, t: number) => void;
   /** Lowest possible height of the originally grabbed point, for loose props only. */
-  floorHeight?: () => number;
-  lockToFloor?: () => boolean;
+  supportHeight?: () => number;
+  lockToSupport?: () => boolean;
   onCleanup?: () => void;
   end: (tap: boolean) => void;
 };
@@ -51,7 +51,7 @@ type DragHandlers = {
 /**
  * Pointer drag on a plane facing the camera through the grabbed point. A press that
  * barely moves is a tap (on touch a slightly bigger slop, so it never fights a swipe).
- * If a prop's target reaches the floor, follow the pointer ray along the floor instead.
+ * If a prop's target reaches its support height, follow the ray along that plane instead.
  */
 function useDrag() {
   const camera = useThree((s) => s.camera);
@@ -67,8 +67,8 @@ function useDrag() {
     const ray = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     const hit = new THREE.Vector3();
-    const floorHit = new THREE.Vector3();
-    const floor = new THREE.Plane(UP, 0);
+    const supportHit = new THREE.Vector3();
+    const support = new THREE.Plane(UP, 0);
     let dragging = false;
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
@@ -95,12 +95,12 @@ function useDrag() {
       ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
       if (!ray.ray.intersectPlane(plane, hit)) return;
-      const floorHeight = h.floorHeight?.();
-      if (floorHeight !== undefined && (hit.y < floorHeight || h.lockToFloor?.())) {
-        // Match the two projections at the floor boundary and keep the original grab offset.
-        floor.constant = -floorHeight;
-        if (ray.ray.intersectPlane(floor, floorHit)) {
-          h.move(floorHit, true);
+      const supportHeight = h.supportHeight?.();
+      if (supportHeight !== undefined && (hit.y < supportHeight || h.lockToSupport?.())) {
+        // Match the two projections at the support boundary and keep the original grab offset.
+        support.constant = -supportHeight;
+        if (ray.ray.intersectPlane(support, supportHit)) {
+          h.move(supportHit, true);
           return;
         }
       }
@@ -172,6 +172,7 @@ type PropSim = {
   spin: THREE.Vector3;
   target: V3;
   offset: V3;
+  dragHeight: number;
   back: { t: number; p: V3; q: THREE.Quaternion } | null;
   contact: Contact;
   changed: boolean;
@@ -197,7 +198,7 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
     () =>
       PROPS.map((def) => {
         const home = new THREE.Quaternion().setFromAxisAngle(UP, def.yaw);
-        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], back: null, changed: false, hop: false, circle: [], circleFired: false, circleAt: 0, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
+        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], dragHeight: def.r, back: null, changed: false, hop: false, circle: [], circleFired: false, circleAt: 0, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
       }),
     [],
   );
@@ -301,6 +302,8 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
                 b.asleep = false;
                 s.offset = [b.p[0] - e.point.x, b.p[1] - e.point.y, b.p[2] - e.point.z];
                 s.target = [...b.p];
+                // Keep the same projection off an edge while held; gravity resumes on release.
+                s.dragHeight = dragSupportHeight(b.p, b.r, COLLIDERS);
                 setDragging(true);
                 setCursor("grabbing");
               },
@@ -318,10 +321,15 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
                   useRoom.getState().startRubikMagic();
                 }
               } : undefined,
-              floorHeight: () => s.def.r - s.offset[1],
-              move: (pt, onFloor) => {
+              supportHeight: () => s.dragHeight - s.offset[1],
+              move: (pt, onSupport) => {
                 if (s.def.kind === "cube" && s.circleFired) return; // magic focuses on the last held position
-                s.target = looseBodyTarget(pt, s.offset, s.def.r, onFloor);
+                const x = pt.x + s.offset[0];
+                const z = pt.z + s.offset[2];
+                const r = s.def.r;
+                s.target = onSupport
+                  ? [THREE.MathUtils.clamp(x, ROOM.minX + r, ROOM.maxX - r), s.dragHeight, THREE.MathUtils.clamp(z, ROOM.minZ + r, ROOM.maxZ - r)]
+                  : [x, Math.max(r, pt.y + s.offset[1]), z];
               },
               end: (tap) => {
                 const b = s.body;
@@ -1065,8 +1073,8 @@ export function PendantLamps({ reduced, touch, spot, high, onTorn, looseContacts
                       setDragging(true);
                       setCursor("grabbing");
                     },
-                    floorHeight: () => fb.r - offset[1],
-                    lockToFloor: () => onFloor,
+                    supportHeight: () => fb.r - offset[1],
+                    lockToSupport: () => onFloor,
                     move: (pt, floor) => { st.fixtureTarget = looseBodyTarget(pt, offset, fb.r, floor); },
                     onCleanup: () => { cancelFixtureDrag.current = undefined; },
                     end: (tap) => {

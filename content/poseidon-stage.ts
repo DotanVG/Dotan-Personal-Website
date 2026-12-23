@@ -6,14 +6,18 @@ export const POSEIDON_ITCH_PAGE = "https://dotanv.itch.io/poseidons-bubble-jam";
 export const POSEIDON_STAGE_PLAYER = "https://poseidon-bubble-jam-arcade.vercel.app/";
 export const POSEIDON_STAGE_PARENT = "https://dotanv-git-staging-dotanvgs-projects.vercel.app";
 
-export function poseidonStageCspEnabled(buildEnvironment?: string, branch?: string, enabled?: string): boolean {
-  return buildEnvironment === "preview" && branch === "staging" && enabled === "1";
+export const ROOM_PRODUCTION_PARENT = "https://dotanv.vercel.app";
+
+/** The bundle and CSP share the exact parent selected at build time. */
+export function extendedRoomParent(buildEnvironment?: string, branch?: string, enabled?: string): string {
+  if (buildEnvironment === "production") return ROOM_PRODUCTION_PARENT;
+  return buildEnvironment === "preview" && branch === "staging" && enabled === "1" ? POSEIDON_STAGE_PARENT : "";
 }
 
-export function poseidonStageRoster(location: Pick<Location, "origin">, enabled: boolean): boolean {
-  return enabled && location.origin === POSEIDON_STAGE_PARENT;
+export function extendedRoomRoster(location: Pick<Location, "origin">, buildParent: string): boolean {
+  return buildParent !== "" && location.origin === buildParent;
 }
 
-export function poseidonStageRosterEnabled(): boolean {
-  return typeof window !== "undefined" && poseidonStageRoster(window.location, process.env.NEXT_PUBLIC_ROOM_POSEIDON_STAGING === "1");
+export function extendedRoomRosterEnabled(): boolean {
+  return typeof window !== "undefined" && extendedRoomRoster(window.location, process.env.NEXT_PUBLIC_EXTENDED_ROOM_PARENT ?? "");
 }

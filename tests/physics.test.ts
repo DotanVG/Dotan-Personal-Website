@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { body, nudge, overlaps, rope, ROOM, sphereBox, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type V3 } from "@/components/room/physics";
+import { body, dragSupportHeight, nudge, overlaps, rope, ROOM, sphereBox, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type V3 } from "@/components/room/physics";
 import { COLLIDERS, FIXTURE_DROP, FIXTURE_R, KEEP_OUT, LAMPS, PROPS } from "@/components/room/layout";
 import { FOV, STATIONS, SURFACES, poseFor, type StationId } from "@/components/room/stations";
 
@@ -186,3 +186,29 @@ for (const [w, h] of [[1280, 800], [844, 390], [390, 844], [820, 1180], [1180, 8
     }
   });
 }
+
+test("drag height uses the desk, arcade and rotated furniture only when supporting the prop", () => {
+  for (const id of ["controller", "mug", "duck"]) {
+    const prop = PROPS.find((p) => p.id === id)!;
+    assert.ok(Math.abs(dragSupportHeight(prop.home, prop.r, COLLIDERS) - prop.home[1]) < 1e-6, id);
+  }
+  const rotated = { c: [0, .5, 0], h: [1, .1, .2], rotY: Math.PI / 2 } as const;
+  const box = { c: [...rotated.c] as V3, h: [...rotated.h] as V3, rotY: rotated.rotY };
+  assert.equal(dragSupportHeight([0, .7, -.8], .1, [box]), .7);
+  assert.equal(dragSupportHeight([.8, .7, 0], .1, [box]), .1);
+  assert.equal(dragSupportHeight([0, 1.3, -.8], .1, [box]), .1);
+  assert.equal(dragSupportHeight([0, .45, -.8], .1, [box]), .1);
+});
+
+test("a dragged prop held at tabletop height falls when released past the edge", () => {
+  const box = { c: [0, .5, 0] as V3, h: [1, .1, .2] as V3, rotY: 0 };
+  const prop = body([0, .7, 0], .1);
+  prop.asleep = false;
+  prop.held = true;
+  const height = dragSupportHeight(prop.p, prop.r, [box]);
+  for (let n = 0; n < 240; n++) stepBody(prop, 1 / 240, [box], [], [0, height, .8]);
+  assert.ok(prop.p[2] > .7 && Math.abs(prop.p[1] - height) < .01);
+  prop.held = false;
+  for (let n = 0; n < 240; n++) stepBody(prop, 1 / 240, [box], []);
+  assert.ok(prop.p[1] < .2);
+});

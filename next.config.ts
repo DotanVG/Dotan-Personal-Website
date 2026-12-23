@@ -1,11 +1,11 @@
 import type { NextConfig } from "next";
 import { roomFrameOrigins } from "./content/room-embed";
-import { poseidonStageCspEnabled } from "./content/poseidon-stage";
+import { extendedRoomParent } from "./content/poseidon-stage";
 
 // One authoritative build value for both CSP and the browser bundle.
 const buildEnvironment = process.env.VERCEL_ENV ?? "development";
 
-const poseidonStage = poseidonStageCspEnabled(buildEnvironment, process.env.VERCEL_GIT_COMMIT_REF, process.env.ROOM_POSEIDON_STAGING);
+const roomParent = extendedRoomParent(buildEnvironment, process.env.VERCEL_GIT_COMMIT_REF, process.env.ROOM_POSEIDON_STAGING);
 
 const contentSecurityPolicy = (allowPoseidon = false) => [
   "default-src 'self'",
@@ -44,7 +44,7 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   env: {
     NEXT_PUBLIC_VERCEL_ENV: buildEnvironment,
-    NEXT_PUBLIC_ROOM_POSEIDON_STAGING: poseidonStage ? "1" : "0",
+    NEXT_PUBLIC_EXTENDED_ROOM_PARENT: roomParent,
     // Mini Dotan's ?mini-debug panel: local, staging and previews only.
     MINI_DEBUG: process.env.VERCEL_ENV === "production" ? "0" : "1",
   },
@@ -70,8 +70,9 @@ const nextConfig: NextConfig = {
           { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
         ],
       },
-      ...(poseidonStage ? [{
+      ...(roomParent ? [{
         source: "/",
+        has: [{ type: "host" as const, value: new URL(roomParent).hostname.split(".").join("[.]") }],
         headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy(true) }],
       }] : []),
     ];

@@ -175,13 +175,12 @@ for (const mode of modes) {
     } finally { await browser.close(); }
   });
 
-  test(`${label}: spontaneous speech is stationary and non-modal; a pet tap swaps it to contact`, { timeout: 180000 }, async () => {
+  test(`${label}: spontaneous speech is stationary and non-modal; a pet tap swaps it to contact`, { timeout: 120000 }, async () => {
     const { browser, page } = await launch(mode);
     try {
       await page.clock.install();
       for (const spot of [null, [48, 120], [mode.width - 48, 120], [48, mode.height - 48], [mode.width - 48, mode.height - 48]]) {
-        // The usable pet below is the readiness gate, not unrelated document resources.
-        await page.goto(BASE, { waitUntil: "commit", timeout: 60000 });
+        await page.goto(BASE, { waitUntil: "domcontentloaded" });
         await page.locator(PET).waitFor();
         await settle(page);
         await page.locator("[data-mini-dotan][data-arriving]").waitFor({ state: "detached" });

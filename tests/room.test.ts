@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dragPitch, OVERVIEW_MAX_ZOOM, overviewPitchBounds, EMBED_CHROME_PX, embedChromeRect, FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, dockSlideCancelled, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
 import { cabinetGutterLayout, dockPx as compactDock } from "../components/room/stations";
-import { frameUrl, roomCabinetActions, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
+import { frameUrl, roomCabinetActions, roomCabinetWireButtons, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
 import { deskRimPose } from "@/components/room/stations";
@@ -324,7 +324,16 @@ test("supported games get cabinet launch modes, without broadening allowed origi
   assert.equal(frameUrl(beatEmPie, "production"), beatEmPie);
   assert.deepEqual(roomCabinetActions(beatEmPie), ["Play / drop pie", "Dash", "Cycle pie", "Play / drop pie (button 4)"]);
   assert.equal(roomCabinetActions(orbital), undefined);
-  for (const item of [...games, ...deskProjects].filter(({ url }) => url !== orbital && url !== countDawn && url !== beatEmPie)) {
+  const dotkemon = "https://dotkemon.vercel.app/";
+  assert.equal(roomPlayerUrl(dotkemon, "production"), dotkemon + "?arcade=1");
+  assert.equal(frameUrl(dotkemon, "production"), dotkemon);
+  assert.deepEqual([0, 1, 2, 4, 8, 12, 15].map((mask) => roomCabinetWireButtons(dotkemon, mask)), [0, 1, 2, 4, 8, 12, 15]);
+  assert.deepEqual(roomCabinetActions(dotkemon, dotkemon + "?arcade=1"), ["Attack / confirm", "Special / cancel", "Jump / confirm", "Shield / start"]);
+  assert.deepEqual(roomCabinetActions(dotkemon, "https://dotkemon-git-staging-dotanvgs-projects.vercel.app/?arcade=1"), roomCabinetActions(dotkemon));
+  for (const untrusted of [dotkemon, "https://dotkemon-pr47-dotanvgs-projects.vercel.app/?arcade=1", "https://dotkemon.vercel.app.example.net/?arcade=1"]) {
+    assert.equal(roomCabinetActions(dotkemon, untrusted), undefined);
+  }
+  for (const item of [...games, ...deskProjects].filter(({ url }) => ![orbital, countDawn, beatEmPie, dotkemon].includes(url))) {
     assert.equal(roomPlayerUrl(item.url, "production"), item.url);
   }
 });

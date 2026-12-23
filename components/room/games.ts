@@ -39,8 +39,8 @@ const poseidonGame: Game = {
 };
 const poseidonRoster = games.map((g) => g.url === ORBITAL_ROOM_PLAYER ? poseidonGame : g);
 
-/** The regular roster switches only on the flagged canonical staging site. */
-export const roomPickerGames = (preview: boolean) => preview ? poseidonRoster : games;
+/** The extended roster is enabled only on the selected canonical site. */
+export const roomPickerGames = (extended: boolean) => extended ? poseidonRoster : games;
 
 export const GAME_ORIGINS = games.map((g) => new URL(g.url).origin);
 
@@ -59,6 +59,6 @@ const poseidonDeskProjects: (Omit<(typeof selectedProjects)[number], "sourceUrl"
   ...selectedProjects.filter((p) => !poseidonRoster.some((g) => g.url === p.url)),
   whackGodot,
 ];
-export const roomDeskProjects = (preview: boolean) => preview ? poseidonDeskProjects : deskProjects;
+export const roomDeskProjects = (extended: boolean) => extended ? poseidonDeskProjects : deskProjects;
 
 export const deskLinks = roomProjects.filter((p) => !games.some((g) => g.url === p.url));

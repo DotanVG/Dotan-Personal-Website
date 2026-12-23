@@ -10,7 +10,7 @@ import { useRoom } from "./roomStore";
 import { ARCADE, arcadeToWorld, dockPx } from "./stations";
 
 const environment = process.env.NEXT_PUBLIC_VERCEL_ENV;
-export const coinDoorEnabled = environment === "development" ||
+export const coinDoorEnabled = !environment || environment === "development" || environment === "production" ||
   (environment === "preview" && (process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF === "staging" ||
     (typeof window !== "undefined" && window.location.hostname === "dotanv-git-staging-dotanvgs-projects.vercel.app")));
 const BUTTON_Y = 0.507;
@@ -114,6 +114,12 @@ export function CoinPile({ target, cabinetBottom, desktop, reduced, minimal }: {
 }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const drop = useRoom(s => s.coins);
+  const resumed = useRef(false);
+  useEffect(() => {
+    const invalidateClock = () => { resumed.current = true; };
+    document.addEventListener("visibilitychange", invalidateClock);
+    return () => document.removeEventListener("visibilitychange", invalidateClock);
+  }, []);
   const firstEmission = useRef<{ drop: typeof drop; y: number; z: number; press: number } | null>(null);
   const pose = useMemo(() => new THREE.Object3D(), []);
   const point = useMemo(() => new THREE.Vector3(), []);
@@ -199,7 +205,10 @@ export function CoinPile({ target, cabinetBottom, desktop, reduced, minimal }: {
       instances.instanceMatrix.needsUpdate = true;
     }
     if (!drop.pending && !drop.active.size && !drop.pressTime) return;
-    if (drop.advance(dt, reduced, write, process.env.MINI_DEBUG === "1" ? (y, z, press) => { firstEmission.current = { drop, y, z, press }; } : undefined)) roomAudio.cabinet("coin");
+    if (document.hidden) return;
+    const resetClock = resumed.current;
+    resumed.current = false;
+    if (drop.advance(dt, reduced, write, process.env.MINI_DEBUG === "1" ? (y, z, press) => { firstEmission.current = { drop, y, z, press }; } : undefined, resetClock)) roomAudio.cabinet("coin");
     instances.count = drop.coins.length;
     instances.instanceMatrix.needsUpdate = true;
     if (!drop.active.size && !drop.pending && useRoom.getState().settledCoins !== instances.count) {
