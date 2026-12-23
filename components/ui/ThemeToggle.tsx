@@ -209,7 +209,7 @@ export function ThemeToggle({ className }: { className?: string }) {
           }
           toggleFromClick();
         }}
-        className="absolute inset-0 z-10 rounded-full touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-ink focus-visible:shadow-[0_0_0_2px_rgb(var(--canvas)),0_0_0_4px_rgb(10_10_10)] dark:focus-visible:outline-accent-glow dark:focus-visible:shadow-[0_0_0_2px_rgb(var(--canvas)),0_0_0_4px_rgb(250_204_21)]"
+        className="absolute inset-x-0 -inset-y-[7px] z-10 rounded-full touch-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-ink focus-visible:shadow-[0_0_0_2px_rgb(var(--canvas)),0_0_0_4px_rgb(10_10_10)] dark:focus-visible:outline-accent-glow dark:focus-visible:shadow-[0_0_0_2px_rgb(var(--canvas)),0_0_0_4px_rgb(250_204_21)]"
       />
     </span>
   );
