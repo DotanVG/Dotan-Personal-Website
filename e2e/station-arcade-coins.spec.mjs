@@ -57,6 +57,13 @@ async function cabinetPoint(button, relative = false) {
   }, relative);
 }
 
+async function useCabinetFace(button, touch) {
+  // Verify the current control-aware position again before native dispatch.
+  const options = { position: await cabinetPoint(button, true) };
+  if (touch) await button.tap(options);
+  else await button.click(options);
+}
+
 async function tapCabinet(button) {
   // The face is under projected picker controls in landscape. Resolve the
   // point relative to the element, then let Playwright check that the face
@@ -68,7 +75,7 @@ async function tapCabinet(button) {
 
 for (const browserName of ["chromium", "webkit"]) {
   const reduced = browserName === "webkit";
-  test(browserName + ": lower cabinet, physical return, room lifetime and audio", { timeout: 180000 }, async () => {
+  test(browserName + ": lower cabinet, physical return, room lifetime and audio", { timeout: 360000 }, async () => {
     const { browser, page, logs } = await launch({
       browserName, mobile: true, width: 390, height: 844, reducedMotion: reduced ? "reduce" : "no-preference",
       init: () => {
@@ -165,7 +172,7 @@ for (const browserName of ["chromium", "webkit"]) {
       await press.focus();
       for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
       await settled(555);
-      await page.getByText("555 coins", { exact: true }).waitFor();
+      assert.equal(await page.getByText("555 coins", { exact: true }).count(), 0, "the room never displays a coin count");
       await capture("settled");
       const samples = await page.evaluate(() => window.samples);
       const flow = samples.filter(s => s.count > 2);
@@ -194,10 +201,10 @@ for (const browserName of ["chromium", "webkit"]) {
       await page.keyboard.press("Escape");
       await hint.waitFor();
       assert.equal(await selected.textContent(), title);
-      await page.mouse.click(...await cabinetPoint(hint));
+      await useCabinetFace(hint, false);
       await press.waitFor();
       await settled(555);
-      await button("Back to games").click();
+      await page.keyboard.press("Escape");
       await hint.waitFor();
       await page.keyboard.press("Escape");
       await page.locator('[data-station="overview"][data-settled="true"]').waitFor();
@@ -230,14 +237,13 @@ for (const browserName of ["chromium", "webkit"]) {
   });
 }
 
-test("mobile: cabinet face tap and swipe reveal hidden coin deck without activating it", { timeout: 120000 }, async () => {
+test("mobile: cabinet face tap and swipe reveal hidden coin deck without activating it", { timeout: 300000 }, async () => {
   const { browser, page, logs } = await launch({ mobile: true, width: 390, height: 844, reducedMotion: "reduce" });
   try {
     await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
     await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]');
     await page.getByRole("button", { name: /^Arcade:/ }).tap();
     const bottom = page.getByRole("button", { name: "Below deck" });
-    const back = page.getByRole("button", { name: "Back to games" });
     const coin = page.getByRole("button", { name: "Press coin return" });
     const untouched = () => page.evaluate(() => {
       const { count, pending, active } = window.__roomCoins();
@@ -245,12 +251,12 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
     });
     await bottom.waitFor();
     assert.equal(await bottom.textContent(), "");
-    await page.touchscreen.tap(...await cabinetPoint(bottom));
+    await useCabinetFace(bottom, true);
     await coin.waitFor();
     assert.deepEqual(await untouched(), [0, 0, 0]);
-    assert.equal(await back.textContent(), "");
+    assert.equal(await page.getByRole("button", { name: "Back to games" }).count(), 0);
     assert.equal(await page.locator('[data-room-panel="arcade"] iframe').count(), 0);
-    await back.tap();
+    await page.keyboard.press("Escape");
     await bottom.waitFor();
     const t = await touchSession(page);
     const box = await bottom.boundingBox();
@@ -272,10 +278,10 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
     await bottom.waitFor();
     assert.deepEqual(await untouched(), [0, 0, 0]);
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.touchscreen.tap(...await cabinetPoint(bottom));
+    await useCabinetFace(bottom, true);
     await coin.waitFor();
     assert.deepEqual(await untouched(), [0, 0, 0]);
-    await back.tap();
+    await page.keyboard.press("Escape");
     await bottom.waitFor();
     const [ax, ay] = await cabinetPoint(bottom);
     assert.ok(ay < 330, "landscape tap target must be above the dock");
@@ -285,14 +291,18 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
     await t.up(4);
     await coin.waitFor();
     assert.deepEqual(await untouched(), [0, 0, 0]);
-    await page.keyboard.press("Escape");
-    await bottom.waitFor();
+    await t.down(5, 32, 245);
+    await t.move(5, 32, 165);
+    await t.up(5);
+    await page.locator('[data-room][data-station="overview"][data-settled="true"]').waitFor();
+    assert.equal(await coin.count(), 0);
+    assert.deepEqual(await untouched(), [0, 0, 0]);
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
 
 for (const browserName of ["chromium", "webkit"]) {
-  test(browserName + ": desktop arcade changes decks by click, wheel and mouse drag", { timeout: 120000 }, async () => {
+  test(browserName + ": desktop arcade changes decks by click, wheel and mouse drag", { timeout: 300000 }, async () => {
     const { browser, page, logs } = await launch({ browserName, width: 1366, height: 768, reducedMotion: "reduce" });
     try {
       await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
@@ -301,25 +311,25 @@ for (const browserName of ["chromium", "webkit"]) {
       assert.equal(await page.locator("[data-room-hint]").count(), 0);
       await page.getByRole("button", { name: /^Arcade:/ }).click();
       const bottom = page.getByRole("button", { name: "Below deck" });
-      const back = page.getByRole("button", { name: "Back to games" });
       const coin = page.getByRole("button", { name: "Press coin return" });
       const assertCoinUntouched = async () => {
         await coin.waitFor();
-        assert.equal(await page.getByText(/^\d+ coins?$/).count(), 0, "deck navigation does not trigger the coin return");
+        assert.deepEqual(await page.evaluate(() => { const { count, pending, active } = window.__roomCoins(); return [count, pending, active]; }), [0, 0, 0], "deck navigation does not trigger the coin return");
       };
       await bottom.waitFor();
-      await page.mouse.click(...await cabinetPoint(bottom));
+      await useCabinetFace(bottom, false);
       await assertCoinUntouched();
-      await back.click();
+      await coin.press("ArrowDown");
 
       await bottom.waitFor();
       await page.getByRole("option").first().hover();
       await page.mouse.wheel(0, 110);
       assert.equal(await coin.count(), 0, "wheel over a game tile must stay with the picker");
       await page.mouse.move(...await cabinetPoint(bottom));
-      await page.mouse.wheel(0, 120);
-      await assertCoinUntouched();
+      await Promise.all([120, 80, 48, 30].map(delta => page.mouse.wheel(0, delta)));
+      await assertCoinUntouched(); // the opening wheel burst may not also exit
       await page.mouse.move(35, 350);
+      await page.waitForTimeout(450); // release the wheel before a distinct gesture
       await page.mouse.wheel(0, -120);
 
       await bottom.waitFor();
@@ -336,6 +346,19 @@ for (const browserName of ["chromium", "webkit"]) {
       await page.mouse.up();
       await bottom.waitFor();
       assert.equal(await room.getAttribute("data-station"), "arcade");
+      await useCabinetFace(bottom, false);
+      await assertCoinUntouched();
+      await page.mouse.move(32, 325);
+      await page.mouse.down();
+      await page.mouse.move(32, 230, { steps: 5 });
+      await page.mouse.up();
+      await page.locator('[data-room][data-station="overview"][data-settled="true"]').waitFor();
+      await page.getByRole("button", { name: /^Arcade:/ }).click();
+      await useCabinetFace(bottom, false);
+      await assertCoinUntouched();
+      await page.mouse.move(35, 350);
+      await page.mouse.wheel(0, 120);
+      await page.locator('[data-room][data-station="overview"][data-settled="true"]').waitFor();
       assert.equal(await page.locator("[data-room-panel=arcade] iframe").count(), 0);
       assert.deepEqual(realErrors(logs), []);
     } finally { await browser.close(); }

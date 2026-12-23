@@ -124,7 +124,10 @@ test("Decline keeps Google Analytics off across reloads and the footer reopens s
     assert.equal(ctx.requests, 0);
     assert.equal(ctx.proveRequests, 0, "Reject stays off across reload");
     assert.equal(await page.locator('script[src*="cdn.provesrc.com/provesrc.js"]').count(), 0);
-    await page.locator("footer").getByRole("button", { name: "Privacy settings" }).click();
+    const footer = page.locator("footer");
+    assert.ok(await footer.getByText("Google Analytics runs only if you opt in.", { exact: false }).first().isVisible());
+    assert.equal(await footer.getByRole("link", { name: "Privacy", exact: true }).getAttribute("href"), "/privacy");
+    await footer.getByRole("button", { name: "Privacy settings" }).click();
     await page.locator("[data-dv-consent]").waitFor();
     assert.match(await page.locator("[data-dv-consent]").innerText(), /Google Analytics cookies/);
     assert.deepEqual(realErrors(logs), []);

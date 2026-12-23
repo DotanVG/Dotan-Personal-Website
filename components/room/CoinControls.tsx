@@ -6,13 +6,12 @@ import { useRoom } from "./roomStore";
 import { dockPx } from "./stations";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 
-export function CoinControls({ lower, move, target, cabinetBottom, background }: {
-  lower: boolean; move: (lower: boolean) => void;
-  target: RefObject<HTMLButtonElement | null>; cabinetBottom: RefObject<HTMLButtonElement | null>; background: RefObject<HTMLDivElement | null>;
+export function CoinControls({ active, lower, move, exit, target, cabinetBottom, background, wheelActivity }: {
+  active: boolean; lower: boolean; move: (lower: boolean) => void; exit: () => void;
+  target: RefObject<HTMLButtonElement | null>; cabinetBottom: RefObject<HTMLButtonElement | null>; background: RefObject<HTMLDivElement | null>; wheelActivity: RefObject<number>;
 }) {
-  const count = useRoom(s => s.settledCoins);
   const he = navigator.language.startsWith("he");
-  const label = lower ? (he ? "חזרה למשחקים" : "Back to games") : (he ? "מתחת ללוח" : "Below deck");
+  const label = he ? "מתחת לארקייד" : "Below deck";
 
   useEffect(() => {
     let start: { id: number; x: number; y: number; cabinet: boolean; moved: boolean } | null = null;
@@ -21,7 +20,7 @@ export function CoinControls({ lower, move, target, cabinetBottom, background }:
       cancel();
       // Leave the dock, joystick, buttons, game tiles and browser pinch entirely alone.
       const cabinet = e.target === cabinetBottom.current;
-      if (!e.isPrimary || e.button !== 0 || (!cabinet && e.target !== background.current)) return;
+      if (!active || !e.isPrimary || e.button !== 0 || (!cabinet && e.target !== background.current)) return;
       if (!cabinet && !lower && e.clientY < innerHeight - dockPx(innerHeight) - Math.max(110, innerHeight * 0.2)) return;
       start = { id: e.pointerId, x: e.clientX, y: e.clientY, cabinet, moved: false };
     };
@@ -34,9 +33,13 @@ export function CoinControls({ lower, move, target, cabinetBottom, background }:
     };
     const up = (e: PointerEvent) => {
       if (!start || e.pointerId !== start.id) return;
-      const distance = (start.y - e.clientY) * (lower ? -1 : 1);
+      const distance = start.y - e.clientY;
       const dx = Math.abs(e.clientX - start.x);
-      if (distance > Math.max(42, dx * 1.5)) move(!lower);
+      const threshold = Math.max(42, dx * 1.5);
+      if (distance > threshold) {
+        if (lower) exit();
+        else move(true);
+      } else if (lower && distance < -threshold) move(false);
       else if (start.cabinet && !start.moved && dx < 10 && Math.abs(distance) < 10 && e.target === cabinetBottom.current) move(true);
       cancel();
     };
@@ -48,7 +51,14 @@ export function CoinControls({ lower, move, target, cabinetBottom, background }:
         document.fullscreenElement || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       const now = performance.now();
       const delta = wheelPx(e.deltaY, e.deltaMode, innerHeight);
-      if (lower ? delta >= 0 : delta <= 0) {
+      // Keep the same wheel burst locked across both camera moves. The room
+      // shares this clock and keeps tracking momentum when the deck unmounts.
+      if (now - wheelActivity.current < 400) {
+        wheelActivity.current = now;
+        e.preventDefault();
+        return;
+      }
+      if (!active || (!lower && delta <= 0)) {
         wheel = { sum: 0, at: now };
         return;
       }
@@ -56,7 +66,9 @@ export function CoinControls({ lower, move, target, cabinetBottom, background }:
       wheel = wheelStep(wheel, delta, now);
       if (Math.abs(wheel.sum) >= WHEEL_MIN) {
         wheel = { sum: 0, at: now };
-        move(!lower);
+        wheelActivity.current = now;
+        if (lower && delta > 0) exit();
+        else move(!lower);
       }
     };
     window.addEventListener("pointerdown", down, true);
@@ -73,19 +85,26 @@ export function CoinControls({ lower, move, target, cabinetBottom, background }:
       window.removeEventListener("blur", cancel);
       window.removeEventListener("wheel", scroll, true);
     };
-  }, [lower, move, cabinetBottom, background]);
+  }, [active, lower, move, exit, cabinetBottom, background, wheelActivity]);
+
+  if (!active) return null;
 
   return (
     <div lang={he ? "he" : "en"} dir={he ? "rtl" : "ltr"}>
       {lower && (
-        <output className="absolute right-5 bottom-[96px] z-20 pointer-events-none font-mono text-xs text-white/80 [@media(max-height:499px)]:bottom-[72px]">
-          {count > 0 && (he ? (count === 1 ? "מטבע אחד" : count + " מטבעות") : count + (count === 1 ? " coin" : " coins"))}
-        </output>
-      )}
-      {lower && (
         <button ref={target} hidden type="button" aria-label={he ? "החזרת מטבע" : "Press coin return"}
           className="absolute z-20 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
-          onKeyDown={e => { if (e.repeat && e.key === "Enter") e.preventDefault(); }}
+          aria-keyshortcuts="Escape ArrowDown ArrowUp"
+          onKeyDown={e => {
+            if (e.repeat && e.key === "Enter") e.preventDefault();
+            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (!e.repeat) {
+              if (e.key === "ArrowUp") exit();
+              else move(false);
+            }
+          }}
           onClick={() => {
             const { coins, setChanged } = useRoom.getState();
             coins.press();
@@ -93,12 +112,7 @@ export function CoinControls({ lower, move, target, cabinetBottom, background }:
             roomAudio.cabinet("latch");
           }} />
       )}
-      {lower ? (
-        <button type="button" onClick={() => move(false)} aria-label={label}
-          className="absolute bottom-[84px] left-3 z-20 grid size-11 place-items-center rounded-full text-white/75 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-white [@media(max-height:499px)]:bottom-[60px]">
-          <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg>
-        </button>
-      ) : (
+      {!lower && (
         <button ref={cabinetBottom} hidden type="button" aria-label={label}
           onClick={(event) => { if (event.detail === 0) move(true); }}
           className="absolute z-[5] cursor-pointer touch-none border-0 bg-transparent focus-visible:bg-white/15" />
