@@ -23,6 +23,8 @@ export type Body = {
   held: boolean;
 };
 
+export type RestingPropSources = Set<() => Body[]>;
+
 export function body(p: V3, r: number): Body {
   return { p: [...p], v: [0, 0, 0], r, asleep: true, still: 0, grounded: true, held: false };
 }
@@ -70,8 +72,65 @@ export function sphereBox(p: V3, r: number, b: Box, out: V3): number {
   return depth;
 }
 
+/** Horizontal support under the prop's centre when a drag starts. Room floor is the fallback. */
+export function dragSupportHeight(p: V3, r: number, boxes: readonly Box[]) {
+  let height = r;
+  const bottom = p[1] - r;
+  for (const b of boxes) {
+    const top = b.c[1] + b.h[1];
+    // A small tolerance covers sleeping props and the distance from a tap's landing.
+    if (top <= 0 || Math.abs(bottom - top) > 0.035) continue;
+    const dx = p[0] - b.c[0], dz = p[2] - b.c[2];
+    const cos = Math.cos(b.rotY), sin = Math.sin(b.rotY);
+    if (Math.abs(dx * cos - dz * sin) <= b.h[0] && Math.abs(dx * sin + dz * cos) <= b.h[2]) {
+      height = Math.max(height, top + r);
+    }
+  }
+  return height;
+}
+
 /** True when the sphere overlaps the box at all. */
 export const overlaps = (p: V3, r: number, b: Box) => sphereBox(p, r, b, n) > 0;
+
+/**
+ * Resolve one moving sphere against a sleeping prop. This keeps the resting obstacle
+ * still, removes inward speed, and lets tangential pointer movement skirt the obstacle.
+ * Use after existing room contacts; reject a correction that penetrates furniture.
+ */
+export function blockRestingProp(moving: Body, obstacle: Pick<Body, "p" | "r">, before: V3, boxes: Box[]): boolean {
+  const x = moving.p[0] - obstacle.p[0], y = moving.p[1] - obstacle.p[1], z = moving.p[2] - obstacle.p[2];
+  const d = Math.hypot(x, y, z), radii = moving.r + obstacle.r;
+  if (d >= radii) return false;
+  const bx = before[0] - obstacle.p[0], by = before[1] - obstacle.p[1], bz = before[2] - obstacle.p[2];
+  const priorDistance = Math.hypot(bx, by, bz);
+  const nx = d > 1e-6 ? x / d : priorDistance > 1e-6 ? bx / priorDistance : 1;
+  const ny = d > 1e-6 ? y / d : priorDistance > 1e-6 ? by / priorDistance : 0;
+  const nz = d > 1e-6 ? z / d : priorDistance > 1e-6 ? bz / priorDistance : 0;
+  const pad = radii + 1e-5;
+  const safe: V3 = [obstacle.p[0] + nx * pad, obstacle.p[1] + ny * pad, obstacle.p[2] + nz * pad];
+  const r = moving.r;
+  // A mostly horizontal floor/table drag should glance around, not ride over, an obstacle.
+  // Keeping its elevation also prevents a radial push into the floor.
+  if ((Math.abs(moving.p[1] - before[1]) < .01 || safe[1] < r) && moving.p[1] >= r) {
+    const horizontal = Math.hypot(nx, nz);
+    if (horizontal > 1e-6) {
+      const shift = Math.sqrt(Math.max(0, pad * pad - y * y));
+      safe[0] = obstacle.p[0] + nx / horizontal * shift;
+      safe[1] = moving.p[1];
+      safe[2] = obstacle.p[2] + nz / horizontal * shift;
+    }
+  }
+  const fits = safe[1] >= r && safe[1] <= ROOM.maxY - r &&
+    safe[0] >= ROOM.minX + r && safe[0] <= ROOM.maxX - r &&
+    safe[2] >= ROOM.minZ + r && safe[2] <= ROOM.maxZ - r &&
+    !boxes.some(box => sphereBox(safe, r, box, n) > 1e-6);
+  if (!fits && priorDistance < radii - 1e-6) return false;
+  const p = fits ? safe : before;
+  moving.p[0] = p[0]; moving.p[1] = p[1]; moving.p[2] = p[2];
+  const inward = Math.min(0, moving.v[0] * nx + moving.v[1] * ny + moving.v[2] * nz);
+  moving.v[0] -= inward * nx; moving.v[1] -= inward * ny; moving.v[2] -= inward * nz;
+  return true;
+}
 
 const RESTITUTION = 0.32;
 const SLEEP_SPEED = 0.03;

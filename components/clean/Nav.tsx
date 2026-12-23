@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { cn } from "@/lib/cn";
-import { ModeToggle } from "@/components/mode/ModeToggle";
+import { SiteHeaderRow } from "@/components/mode/SiteHeaderRow";
 
 const links = [
   { href: "#about", label: "About" },
@@ -59,19 +59,7 @@ export function Nav() {
           : "border-b border-transparent",
       )}
     >
-      <nav className="mx-auto flex h-16 max-w-page items-center justify-between gap-1.5 px-3 sm:px-4 md:px-8">
-        <Link
-          href="#top"
-          className="group relative min-w-0 truncate font-display text-sm font-semibold tracking-tight sm:text-base"
-        >
-          <span className="relative z-10">Dotan Veretzky</span>
-          <span
-            aria-hidden
-            className="absolute inset-x-0 -bottom-0.5 h-px scale-x-0 bg-ink transition-transform duration-500 group-hover:scale-x-100"
-            style={{ transformOrigin: "0% 50%" }}
-          />
-        </Link>
-
+      <SiteHeaderRow links={
         <div className="hidden items-center gap-1 lg:flex">
           {links.map((l) => {
             const isActive = active === l.href.slice(1);
@@ -106,9 +94,7 @@ export function Nav() {
           })}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <ModeToggle />
-          <ThemeToggle />
+      } utility={<ThemeToggle />} action={
           <button
             ref={menuButton}
             type="button"
@@ -136,8 +122,7 @@ export function Nav() {
               )} />
             </span>
           </button>
-        </div>
-      </nav>
+      } />
 
       <div
         id="clean-mobile-menu"

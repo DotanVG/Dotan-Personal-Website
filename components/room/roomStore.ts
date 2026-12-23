@@ -1,7 +1,9 @@
 "use client";
 
 import { create } from "zustand";
+import { CoinDrop } from "./coinDrop";
 import { IDLE, type ArcadeInput } from "./arcadeInput";
+import { initialRubikMoves, appendRubikMove, isRubikSolved, type RubikMove } from "./rubik";
 
 export type BoardPoint = readonly [number, number];
 export type BoardInk = "blue" | "black" | "red";
@@ -24,8 +26,25 @@ type RoomState = {
   /** A prop or lamp is being dragged: the camera holds its parallax still. */
   dragging: boolean;
   setDragging: (d: boolean) => void;
+  rubikMoves: readonly RubikMove[];
+  rubikOpen: boolean;
+  rubikMagic: boolean;
+  rubikCelebration: number;
+  rubikSpinTarget: number;
+  rubikSpinAt: number;
+  rubikHeld: boolean;
+  setRubikGesture: (held: boolean, velocity?: number, at?: number) => void;
+  openRubik: () => void;
+  closeRubik: () => void;
+  turnRubik: (move: RubikMove) => void;
+  startRubikMagic: () => void;
+  finishRubikMagic: () => void;
+  cancelRubikMagic: () => void;
   /** Read every frame with getState(), so updates never re-render React. */
   arcade: ArcadeInput;
+  coins: CoinDrop;
+  settledCoins: number;
+  arcadeGutters: boolean;
   setArcade: (a: ArcadeInput) => void;
 };
 
@@ -64,11 +83,39 @@ export const useRoom = create<RoomState>((set, get) => ({
   reset: () => set((state) => {
     const changed = { ...state.changed };
     delete changed.whiteboardInk;
-    return { resetAt: state.resetAt + 1, changed, brokenLamps: [], boardStrokes: [], boardDrawing: false };
+    delete changed.coins;
+    delete changed.rubikPuzzle;
+    return { resetAt: state.resetAt + 1, coins: new CoinDrop(), settledCoins: 0, changed, brokenLamps: [], boardStrokes: [], boardDrawing: false, rubikMoves: initialRubikMoves(), rubikOpen: false, rubikMagic: false, rubikSpinTarget: 0, rubikSpinAt: 0, rubikHeld: false };
   }),
   dragging: false,
   setDragging: (dragging) => set({ dragging }),
+  rubikMoves: initialRubikMoves(),
+  rubikOpen: false,
+  rubikMagic: false,
+  rubikCelebration: 0,
+  rubikSpinTarget: 0,
+  rubikSpinAt: 0,
+  rubikHeld: false,
+  setRubikGesture: (held, velocity = 0, at = 0) => set({ rubikHeld: held, rubikSpinTarget: velocity, rubikSpinAt: at }),
+  openRubik: () => { if (!get().rubikMagic) set({ rubikOpen: true }); },
+  closeRubik: () => set({ rubikOpen: false }),
+  turnRubik: (move) => set((state) => ({
+    rubikMoves: appendRubikMove(state.rubikMoves, move),
+    changed: { ...state.changed, rubikPuzzle: true },
+  })),
+  startRubikMagic: () => {
+    const state = get();
+    if (!state.rubikOpen && !state.rubikMagic && !isRubikSolved(state.rubikMoves)) set({ rubikMagic: true });
+  },
+  cancelRubikMagic: () => set({ rubikMagic: false, rubikHeld: false, rubikSpinTarget: 0 }),
+  finishRubikMagic: () => set((state) => state.rubikMagic ? ({
+    rubikMoves: [], rubikMagic: false, rubikCelebration: state.rubikCelebration + 1,
+    changed: { ...state.changed, rubikPuzzle: true },
+  }) : {}),
   arcade: IDLE,
+  coins: new CoinDrop(),
+  settledCoins: 0,
+  arcadeGutters: false,
   setArcade: (arcade) => set({ arcade }),
 }));
 

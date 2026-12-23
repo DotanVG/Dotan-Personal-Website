@@ -100,9 +100,18 @@ for (const mode of modes) {
           assert.ok(form.gap >= 4 && form.gap <= 16, `desktop form gap ${form.gap}`);
           assert.ok(form.aim <= 15, `desktop tail aim ${form.aim}`);
         }
+        const dialog = page.getByRole("dialog");
+        // An interaction inside the form is not a second press on Mini Dotan.
+        await dialog.getByText(/build something/i).click();
+        assert.equal(await dialog.isVisible(), true, "interacting with the form keeps it open");
+        unmoved(before, await rect(page), "form interaction");
         await tap(page, mode.mobile);
-        assert.equal(await page.getByRole("dialog").isVisible(), true, "form tap stays open");
-        unmoved(before, await rect(page), "form tap");
+        await dialog.waitFor({ state: "hidden" });
+        await settle(page);
+        unmoved(before, await rect(page), "second pet tap closes the form without moving the pet");
+        assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), [0, 0], "pet toggle never scrolls the page");
+        await tap(page, mode.mobile);
+        await dialog.getByLabel("Name", { exact: true }).waitFor();
         await page.getByRole("button", { name: "Close contact form" }).click();
         await settle(page);
         unmoved(before, await rect(page), "form close");
@@ -166,13 +175,12 @@ for (const mode of modes) {
     } finally { await browser.close(); }
   });
 
-  test(`${label}: spontaneous speech is stationary and non-modal; a pet tap swaps it to contact`, { timeout: 180000 }, async () => {
+  test(`${label}: spontaneous speech is stationary and non-modal; a pet tap swaps it to contact`, { timeout: 120000 }, async () => {
     const { browser, page } = await launch(mode);
     try {
       await page.clock.install();
       for (const spot of [null, [48, 120], [mode.width - 48, 120], [48, mode.height - 48], [mode.width - 48, mode.height - 48]]) {
-        // The usable pet below is the readiness gate, not unrelated document resources.
-        await page.goto(BASE, { waitUntil: "commit", timeout: 60000 });
+        await page.goto(BASE, { waitUntil: "domcontentloaded" });
         await page.locator(PET).waitFor();
         await settle(page);
         await page.locator("[data-mini-dotan][data-arriving]").waitFor({ state: "detached" });

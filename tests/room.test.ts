@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EMBED_CHROME_PX, embedChromeRect, FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, dockSlideCancelled, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
-import { frameUrl, roomCabinetActions, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
+import { dragPitch, OVERVIEW_MAX_ZOOM, overviewPitchBounds, EMBED_CHROME_PX, embedChromeRect, FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, dockSlideCancelled, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
+import { cabinetGutterLayout, dockPx as compactDock } from "../components/room/stations";
+import { frameUrl, roomCabinetActions, roomCabinetWireButtons, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
 import { deskRimPose } from "@/components/room/stations";
@@ -109,9 +110,24 @@ test("overview pinch is proportional, bounded, and opens extra pan only when zoo
   assert.equal(pinchZoom(1, 100, 130), 1.3);
   assert.equal(pinchZoom(1.3, 130, 100), 1);
   assert.equal(pinchZoom(1, 100, 2), 0.72);
-  assert.equal(pinchZoom(1, 100, 300), 1.65);
+  assert.equal(pinchZoom(1, 100, 300), OVERVIEW_MAX_ZOOM);
+  assert.ok(OVERVIEW_MAX_ZOOM > 1.65);
   assert.equal(overviewYawLimit(844, 390), 0);
   assert.ok(overviewYawLimit(844, 390, FOV, 1.65) > 0);
+});
+
+test("zoomed overview permits bounded vertical tilt and widest framing recenters", () => {
+  for (const [w, h] of [[390, 844], [844, 390], [1280, 800], [1920, 1080]]) {
+    assert.deepEqual(overviewPitchBounds(w, h, FOV, 0.72), [0, 0]);
+    assert.deepEqual(overviewPitchBounds(w, h, FOV, 1), [0, 0]);
+    const [min, max] = overviewPitchBounds(w, h, FOV, OVERVIEW_MAX_ZOOM);
+    assert.ok(min < 0 && max > 0, "both floor and ceiling can be inspected");
+    assert.ok(min >= -0.45 && max <= 0.45, "tilt stays inside its cap");
+    assert.equal(dragPitch(0, -1e5, w, h, FOV, OVERVIEW_MAX_ZOOM), min);
+    assert.equal(dragPitch(0, 1e5, w, h, FOV, OVERVIEW_MAX_ZOOM), max);
+    assert.equal(dragPitch(max, 0, w, h, FOV, 0.72), 0);
+    assert.equal(dragPitch(min, 0, w, h, FOV, 0.72), 0);
+  }
 });
 
 import { ARCADE, arcadeToWorld, panelRect } from "@/components/room/stations";
@@ -306,9 +322,39 @@ test("supported games get cabinet launch modes, without broadening allowed origi
   const beatEmPie = "https://beat-em-pie.vercel.app/";
   assert.equal(roomPlayerUrl(beatEmPie, "production"), beatEmPie + "?cabinet=1");
   assert.equal(frameUrl(beatEmPie, "production"), beatEmPie);
-  assert.deepEqual(roomCabinetActions(beatEmPie), ["Play / drop pie", "Dash", "Cycle pie"]);
+  assert.deepEqual(roomCabinetActions(beatEmPie), ["Play / drop pie", "Dash", "Cycle pie", "Play / drop pie (button 4)"]);
   assert.equal(roomCabinetActions(orbital), undefined);
-  for (const item of [...games, ...deskProjects].filter(({ url }) => url !== orbital && url !== countDawn && url !== beatEmPie)) {
+  const dotkemon = "https://dotkemon.vercel.app/";
+  assert.equal(roomPlayerUrl(dotkemon, "production"), dotkemon + "?arcade=1");
+  assert.equal(frameUrl(dotkemon, "production"), dotkemon);
+  assert.deepEqual([0, 1, 2, 4, 8, 12, 15].map((mask) => roomCabinetWireButtons(dotkemon, mask)), [0, 1, 2, 4, 8, 12, 15]);
+  assert.deepEqual(roomCabinetActions(dotkemon, dotkemon + "?arcade=1"), ["Attack / confirm", "Special / cancel", "Jump / confirm", "Shield / start"]);
+  assert.deepEqual(roomCabinetActions(dotkemon, "https://dotkemon-git-staging-dotanvgs-projects.vercel.app/?arcade=1"), roomCabinetActions(dotkemon));
+  for (const untrusted of [dotkemon, "https://dotkemon-pr47-dotanvgs-projects.vercel.app/?arcade=1", "https://dotkemon.vercel.app.example.net/?arcade=1"]) {
+    assert.equal(roomCabinetActions(dotkemon, untrusted), undefined);
+  }
+  for (const item of [...games, ...deskProjects].filter(({ url }) => ![orbital, countDawn, beatEmPie, dotkemon].includes(url))) {
     assert.equal(roomPlayerUrl(item.url, "production"), item.url);
   }
+});
+
+test("short landscape cabinet controls stay outside the picture and away from the dock", () => {
+  for (const [width, height, frame] of [
+    [844, 390, { left: 221, top: 56, width: 402, height: 274 }],
+    [568, 320, { left: 119, top: 20, width: 330, height: 240 }],
+  ] as const) {
+    const layout = cabinetGutterLayout(frame, width, height)!;
+    assert.ok(layout);
+    const [stick, ...buttons] = layout.points;
+    assert.ok(stick[0] + layout.stick / 2 <= 0);
+    assert.ok(stick[0] - layout.stick / 2 >= -frame.left);
+    assert.equal(buttons.length, 4);
+    for (const [x, y] of buttons) {
+      assert.ok(x - layout.button / 2 >= frame.width);
+      assert.ok(frame.left + x + layout.button / 2 <= width);
+      assert.ok(frame.top + y - layout.button / 2 >= 0);
+      assert.ok(frame.top + y + layout.button / 2 < height - compactDock(height));
+    }
+  }
+  assert.equal(cabinetGutterLayout({ left: 8, top: 200, width: 360, height: 200 }, 390, 844), null);
 });

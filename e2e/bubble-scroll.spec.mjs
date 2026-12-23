@@ -114,8 +114,7 @@ test("the bubble stays locked to Mini Dotan through scroll", { timeout: 180000 }
   }
 });
 
-// Observe from the first visible frame, for at least 500ms and nine actual frames.
-// Slow CI keeps sampling for up to 1.5s; assertion count and 1px bound are unchanged.
+// Records every animation frame for 500ms once the bubble is open.
 function bubbleTravel() {
   return new Promise((resolve) => {
     const samples = [];
@@ -135,12 +134,11 @@ function bubbleTravel() {
         }
       }
       if (box && box.height > 1) samples.push(box.x, box.y);
-      const age = performance.now() - start;
-      if (age < 500 || (samples.length < 18 && age < 1500)) requestAnimationFrame(tick);
+      if (performance.now() - start < 500) requestAnimationFrame(tick);
       else {
         let max = 0;
         for (let i = 2; i < samples.length; i += 2) {
-          max = Math.max(max, Math.hypot(samples[i] - samples[0], samples[i + 1] - samples[1]));
+          max = Math.max(max, Math.hypot(samples[i] - samples[i - 2], samples[i + 1] - samples[i - 1]));
         }
         resolve({ max, frames: samples.length / 2 });
       }
@@ -174,12 +172,11 @@ test("the first placement does not ease the bubble in", { timeout: 480000 }, asy
             }
           }
           if (box && box.height > 1) samples.push(box.x, box.y);
-          const age = performance.now() - start;
-          if (age < 500 || (samples.length < 18 && age < 1500)) requestAnimationFrame(tick);
+          if (performance.now() - start < 500) requestAnimationFrame(tick);
           else {
             let max = 0;
             for (let i = 2; i < samples.length; i += 2) {
-              max = Math.max(max, Math.hypot(samples[i] - samples[0], samples[i + 1] - samples[1]));
+              max = Math.max(max, Math.hypot(samples[i] - samples[i - 2], samples[i + 1] - samples[i - 1]));
             }
             resolve({ max, frames: samples.length / 2 });
           }

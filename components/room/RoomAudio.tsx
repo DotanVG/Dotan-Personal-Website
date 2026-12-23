@@ -4,7 +4,7 @@ import { roomAudio } from "./audioManager";
 import { RoomGlass } from "./RoomGlass";
 
 /** Only visible in Overview; audio state persists while visiting another station. */
-export function RoomAudio({ shown, offset, discoActive }: { shown: boolean; offset: boolean; discoActive: boolean }) {
+export function RoomAudio({ shown, discoActive }: { shown: boolean; discoActive: boolean }) {
   const [settings, setSettings] = useState({ volume: 0.68, muted: false });
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -48,18 +48,27 @@ export function RoomAudio({ shown, offset, discoActive }: { shown: boolean; offs
         setOpen(false);
         trigger.current?.focus();
       }
-    }} className="absolute top-[max(12px,env(safe-area-inset-top))] z-30 flex max-w-[min(15rem,90vw)] flex-col items-end gap-1.5"
-      style={{ right: offset ? "calc(max(12px, env(safe-area-inset-right)) + 50px)" : "max(12px, env(safe-area-inset-right))" }}>
-      <button ref={trigger} type="button" data-glass-host="" className="room-chip room-glass min-h-11 gap-1.5" aria-label="Room sound settings" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <RoomGlass />
+    }} className="pointer-events-auto relative h-[30px] w-full text-white">
+      <div className="absolute inset-0 rounded-full border border-white/25 bg-[#12141a] shadow-[inset_0_1px_0_rgb(255_255_255_/_0.16)]">
+        <span aria-hidden className={`pointer-events-none absolute top-[2px] size-6 rounded-full shadow-[0_0_10px_rgba(90,150,255,0.7)] transition-[left,background-color] motion-reduce:transition-none ${settings.muted ? "left-[2px] bg-[#3e414c]" : "left-[6px] bg-[#243656]"}`} />
+      </div>
+      <button type="button" role="switch" aria-label="Room sound" aria-checked={!settings.muted}
+        onClick={() => change({ ...settings, muted: !settings.muted })}
+        className="absolute inset-y-0 left-0 grid w-9 place-items-center rounded-l-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
         <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 10v4h3l4 4V6L7 10H4z" />
           {settings.muted ? <path d="m15 10 5 5m0-5-5 5" /> : <path d="M15 9a4 4 0 0 1 0 6m3-8a7 7 0 0 1 0 10" />}
         </svg>
-        Sound
+      </button>
+      <button ref={trigger} type="button" data-glass-host="" aria-label="Room sound settings" aria-expanded={open} onClick={() => setOpen((v) => !v)}
+        className="absolute inset-y-0 right-0 grid w-6 place-items-center rounded-r-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+        <RoomGlass />
+        <svg aria-hidden viewBox="0 0 16 16" className="relative size-3.5" fill="currentColor">
+          <circle cx="4" cy="8" r="1" /><circle cx="8" cy="8" r="1" /><circle cx="12" cy="8" r="1" />
+        </svg>
       </button>
       {open && (
-        <div data-glass-host="" className="room-glass flex w-48 flex-col rounded-2xl px-3 py-2 text-xs text-white">
+        <div data-glass-host="" className="room-glass absolute right-0 top-full mt-2 flex w-48 flex-col rounded-2xl px-3 py-2 text-xs text-white">
           <RoomGlass kind="panel" />
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={settings.muted} onChange={(e) => change({ ...settings, muted: e.target.checked })} />

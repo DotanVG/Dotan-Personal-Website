@@ -416,7 +416,7 @@ test("top dock persists as contact opens and types", { timeout: 60000 }, async (
     await page.getByRole("button", { name: /^explore$/i }).click();
     await page.waitForURL(/mode=explore/);
     assert.equal(await dock.count(), 0, "companion unmounts in Explore");
-    await page.getByRole("button", { name: "Clean view", exact: true }).first().click({ timeout: 30000 });
+    await page.getByRole("group", { name: "Site mode" }).getByRole("button", { name: /^clean$/i }).first().click({ timeout: 30000 });
     await pet.waitFor({ timeout: 30000 });
     assert.equal(await dock.getAttribute("data-edge"), "top", "shelf preference survives Explore");
     await pet.tap();

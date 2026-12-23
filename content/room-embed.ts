@@ -1,5 +1,9 @@
 // Public game embeds are the default in every environment. Protected deployment previews
 // cannot be framed reliably; an explicitly enabled Preview build can use vetted alternatives.
+import { POSEIDON_STAGE_PLAYER, WHACK_GODOT_PLAYER } from "./poseidon-stage";
+
+const DOTKEMON = "https://dotkemon.vercel.app/";
+const DOTKEMON_STAGING = "https://dotkemon-git-staging-dotanvgs-projects.vercel.app/";
 const teamSuffix = "-dotanvgs-projects.vercel.app";
 const overrides = () => ({
   "count-dawn": process.env.NEXT_PUBLIC_ROOM_COUNT_DAWN,
@@ -24,18 +28,30 @@ export function frameUrl(publicUrl: string, buildEnvironment = process.env.NEXT_
   return u.href;
 }
 
-const cabinetLabels = new Map<string, readonly [string, string, string]>([
-  ["https://count-dawn.vercel.app/", ["Strike", "Dash", "Ultimate"]],
-  ["https://beat-em-pie.vercel.app/", ["Play / drop pie", "Dash", "Cycle pie"]],
+const cabinetLabels = new Map<string, readonly [string, string, string, string]>([
+  [DOTKEMON, ["Attack / confirm", "Special / cancel", "Jump / confirm", "Shield / start"]],
+  [POSEIDON_STAGE_PLAYER, ["Start / Z", "Charge / X", "Start / Z (button 3)", "Charge / X (button 4)"]],
+  ["https://count-dawn.vercel.app/", ["Strike", "Dash", "Ultimate", "Strike (button 4)"]],
+  ["https://beat-em-pie.vercel.app/", ["Play / drop pie", "Dash", "Cycle pie", "Play / drop pie (button 4)"]],
 ]);
 
-export function roomCabinetActions(publicUrl: string) {
+export function roomCabinetActions(publicUrl: string, playerUrl?: string) {
+  if (publicUrl === DOTKEMON && playerUrl !== undefined &&
+      playerUrl !== DOTKEMON + "?arcade=1" && playerUrl !== DOTKEMON_STAGING + "?arcade=1") return undefined;
   return cabinetLabels.get(publicUrl);
+}
+
+/** Preserve physical bits for feedback and fold aliases only for the receiving game. */
+export function roomCabinetWireButtons(publicUrl: string, physical: number): number {
+  if (publicUrl === POSEIDON_STAGE_PLAYER || publicUrl === DOTKEMON) return physical;
+  return (physical & 7) | ((physical & 8) >>> 3);
 }
 
 /** Only the cabinet launches supported arcade modes; normal links stay canonical. */
 export function roomPlayerUrl(publicUrl: string, buildEnvironment?: string): string {
+  if (publicUrl === POSEIDON_STAGE_PLAYER) return publicUrl;
   const src = frameUrl(publicUrl, buildEnvironment);
+  if (publicUrl === DOTKEMON) return src === DOTKEMON || src === DOTKEMON_STAGING ? src + "?arcade=1" : src;
   const cabinet = roomCabinetActions(publicUrl);
   if (!cabinet && publicUrl !== "https://orbital-breach.vercel.app/") return src;
   const launch = new URL(src);
@@ -48,8 +64,11 @@ export const roomPublicUrls = [
   "https://count-dawn.vercel.app/",
   "https://beat-em-pie.vercel.app/",
   "https://orbital-breach.vercel.app/",
-  "https://dotkemon.vercel.app/",
+  DOTKEMON,
   "https://react-node-url-mdata-fetch-dotanv.netlify.app/",
 ] as const;
 
-export const roomFrameOrigins = (buildEnvironment?: string) => [...new Set(roomPublicUrls.flatMap((url) => [new URL(url).origin, new URL(frameUrl(url, buildEnvironment)).origin]))];
+export const roomFrameOrigins = (buildEnvironment?: string, extendedRoster = false) => [...new Set([
+  ...roomPublicUrls.flatMap((url) => [new URL(url).origin, new URL(frameUrl(url, buildEnvironment)).origin]),
+  ...(extendedRoster ? [new URL(POSEIDON_STAGE_PLAYER).origin, new URL(WHACK_GODOT_PLAYER).origin] : []),
+])];

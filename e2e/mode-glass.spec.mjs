@@ -30,8 +30,20 @@ test("Clean Liquid Glass switch fits a narrow phone and changes views by touch a
     assert.equal(await page.evaluate(() => window.scrollY), 0);
     await input.up(1);
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
-    await page.getByRole("button", { name: "Clean view", exact: true }).click({ timeout: 20000 });
+    await page.locator('[data-room][data-ready="true"]').waitFor({ timeout: 45000 });
+    const roomRail = await group.boundingBox();
+    assert.ok(roomRail);
+    for (const key of ["x", "y", "width", "height"]) {
+      assert.ok(Math.abs(roomRail[key] - b[key]) <= 1, key + " changes between headers");
+    }
+    assert.equal(await explore.getAttribute("aria-pressed"), "true");
+    const roomInput = await touchSession(page);
+    await roomInput.down(1, roomRail.x + roomRail.width * 0.75, roomRail.y + roomRail.height / 2);
+    await roomInput.move(1, roomRail.x + roomRail.width * 0.25, 290);
+    await page.locator("[data-mode-glass][data-sliding]").waitFor();
+    await roomInput.up(1);
     await page.waitForURL((url) => !url.searchParams.has("mode"));
+    await clean.waitFor();
     const backRail = await group.boundingBox();
     await input.down(2, backRail.x + backRail.width / 4, backRail.y + backRail.height / 2);
     await input.move(2, backRail.x + backRail.width * 0.78, 410);
@@ -47,33 +59,138 @@ test("Clean Liquid Glass switch fits a narrow phone and changes views by touch a
   } finally { await browser.close(); }
 });
 
-test("Clean mode glass fits iPhone-style WebKit portrait and landscape; taps navigate both ways", async () => {
-  const { browser, page } = await launch({ width: 390, height: 844, mobile: true, browserName: "webkit" });
+for (const browserName of ["webkit", "chromium"]) {
+  test(`Clean mode glass fits ${browserName} phone portrait and landscape; taps navigate both ways`, async (context) => {
+    const { browser, page } = await launch({ width: 390, height: 844, mobile: true, browserName });
+    try {
+      await page.goto(BASE, { waitUntil: "networkidle" });
+      const group = page.getByRole("group", { name: "Site mode" });
+      for (const [width, height] of [[390, 844], [844, 390]]) {
+        await page.setViewportSize({ width, height });
+        await group.waitFor();
+        const rail = await group.boundingBox();
+        const menu = await page.getByRole("button", { name: "Toggle menu" }).boundingBox();
+        assert.ok(rail.x >= 0 && rail.x + rail.width <= menu.x && menu.x + menu.width <= width + 1);
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      const pet = page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']");
+      await pet.waitFor();
+      const explore = group.getByRole("button", { name: "Explore" });
+      await explore.tap({ trial: true });
+      // Measure from the real click, excluding Playwright's pre-tap actionability wait.
+      await explore.evaluate((button) => {
+        sessionStorage.removeItem("e2e:explore-click-time");
+        button.addEventListener("click", (event) => {
+          sessionStorage.setItem("e2e:explore-click-time", String(performance.timeOrigin + event.timeStamp));
+        }, { capture: true, once: true });
+      });
+      const request = page.waitForRequest((req) => req.isNavigationRequest() && new URL(req.url()).searchParams.get("mode") === "explore", { timeout: 4000 }).catch(() => null);
+      await explore.tap();
+      await page.locator("[data-mode-pending=explore]").waitFor({ timeout: 1800 });
+      assert.equal(await group.getByRole("button", { name: "Explore" }).getAttribute("aria-pressed"), "true");
+      const animation = await pet.evaluate((el) => getComputedStyle(el, "::before").animationName);
+      assert.notEqual(animation, "none", "the vortex animation is playing");
+      assert.equal(new URL(page.url()).searchParams.has("mode"), false, "let the jump play before navigation");
+      assert.ok(await request);
+      await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+      const navigationMs = await page.evaluate(() => {
+        const started = sessionStorage.getItem("e2e:explore-click-time");
+        sessionStorage.removeItem("e2e:explore-click-time");
+        // On the new document timeOrigin is the start, not the completion, of navigation.
+        return started === null ? null : performance.timeOrigin - Number(started);
+      });
+      context.diagnostic(`Explore navigation started after ${navigationMs}ms (browser clock)`);
+      assert.ok(Number.isFinite(navigationMs) && navigationMs >= 0 && navigationMs < 2000,
+        `the intro must start navigation within two seconds (measured ${navigationMs}ms)`);
+      await group.getByRole("button", { name: /^clean$/i }).tap({ timeout: 25000 });
+      await page.waitForURL((url) => !url.searchParams.has("mode"));
+    } finally { await browser.close(); }
+  });
+}
+
+// Freeze the report to the departing document, not to a Playwright binding
+// that has to survive that document's teardown. Keep partial reports so CI
+// can distinguish a missing pointer release, skipped animation, or low FPS.
+const departureReportKey = "__e2e_mode_departure";
+async function recordDeparture(group, readySignal = null) {
+  await group.evaluate((rail, { key, readySignal }) => {
+    const root = document.documentElement;
+    const lens = rail.querySelector(".mode-glass-lens");
+    const pet = document.querySelector("[data-mini-dotan] button[aria-label='Contact Dotan']:not([data-ghost])");
+    const rim = pet?.querySelector("[data-mini-dotan-exit-rim]");
+    const report = { release: null, frames: [], portalEnd: null, leaving: null };
+    const save = () => sessionStorage.setItem(key, JSON.stringify(report));
+    const state = () => ({
+      pending: rail.dataset.modePending ?? null,
+      portal: root.hasAttribute("data-dv-entering-explore"),
+      hidden: document.hidden,
+      reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      petHasRect: Boolean(pet?.getClientRects().length),
+      rim: Boolean(rim),
+    });
+    save();
+    rim?.addEventListener("animationend", () => {
+      report.portalEnd = performance.now();
+      save();
+    }, { capture: true, once: true });
+    window.addEventListener("pagehide", () => {
+      report.leaving = { t: performance.now(), ...state() };
+      save();
+    }, { once: true });
+    rail.addEventListener("pointerup", (event) => {
+      report.release = { t: performance.now(), type: event.pointerType, ...state() };
+      save();
+      function sample(t) {
+        report.frames.push({
+          t,
+          hovered: rail.matches(":hover"),
+          x: new DOMMatrix(getComputedStyle(lens).transform).m41,
+          width: lens.getBoundingClientRect().width,
+          pending: rail.dataset.modePending ?? null,
+        });
+        save();
+        if (report.frames.length < 4) requestAnimationFrame(sample);
+        else if (readySignal) console.debug(readySignal);
+      }
+      requestAnimationFrame(sample);
+    }, { capture: true, once: true });
+  }, { key: departureReportKey, readySignal });
+}
+
+async function readDeparture(page, pointerType) {
   try {
-    await page.goto(BASE, { waitUntil: "networkidle" });
+    await page.waitForURL((url) => url.searchParams.get("mode") === "explore", { waitUntil: "commit", timeout: 12000 });
+  } catch (error) {
+    const report = await page.evaluate((key) => sessionStorage.getItem(key), departureReportKey).catch(() => null);
+    throw new Error("Explore navigation was not observed: " + report, { cause: error });
+  }
+  const raw = await page.evaluate((key) => sessionStorage.getItem(key), departureReportKey);
+  const report = JSON.parse(raw);
+  assert.equal(report?.release?.type, pointerType, "No matching pointer release: " + raw);
+  assert.equal(report.frames.length, 4, "Missing four Explore departure frames: " + raw);
+  assert.ok(report.frames.every(({pending}) => pending === "explore"), "Explore did not remain pending: " + raw);
+  return report;
+}
+
+test("desktop hover keeps the released Explore lens on the selected side", async () => {
+  const { browser, page } = await launch({ width: 1280, height: 800 });
+  try {
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']").waitFor();
     const group = page.getByRole("group", { name: "Site mode" });
-    for (const [width, height] of [[390, 844], [844, 390]]) {
-      await page.setViewportSize({ width, height });
-      await group.waitFor();
-      const rail = await group.boundingBox();
-      const menu = await page.getByRole("button", { name: "Toggle menu" }).boundingBox();
-      assert.ok(rail.x >= 0 && rail.x + rail.width <= menu.x && menu.x + menu.width <= width + 1);
-    }
-    await page.setViewportSize({ width: 390, height: 844 });
-    const pet = page.locator("[data-mini-dotan] button[aria-label='Contact Dotan']");
-    await pet.waitFor();
-    const started = Date.now();
-    const request = page.waitForRequest((req) => req.isNavigationRequest() && new URL(req.url()).searchParams.get("mode") === "explore").catch(() => null);
-    await group.getByRole("button", { name: "Explore" }).tap();
-    await page.locator("[data-mode-pending=explore]").waitFor({ timeout: 1800 });
-    assert.equal(await group.getByRole("button", { name: "Explore" }).getAttribute("aria-pressed"), "true");
-    const animation = await pet.evaluate((el) => getComputedStyle(el, "::before").animationName);
-    assert.notEqual(animation, "none", "the vortex animation is playing");
-    assert.equal(new URL(page.url()).searchParams.has("mode"), false, "let the jump play before navigation");
-    assert.ok(await request);
-    assert.ok(Date.now() - started < 2000, "the intro cannot hold navigation for two seconds");
+    assert.equal(await page.evaluate(() => matchMedia("(hover: hover)").matches), true);
+    const bounds = await group.boundingBox();
+    const center = bounds.y + bounds.height / 2;
+    await page.mouse.move(bounds.x + bounds.width / 4, center);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width - 2, center, { steps: 8 });
+    await recordDeparture(group);
+    await page.mouse.up();
+    const { frames: samples } = await readDeparture(page, "mouse");
+    assert.ok(samples.every(({hovered, x, width}) => hovered && x >= width - 1),
+      JSON.stringify(samples));
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
-    await page.getByRole("button", { name: "Clean view", exact: true }).tap({ timeout: 25000 });
+    await group.getByRole("button", { name: /^clean$/i }).click({ timeout: 25000 });
     await page.waitForURL((url) => !url.searchParams.has("mode"));
   } finally { await browser.close(); }
 });
@@ -92,12 +209,57 @@ test("releasing a fully dragged lens never returns it to Clean before the jump",
     const x = () => lens.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m41);
     const end = await x();
     assert.ok(end >= bounds.width / 2 - 1);
+    // Measure pointer release and the frames in the old page, never the next rail.
+    await recordDeparture(group);
     await input.up(1);
-    for (let i = 0; i < 4; i++) {
-      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok())));
-      assert.ok(await x() >= end - 1, "the lens must not snap or ease toward Clean during departure");
-    }
+    const { frames } = await readDeparture(page, "touch");
+    assert.ok(frames.every(({x: position}) => position >= end - 1),
+      "the lens must not snap or ease toward Clean during departure: " + JSON.stringify({ end, frames }));
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+  } finally { await browser.close(); }
+});
+
+test("the phone lens stays on Clean while the old Explore document is visible", async () => {
+  const { browser, page } = await launch({ width: 390, height: 844, mobile: true });
+  try {
+    await page.goto(new URL("?mode=explore", BASE).href, { waitUntil: "domcontentloaded" });
+    await page.locator('[data-room][data-ready="true"]').waitFor({ timeout: 45000 });
+    // Release the navigation only after the old document has recorded the four
+    // samples. A fixed response delay can run out on a software-rendered runner.
+    const readySignal = "e2e: clean departure frames recorded";
+    let framesReady;
+    await page.route((url) => url.pathname === "/" && !url.searchParams.has("mode"), async (route) => {
+      if (route.request().isNavigationRequest()) await framesReady;
+      await route.continue();
+    });
+    const group = page.getByRole("group", { name: "Site mode" });
+    const clean = group.getByRole("button", { name: "Clean" });
+    const explore = group.getByRole("button", { name: "Explore" });
+    assert.equal(await explore.getAttribute("aria-pressed"), "true");
+    const { x, y, width, height } = await group.boundingBox();
+    const input = await touchSession(page);
+    await input.down(1, x + width * 0.75, y + height / 2);
+    await input.move(1, x + 2, 260);
+    const end = await group.locator(".mode-glass-lens").evaluate((lens) => new DOMMatrix(getComputedStyle(lens).transform).m41);
+    assert.ok(Math.abs(end) <= 1, "touch did not reach Clean");
+    await recordDeparture(group, readySignal);
+    framesReady = page.waitForEvent("console", {
+      predicate: (message) => message.type() === "debug" && message.text() === readySignal,
+      timeout: 15000,
+    }).then(() => true, () => false);
+    await input.up(1);
+    // Read the old document's samples only after the new document commits;
+    // Playwright evaluation can block while a navigation is in flight.
+    await page.waitForURL((url) => !url.searchParams.has("mode"), { waitUntil: "commit", timeout: 20000 });
+    const report = await page.evaluate((key) => JSON.parse(sessionStorage.getItem(key)), departureReportKey);
+    assert.ok(await framesReady, "timed out waiting for four frames from the departing Explore document: " + JSON.stringify(report));
+    assert.equal(report?.release?.type, "touch", "expected a real touch release");
+    const { frames } = report;
+    assert.equal(frames.length, 4, "expected four frames from the departing Explore document");
+    assert.ok(frames.every(({ x, pending }) => Math.abs(x - end) <= 1 && pending === "clean"),
+      "the lens returned to Explore while Clean was loading: " + JSON.stringify(frames));
+    assert.equal(await clean.getAttribute("aria-pressed"), "true");
+    assert.equal(await explore.getAttribute("aria-pressed"), "false");
   } finally { await browser.close(); }
 });
 
@@ -204,6 +366,49 @@ test("a hidden pet or reduced motion opens Explore without starting an exit", as
   }
 });
 
+for (const browserName of ["chromium", "webkit"]) {
+  test(`Explore starts its own exit in ${browserName} when Mini Dotan is still arriving`, async (context) => {
+    const { browser, page } = await launch({ width: 390, height: 844, mobile: true, browserName });
+    try {
+      await page.goto(BASE, { waitUntil: "domcontentloaded" });
+      const lip = page.locator("[data-mini-dotan][data-arriving] [data-mini-dotan-exit-rim]");
+      await lip.waitFor();
+      await lip.evaluate((rim) => {
+        const [arrival] = rim.getAnimations();
+        if (!arrival) throw new Error("The arrival rim animation was not active");
+        // Replay the last part of a real dock animation without a wall-clock race.
+        arrival.currentTime = 620;
+        const layers = () => [
+          getComputedStyle(rim).animationName,
+          getComputedStyle(rim.parentElement, "::before").animationName,
+          getComputedStyle(rim.parentElement, "::after").animationName,
+        ];
+        const oldNames = layers();
+        const start = performance.now();
+        const report = { oldNames, exitNames: null, startedAt: performance.timeOrigin + start, endedAt: null };
+        const save = () => sessionStorage.setItem("__e2e_arrival_overlap", JSON.stringify(report));
+        rim.addEventListener("animationend", (event) => {
+          if (event.target !== rim || event.pseudoElement) return;
+          report.endedAt = performance.now() - start;
+          save();
+        });
+        document.querySelector('[data-mode-glass] button:last-child').click();
+        report.exitNames = layers();
+        save();
+      });
+      await page.waitForURL((url) => url.searchParams.get("mode") === "explore", { timeout: 12000 });
+      const report = await page.evaluate(() => {
+        const fromDeparture = JSON.parse(sessionStorage.getItem("__e2e_arrival_overlap"));
+        return { ...fromDeparture, navigationMs: performance.timeOrigin - fromDeparture.startedAt };
+      });
+      context.diagnostic("Overlapping Explore navigation started after " + report.navigationMs + "ms (browser clock)");
+      assert.ok(report.exitNames.every((name, i) => name !== report.oldNames[i]),
+        "Explore must restart all three portal layers: " + JSON.stringify(report));
+      assert.ok(report.navigationMs >= 750 && report.navigationMs < 2000, "Explore must finish its full exit in less than 2s: " + JSON.stringify(report));
+    } finally { await browser.close(); }
+  });
+}
+
 test("Explore navigation falls back once if the portal close event is suppressed", async () => {
   const { browser, context, page } = await launch({ width: 390, height: 844, mobile: true });
   try {
@@ -262,3 +467,83 @@ test("Clean mobile menu morphs, reveals links, and closes with Escape or a link"
     }
   }
 });
+
+// The reserved utility and action slots must not jump across views or when Reset appears.
+for (const { width, height, mobile } of [
+  { width: 390, height: 844, mobile: true },
+  { width: 844, height: 390, mobile: true },
+  { width: 1280, height: 800, mobile: false },
+]) {
+  test(`shared mode header aligns and keeps its controls at ${width}x${height}`, { timeout: 120000 }, async () => {
+    const { browser, page } = await launch({ width, height, mobile, reducedMotion: "reduce" });
+    try {
+      const loc = (s) => page.locator(s);
+      const group = () => page.getByRole("group", { name: "Site mode" });
+      const clickMode = (name) => group().getByRole("button", { name: new RegExp("^" + name + "$", "i") }).click();
+      const rects = () => Promise.all(["brand", "mode", "utility", "action"].map((key) =>
+        loc(`[data-header-${key}]`).boundingBox()));
+      function compare(before, after) {
+        for (const [i, keys] of [["x","y"], ["x","y","width","height"], ["x","y","width","height"], ["x","y","width","height"]].entries()) {
+          assert.ok(before[i] && after[i]);
+          for (const key of keys) assert.ok(Math.abs(before[i][key] - after[i][key]) <= 1,
+            `slot ${i} ${key}: ${before[i][key]} versus ${after[i][key]}`);
+        }
+      }
+      await page.goto(BASE);
+      await group().waitFor();
+      const theme = page.getByRole("switch", { name: "Dark mode" });
+      const previousTheme = await theme.getAttribute("aria-checked");
+      await theme.click();
+      await page.waitForFunction((old) => document.querySelector('[aria-label="Dark mode"]').getAttribute("aria-checked") !== old, previousTheme);
+      const clean = await rects();
+      if (mobile) {
+        const menu = page.getByRole("button", { name: "Toggle menu" });
+        await menu.click();
+        assert.equal(await menu.getAttribute("aria-expanded"), "true");
+        await page.keyboard.press("Escape");
+        assert.equal(await menu.getAttribute("aria-expanded"), "false");
+      }
+      await clickMode("Explore");
+      await page.waitForURL((u) => u.searchParams.get("mode") === "explore");
+      await loc('[data-room][data-ready="true"][data-settled="true"]').waitFor({ timeout: 45000 });
+      const sound = page.getByRole("switch", { name: "Room sound", exact: true });
+      await sound.waitFor();
+      const room = await rects();
+      compare(clean, room);
+      assert.equal(await loc("[data-room-reset]").getAttribute("data-room-reset"), "hidden");
+      const priorSound = await sound.getAttribute("aria-checked");
+      await sound.click();
+      assert.notEqual(await sound.getAttribute("aria-checked"), priorSound);
+      await page.getByRole("button", { name: "Room sound settings" }).click();
+      const slider = page.getByRole("slider", { name: "Volume" });
+      const priorVolume = Number(await slider.inputValue());
+      await slider.press("ArrowRight");
+      assert.equal(Number(await slider.inputValue()), priorVolume + 1);
+      await page.keyboard.press("Escape");
+      await slider.waitFor({ state: "hidden" });
+      const [x, y] = await page.evaluate(() => window.__roomScreenOf("ball"));
+      assert.ok(x >= 0 && x <= width && y >= 0 && y <= height, "ball starts on-screen");
+      const dx = x < width / 2 ? 65 : -65;
+      if (mobile) {
+        const t = await touchSession(page);
+        await t.down(1, x, y);
+        for (let i = 1; i <= 8; i++) await t.move(1, x + dx * i / 8, y - 3 * i);
+        await t.up(1);
+      } else {
+        await page.mouse.move(x,y);
+        await page.mouse.down();
+        await page.mouse.move(x+dx,y-24,{steps:8});
+        await page.mouse.up();
+      }
+      await loc('[data-room-reset="shown"]').waitFor({ timeout: 15000 });
+      compare(room, await rects());
+      await page.getByRole("button", { name: "Reset room", exact: true }).click();
+      await loc('[data-room-reset="hidden"]').waitFor({ timeout: 15000 });
+      compare(room, await rects());
+      await clickMode("Clean");
+      await page.waitForURL((u) => !u.searchParams.has("mode"));
+      await theme.waitFor();
+      compare(clean, await rects());
+    } finally { await browser.close(); }
+  });
+}

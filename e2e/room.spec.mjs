@@ -45,7 +45,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     await panel.getByRole("option", { name: /Dotkemon/ }).click();
     const frame = page.locator('iframe[title^="Dotkemon"]');
     await frame.waitFor();
-    assert.equal(await frame.getAttribute("src"), "https://dotkemon.vercel.app/");
+    assert.equal(await frame.getAttribute("src"), "https://dotkemon.vercel.app/?arcade=1");
     assert.match(await frame.getAttribute("sandbox"), /allow-scripts/);
     await page.getByRole("button", { name: "Fullscreen" }).waitFor();
     await page.keyboard.press("Escape");
@@ -144,6 +144,23 @@ test("arcade picker shows every tile without scrolling at 844x390, and the game 
     await frame.waitFor();
     const box = await frame.boundingBox();
     assert.ok(box.width >= 400 && box.height >= 200, `game frame ${box.width.toFixed(0)}x${box.height.toFixed(0)}`);
+    if (Math.abs(box.width / box.height - 16 / 9) >= 0.02) {
+      const layout = await frame.evaluate((iframe) => {
+        const panel = iframe.closest("[data-arcade-view]");
+        const measure = (el) => {
+          const style = getComputedStyle(el);
+          return { width: style.width, height: style.height, rows: style.gridTemplateRows };
+        };
+        return {
+          viewport: [innerWidth, innerHeight, visualViewport?.height],
+          shortLandscape: matchMedia("(max-height: 499px) and (orientation: landscape)").matches,
+          iframe: measure(iframe), player: measure(iframe.parentElement), panel: measure(panel),
+          panelVars: ["--arcade-active-width", "--arcade-active-height", "--arcade-active-top", "--arcade-game-width", "--arcade-game-height"]
+            .map((name) => [name, getComputedStyle(panel).getPropertyValue(name)]),
+        };
+      });
+      console.error("Unexpected first-frame game geometry", { box, layout: JSON.stringify(layout) });
+    }
     assert.ok(Math.abs(box.width / box.height - 16 / 9) < 0.02, `game frame aspect ${ (box.width / box.height).toFixed(3) }`);
     assert.deepEqual(realErrors(logs), []);
   } finally {
@@ -151,12 +168,61 @@ test("arcade picker shows every tile without scrolling at 844x390, and the game 
   }
 });
 
+for (const browserName of ["chromium", "webkit"]) {
+  test(`the first arcade iframe and Close wait out a stale short-landscape picker box (${browserName})`, { timeout: 120000 }, async () => {
+    const { browser, page } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce", browserName });
+    try {
+      await openRoom(page);
+      await page.getByRole("button", { name: /^Arcade/ }).tap();
+      await settled(page, "arcade");
+      const panel = page.locator('[data-room-panel="arcade"]');
+      const tile = panel.getByRole("option", { name: "Count Dawn", exact: true });
+      await tile.waitFor();
+      // Freeze the outgoing box at the real click, after hit-testing the
+      // picker. This simulates stale projection without moving the tile
+      // before the browser delivers the input.
+      await panel.evaluate((el) => {
+        el.addEventListener("click", () => {
+          const { width, height } = el.getBoundingClientRect();
+          el.style.setProperty("width", width + "px");
+          el.style.setProperty("height", height + "px");
+        }, { capture: true, once: true });
+      });
+      await tile.tap();
+      await panel.locator("[data-embed-player]").waitFor();
+      const frame = panel.locator("iframe");
+      const close = panel.getByRole("button", { name: "Close game and go back to the game list" });
+      assert.equal(await frame.count(), 0, "the game must not mount in the picker-sized shell");
+      assert.equal(await close.count(), 0, "Close must not be exposed at stale picker coordinates");
+      await panel.evaluate((el) => {
+        el.style.removeProperty("width");
+        el.style.removeProperty("height");
+      });
+      await frame.waitFor();
+      const { width, height } = await frame.boundingBox();
+      assert.ok(width >= 400 && height >= 200, `first game frame ${width}×${height}`);
+      assert.ok(Math.abs(width / height - 16 / 9) < 0.02, "first game frame stays 16:9");
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Fullscreen");
+      await close.tap();
+      await tile.waitFor();
+      assert.equal(await frame.count(), 0, "Close immediately restores the picker and removes the game");
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
 test("clicking a station in the 3D scene flies there and opens it", { timeout: 90000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {
     await openRoom(page);
-    // The monitor sits at the centre of the overview.
-    await page.mouse.click(660, 330);
+    // Click the actual monitor surface: responsive framing and Overview zoom can move it.
+    await page.waitForFunction(() => window.__roomScreenOf?.("computer-monitor-face"));
+    const [x, y] = await page.evaluate(() => window.__roomScreenOf("computer-monitor-face"));
+    assert.ok(x >= 0 && x < 1280 && y >= 0 && y < 800, "monitor is in the overview viewport");
+    assert.ok(await page.evaluate(([x, y]) => document.elementFromPoint(x, y) instanceof HTMLCanvasElement, [x, y]),
+      "the projected monitor is not covered by any HTML controls");
+    await page.mouse.click(x, y);
     await settled(page, "computer");
     await page.locator('[data-room-panel="computer"]').waitFor();
     assert.deepEqual(realErrors(logs), []);
@@ -200,7 +266,7 @@ test("mode toggle: clean -> room -> clean keeps other query params", { timeout: 
     await page.waitForURL(/mode=explore/);
     await page.waitForSelector('[data-room][data-ready="true"]', { timeout: 60000 });
     assert.equal(await page.locator("#top").count(), 0, "the clean page is gone");
-    await page.getByRole("button", { name: "Clean view", exact: true }).click();
+    await page.getByRole("group", { name: "Site mode" }).getByRole("button", { name: /^clean$/i }).click();
     await page.waitForURL((u) => !u.searchParams.has("mode"));
     assert.equal(new URL(page.url()).searchParams.get("ref"), "test");
     await page.locator("#top").waitFor();
@@ -321,20 +387,23 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
             if (!p || !p.querySelector("iframe")?.getBoundingClientRect().height) return false;
             return kind !== "computer" || p.getAttribute("data-desk-orientation") === (width < 640 ? "portrait" : "landscape");
           }, {kind,width});
-          await page.waitForFunction(({kind,width,height}) => {
+          // Wait for the final portrait/landscape projection and read all rectangles
+          // in that same frame. The previous projection can still be within the dock.
+          const measured = await page.waitForFunction(({kind,width,height}) => {
+            if (innerWidth !== width || innerHeight !== height) return false;
             const p = document.querySelector('[data-room-panel="'+kind+'"]');
             const f = p?.querySelector("iframe")?.getBoundingClientRect();
             const c = p?.querySelector("[data-embed-chrome]")?.getBoundingClientRect();
             const dock = document.querySelector('[aria-label="Room stations"]')?.getBoundingClientRect();
-            return f && c && dock && f.top >= c.bottom - 1 && f.right <= width + 1 && f.bottom <= dock.top + 1 &&
-              (kind !== "arcade" || width < 640 || (f.width >= 400 && f.height >= 200));
+            const mode = document.querySelector('[data-mode-glass]')?.getBoundingClientRect();
+            if (!(f && c && dock && mode && f.top >= c.bottom - 1 && f.right <= width + 1 && f.bottom <= dock.top + 1)) return false;
+            if (kind === "computer" && width === 844 && (c.top > 20 || f.height < 250)) return false;
+            if (kind === "arcade" && width === 844 && (f.width < 400 || f.height < 200)) return false;
+            return [c, f, dock, mode].map((r) => r.toJSON());
           }, {kind,width,height}, { timeout: 6000 }).catch(async (err) => { throw new Error(JSON.stringify({browserName,kind,width,height,frame:await iframe.boundingBox(),chrome:await chrome.boundingBox(),viewport:await page.evaluate(() => [innerWidth, innerHeight, document.querySelector("canvas").getBoundingClientRect().toJSON()]),station:await station.evaluate(e=>[e.style.cssText,e.getBoundingClientRect().toJSON(),getComputedStyle(e.firstElementChild).gridTemplateRows])}), {cause:err}); });
-          // Read all rectangles in the same frame; separate WebKit locator calls can straddle a resize paint.
-          const [c,f,n,cleanBounds] = await page.evaluate((kind) => {
-            const root = document.querySelector('[data-room-panel="'+kind+'"]');
-            return [root.querySelector("[data-embed-chrome]"), root.querySelector("iframe"), document.querySelector('[aria-label="Room stations"]'), document.querySelector('[aria-label="Room stations"] button')].map((e) => e.getBoundingClientRect().toJSON());
-          }, kind);
-          assert.ok(c && f && n && cleanBounds);
+          const [c,f,n,modeBounds] = await measured.jsonValue();
+          await measured.dispose();
+          assert.ok(c && f && n && modeBounds);
           assert.ok(c.y + c.height <= f.y + 1 && f.y + f.height <= n.y + 1, JSON.stringify({browserName,kind,width,c,f,n}));
           if (kind === "arcade") {
             // The previous projection can paint for one frame during a resize, even after
@@ -343,8 +412,8 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
               const prior = el.getAttribute("style");
               try {
                 el.style.width = "950px";
-                el.style.setProperty("--arcade-layout-width", "950px");
-                el.style.setProperty("--arcade-left", "100px");
+                el.style.setProperty("--arcade-game-width", "950px");
+                el.style.setProperty("--arcade-game-left", "100px");
                 el.style.setProperty("--arcade-game-height", "720px");
                 const f = el.querySelector("iframe").getBoundingClientRect();
                 const host = el.getBoundingClientRect();
@@ -354,6 +423,11 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
             });
             assert.ok(staleGame.right <= staleGame.width + 1 && staleGame.hostRight <= staleGame.width + 1 &&
               staleGame.bottom <= staleGame.dock + 1 && staleGame.hostBottom <= staleGame.dock + 1, JSON.stringify(staleGame));
+          }
+          if (kind === "computer") {
+            assert.ok(await chrome.getByRole("heading", { name: "URL Metadata Fetcher" }).isVisible());
+            assert.deepEqual(await chrome.locator("button,a").evaluateAll((controls) => controls.map((e) => e.getAttribute("aria-label"))),
+              ["Close project and go back to the project list", "Open in new tab", "Fullscreen"]);
           }
           if (kind === "computer" && width === 844) {
             // Simulate one stale tall frame while viewport CSS has already rotated.
@@ -371,11 +445,22 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
             });
             assert.ok(stale.bottom <= stale.dock + 1 && stale.host <= stale.dock + 1 && !stale.coversDock, JSON.stringify(stale));
           }
-          if(width === 390) assert.ok(cleanBounds.y + cleanBounds.height < c.y, "portrait room controls clear the embed toolbar");
-          if(kind === "arcade" && width === 844) assert.ok(f.width >= 400 && f.height >= 200, JSON.stringify(f));
+          if (kind === "computer") {
+            assert.equal(await page.locator("[data-explore-header]").evaluate((e) =>
+              e.inert && getComputedStyle(e).visibility === "hidden"), true);
+            if (width === 844) {
+              assert.ok(c.top <= 20 && f.height >= 250, JSON.stringify({ browserName, c, f }));
+            }
+          } else {
+            assert.ok(modeBounds.bottom < c.top, JSON.stringify({ browserName, kind, width, modeBounds, chrome: c }));
+          }
+          if(kind === "arcade" && width === 844) {
+            assert.ok(f.width >= 400 && f.height >= 200, JSON.stringify(f));
+            assert.ok(Math.abs(f.width / f.height - 16 / 9) < 0.02, JSON.stringify(f));
+          }
           for(const btn of await chrome.locator("button,a").all()) {
             const b=await btn.boundingBox();
-            assert.ok(b && b.width >= 44 && b.height >= 44);
+            assert.ok(b && b.width >= 44 && b.height >= 44, JSON.stringify({browserName,kind,width,b}));
             assert.equal(await btn.evaluate(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),true);
           }
           // An OOP iframe's own button is stationary even while the outer projection

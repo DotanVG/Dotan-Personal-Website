@@ -113,8 +113,13 @@ export function fitDistance(w: number, h: number, fovDeg: number, aspect: number
  * Camera pose that shows the surface head-on, centred in the part of the
  * viewport the dock leaves free.
  */
-export function poseFor(station: StationId | null, width: number, height: number, fovDeg = FOV) {
-  const s = station ? surfaceFor(station, width, height) : OVERVIEW;
+export function poseFor(station: StationId | null, width: number, height: number, fovDeg = FOV, lower = false) {
+  const s: Surface = station === "arcade" && lower ? {
+    center: arcadeToWorld([0, 0.27, 0.45]),
+    normal: arcadeDir([0, Math.sin(0.38), Math.cos(0.38)]),
+    up: arcadeDir([0, Math.cos(0.38), -Math.sin(0.38)]),
+    w: 0.59, h: 0.92,
+  } : station ? surfaceFor(station, width, height) : OVERVIEW;
   const below = s.below ?? 0;
   const dock = dockPx(height);
   const freeH = Math.max(1, height - dock - TOP_PX);
@@ -158,9 +163,35 @@ export function dragYaw(startYaw: number, dx: number, width: number, height: num
   return Math.min(limit, Math.max(-limit, yaw));
 }
 
+export const OVERVIEW_WIDEST_ZOOM = 0.72;
+export const OVERVIEW_MAX_ZOOM = 2.7;
+
+/** Tilt only when close enough to inspect the room. Bound the frustum at the room's
+ * open front (floor y=0, ceiling y=3, front z=3.2) and cap rotation to stay comfortable.
+ * The camera remains outside/inside its original safe pose; this is optical zoom, not dolly. */
+export function overviewPitchBounds(width: number, height: number, fovDeg = FOV, zoom = 1): [number, number] {
+  const limit = Math.min(0.45, Math.max(0, (zoom - 1) * 0.45));
+  if (!limit) return [0, 0];
+  const { position, target } = poseFor(null, width, height, fovDeg);
+  const base = Math.atan2(target[1] - position[1], Math.hypot(target[0] - position[0], target[2] - position[2]));
+  const depth = Math.max(0.05, position[2] - 3.2);
+  const half = Math.atan(Math.tan(fovDeg * Math.PI / 360) / zoom);
+  return [
+    Math.min(0, Math.max(-limit, Math.atan2(-position[1], depth) + half - base)),
+    Math.max(0, Math.min(limit, Math.atan2(3 - position[1], depth) - half - base)),
+  ];
+}
+
+/** Vertical drag follows the pointer, matching the horizontal room pan. */
+export function dragPitch(startPitch: number, dy: number, width: number, height: number, fovDeg = FOV, zoom = 1) {
+  const [min, max] = overviewPitchBounds(width, height, fovDeg, zoom);
+  const half = Math.atan(Math.tan(fovDeg * Math.PI / 360) / zoom);
+  return Math.min(max, Math.max(min, startPitch + (dy * 2 * half) / Math.max(1, height)));
+}
+
 /** Match the change in separation, with room to zoom out without losing the room entirely. */
 export function pinchZoom(startZoom: number, startDistance: number, distance: number) {
-  return Math.min(1.65, Math.max(0.72, startZoom * distance / Math.max(1, startDistance)));
+  return Math.min(OVERVIEW_MAX_ZOOM, Math.max(OVERVIEW_WIDEST_ZOOM, startZoom * distance / Math.max(1, startDistance)));
 }
 
 /**
@@ -195,19 +226,51 @@ export function panelRect(x0: number, y0: number, x1: number, y1: number, width:
 
 export const EMBED_CHROME_PX = 48;
 
+/** Short landscape has no deck band left above the station dock. Put controls
+ * in the side gutters instead of covering the game, Back, or station buttons. */
+export function cabinetGutterLayout(frame: {left: number; top: number; width: number; height: number}, width: number, height: number) {
+  if (width <= height || height >= 500 || height - dockPx(height) - frame.top - frame.height >= 54) return null;
+  const leftSpace = frame.left;
+  const rightSpace = width - frame.left - frame.width;
+  // Two columns on most current phones. A single column fits older, narrower ones.
+  const cols = rightSpace >= 108 ? 2 : 1;
+  const button = Math.max(28, Math.min(44, Math.floor((rightSpace - 12) / cols) - (cols === 1 ? 0 : 4)));
+  const nRows = 4 / cols;
+  const totalH = nRows * button + (nRows - 1) * 4;
+  const totalW = cols * button + (cols - 1) * 4;
+  const bandEnd = height - dockPx(height);
+  const y0 = Math.max(8, Math.min(bandEnd - totalH - 4, frame.top + (frame.height - totalH) / 2));
+  const x0 = frame.width + (rightSpace - totalW) / 2;
+  return {
+    button,
+    stick: Math.max(30, Math.min(52, leftSpace - 12)),
+    points: [[-leftSpace / 2, y0 + totalH / 2 - frame.top], ...Array.from({ length: 4 }, (_, i) => [
+      x0 + button / 2 + (i % cols) * (button + 4),
+      y0 + button / 2 + Math.floor(i / cols) * (button + 4) - frame.top,
+    ])],
+  };
+}
+
 /** Keep controls out of the iframe and below any fixed room navigation in portrait. */
 export function embedChromeRect(
   screen: { left: number; top: number; width: number; height: number },
   height: number,
   safeTop: number,
   preserveGameHeight: boolean,
+  fitLandscapeGame = false,
 ) {
   const frameTop = Math.max(screen.top, safeTop + EMBED_CHROME_PX);
   const frameBottom = preserveGameHeight
     ? Math.min(height - dockPx(height), frameTop + screen.height)
     : screen.top + screen.height;
   const top = frameTop - EMBED_CHROME_PX;
-  return { ...screen, top, height: Math.max(EMBED_CHROME_PX, frameBottom - top) };
+  const playerHeight = Math.max(EMBED_CHROME_PX, frameBottom - top);
+  // Reserve the rail and toolbar first, then fit the picture without stretching it.
+  if (fitLandscapeGame) {
+    const width = Math.min(screen.width, (playerHeight - EMBED_CHROME_PX) * GAME_ASPECT);
+    return { left: screen.left + (screen.width - width) / 2, top, width, height: EMBED_CHROME_PX + width / GAME_ASPECT };
+  }
+  return { ...screen, top, height: playerHeight };
 }
 
 

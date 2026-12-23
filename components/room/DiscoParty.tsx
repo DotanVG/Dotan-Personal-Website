@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { useRoom } from "./roomStore";
+import { claimPointer, releaseClaim, suppressClick, useRoom } from "./roomStore";
+import { BASE_DISCO_SPIN, MAX_DISCO_GRAB, newDiscoSpin, releaseDiscoSpin, stepDiscoSpin } from "./discoSpin";
 
 const UP = new THREE.Vector3(0, 0, 1);
 const Y = new THREE.Vector3(0, 1, 0);
@@ -89,6 +90,8 @@ function DiscoRig({ active, reduced, bounds }: { active: boolean; reduced: boole
   const beams = useRef<(THREE.Mesh | null)[]>([]);
   const lights = useRef<(THREE.SpotLight | null)[]>([]);
   const time = useRef(0);
+  const inertia = useRef(newDiscoSpin());
+  const grab = useRef<(() => void) | null>(null);
   const { tiles, proxy, rotated, ray, incoming, face, point, target, spots, glow, shell } = useMemo(() => ({
     tiles: surfaceMap(), proxy: new THREE.Object3D(), rotated: new THREE.Vector3(), ray: new THREE.Vector3(),
     incoming: new THREE.Vector3(), face: new THREE.Vector3(), point: new THREE.Vector3(), target: new THREE.Vector3(),
@@ -104,9 +107,11 @@ function DiscoRig({ active, reduced, bounds }: { active: boolean; reduced: boole
   }, []);
   useLayoutEffect(() => {
     time.current = 0;
+    inertia.current = newDiscoSpin();
     if (rig.current) rig.current.visible = active;
     for (const light of lights.current) if (light) light.intensity = 0;
-  }, [active]);
+  }, [active, reduced]);
+  useEffect(() => () => { grab.current?.(); }, [active, reduced]);
   useEffect(() => {
     // Prepare only party materials against the live scene's light budget
     // during idle time, not synchronously on the lamp-break interaction.
@@ -129,19 +134,84 @@ function DiscoRig({ active, reduced, bounds }: { active: boolean; reduced: boole
     return () => { cancelled = true; window.clearTimeout(id); };
   }, [gl, camera, scene]);
 
+  const grabBall = (event: ThreeEvent<PointerEvent>) => {
+    if (!active || reduced || !ball.current || grab.current || !event.isPrimary || event.button !== 0) return;
+    event.stopPropagation();
+    const pointer = event.pointerId;
+    const originX = event.clientX;
+    const originY = event.clientY;
+    const canvas = gl.domElement;
+    // Measure the apparent ball radius once, allowing the same swipe to feel
+    // consistent at different scene zooms. Avoid overreacting to tiny targets.
+    const center = ball.current.getWorldPosition(new THREE.Vector3());
+    const rim = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(RADIUS).add(center);
+    const radius = Math.max(24, Math.abs(rim.project(camera).x - center.project(camera).x) * canvas.clientWidth / 2);
+    const scale = 0.72 / radius;
+    let horizontal = false;
+    let x = originX;
+    const history = [{ x, t: event.timeStamp }];
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointer) return;
+      const dx = e.clientX - originX, dy = e.clientY - originY;
+      if (!horizontal) {
+        if (Math.hypot(dx, dy) < (e.pointerType === "touch" ? 8 : 4)) return;
+        if (Math.abs(dy) > Math.abs(dx) * 1.25) { cancel(); return; }
+        horizontal = true;
+      }
+      const delta = (e.clientX - x) * scale;
+      const limit = MAX_DISCO_GRAB * THREE.MathUtils.clamp((e.timeStamp - history[history.length - 1].t) / 1000, 0.008, 0.05);
+      inertia.current.angle += THREE.MathUtils.clamp(delta, -limit, limit);
+      x = e.clientX;
+      history.push({ x, t: e.timeStamp });
+      while (history.length > 2 && history[0].t < e.timeStamp - 115) history.shift();
+    };
+    const clean = () => {
+      if (grab.current !== cancel) return false;
+      grab.current = null;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("blur", cancel);
+      window.removeEventListener("resize", cancel);
+      canvas.removeEventListener("lostpointercapture", finish);
+      releaseClaim(pointer);
+      if (horizontal) suppressClick();
+      return true;
+    };
+    const cancel = () => { if (clean() && horizontal) inertia.current.velocity = BASE_DISCO_SPIN; };
+    const finish = (e: PointerEvent) => {
+      if (e.pointerId !== pointer) return;
+      if (e.type !== "pointerup") { cancel(); return; }
+      if (!clean() || !horizontal) return;
+      const first = history[0], last = history[history.length - 1];
+      releaseDiscoSpin(inertia.current, (last.x - first.x) * scale, last.t - first.t, e.timeStamp - last.t);
+    };
+    grab.current = cancel;
+    claimPointer(pointer, cancel);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    window.addEventListener("blur", cancel);
+    window.addEventListener("resize", cancel);
+    canvas.addEventListener("lostpointercapture", finish);
+  };
+
   useFrame((_, dt) => {
     if (!active || !ball.current || !spin.current || !fixtures.current || !speckles.current) return;
     const t = reduced ? 2 : (time.current += Math.min(dt, 0.05));
     const drop = (v: number) => 1 - (1 - THREE.MathUtils.clamp(v, 0, 1)) ** 3;
     const br = drop(t / 0.9);
     const fr = drop((t - 0.12) / 0.86);
-    const rotation = reduced ? 0.45 : t * 0.38;
+    if (!reduced && !grab.current) stepDiscoSpin(inertia.current, Math.min(dt, 0.05));
+    const rotation = reduced ? 0.45 : inertia.current.angle;
+    const sweep = reduced ? t : rotation / BASE_DISCO_SPIN;
     const cy = height + 0.20 - 0.72 * br;
     ball.current.position.y = cy;
     spin.current.rotation.y = rotation;
+    if (process.env.MINI_DEBUG === "1") spin.current.userData.velocity = reduced ? 0 : inertia.current.velocity;
     fixtures.current.position.y = height + 0.10 - 0.45 * fr;
     HEADS.forEach(({x}, i) => {
-      target.set(x * -0.48 + Math.sin(t * 0.52 + i * 1.65) * 0.88, 0.035, CENTER_Z + Math.cos(t * 0.42 + i) * 0.83);
+      target.set(x * -0.48 + Math.sin(sweep * 0.52 + i * 1.65) * 0.88, 0.035, CENTER_Z + Math.cos(sweep * 0.42 + i) * 0.83);
       incoming.set(x, fixtures.current!.position.y - 0.15, CENTER_Z);
       ray.copy(target).sub(incoming);
       const length = ray.length();
@@ -215,6 +285,10 @@ function DiscoRig({ active, reduced, bounds }: { active: boolean; reduced: boole
       <meshStandardMaterial color="#333341" />
     </mesh>
     <group ref={ball} position={[0, height, CENTER_Z]} name="disco-ball">
+      {active && !reduced && <mesh onPointerDown={grabBall}>
+        <sphereGeometry args={[RADIUS * 1.16, 16, 12]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>}
       <group name="disco-ball-top" position-y={RADIUS} />
       <group name="disco-ball-bottom" position-y={-RADIUS} />
       <group ref={spin} name="disco-spin">
@@ -244,7 +318,7 @@ function DiscoRig({ active, reduced, bounds }: { active: boolean; reduced: boole
           <boxGeometry args={[0.023, 0.105, 0.035]} />
           <meshStandardMaterial color="#1d2028" metalness={0.43} roughness={0.52} />
         </mesh>)}
-        <group ref={m => { heads.current[i] = m; }} position-y={-0.024}>
+        <group ref={m => { heads.current[i] = m; }} name="disco-moving-head" position-y={-0.024}>
           <mesh raycast={ignoreRay}>
             <cylinderGeometry args={[0.053, 0.067, 0.093, 12]} />
             <meshStandardMaterial color="#101219" metalness={0.5} roughness={0.42} />

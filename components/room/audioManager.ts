@@ -10,6 +10,8 @@ const palette = {
   arcade: [183, 543, 0.20, 0.38, 0.30],
   glass: [516, 1610, 0.17, 0.39, 0.56],
   metal: [405, 1120, 0.19, 0.38, 0.53],
+  latch: [260, 810, 0.075, 0.6, 0.54],
+  coin: [2139, 3780, 0.26, 0.17, 0.86],
   soft: [104, 248, 0.09, 0.17, 0.11],
   rubber: [84, 160, 0.18, 0.10, 0.14],
   snap: [138, 773, 0.19, 0.65, 0.66],
@@ -144,6 +146,10 @@ export class AudioManager {
 
   breakage(id: string, cue: "snap" | "shatter") {
     if (this.allowed(id + ":" + cue, 0.25)) this.play(cue, cue === "snap" ? 0.90 : 1, 1);
+  }
+
+  cabinet(cue: "latch" | "coin") {
+    if (this.allowed(cue, 0.055)) this.play(cue, cue === "coin" ? 0.32 : 0.46, 1);
   }
 
   dispose() {

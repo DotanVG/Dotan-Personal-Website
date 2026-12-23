@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BASE, launch, realErrors } from "./lib.mjs";
+import { BASE, launch, realErrors, touchSession } from "./lib.mjs";
 
 const BRIDGE = readFileSync(new URL("../public/arcade-bridge.js", import.meta.url), "utf8");
 
@@ -212,7 +212,7 @@ function deselectPaint(el) {
   };
 }
 
-test("chromium: hovered tile has no cyan border and keyboard deselect is immediate", { timeout: 180000 }, async () => {
+for (const firstRun of [0, 5]) test("chromium: hovered tile has no cyan border and keyboard deselect is immediate (runs " + (firstRun + 1) + "–" + (firstRun + 5) + ")", { timeout: 180000 }, async () => {
   const { browser, page, logs } = await launch({ browserName: "chromium", width: 1280, height: 800 });
   // Bound individual browser actions so a stuck step gives a Playwright call log.
   page.setDefaultTimeout(45_000);
@@ -299,7 +299,7 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
           samples.push({ ms, elapsed: Math.round(performance.now() - t0), index, ...paint(buttons()[index]) });
           if (samples.length === marks.length) {
             samples.sort((a, b) => a.ms - b.ms);
-            window.__deselectRun = samples;
+            window.__resolveDeselect(samples);
           }
         };
         take(0);
@@ -308,11 +308,17 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
     });
 
     const runs = [];
-    for (let run = 0; run < 10; run++) {
+    for (let run = firstRun; run < firstRun + 5; run++) {
       step = `keyboard deselect sample ${run + 1}`;
-      await page.evaluate(() => { window.__armDeselect = true; window.__deselectRun = null; });
+      await page.evaluate(() => {
+        window.__armDeselect = true;
+        window.__deselectRun = new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("No complete deselection sample within 8 seconds")), 8000);
+          window.__resolveDeselect = (samples) => { clearTimeout(timer); resolve(samples); };
+        });
+        window.__deselectRun.catch(() => {}); // evaluator consumes rejection after the real key press
+      });
       await page.keyboard.press("ArrowRight");
-      await page.waitForFunction(() => window.__deselectRun?.length === 5, null, { timeout: 8000 });
       const samples = await page.evaluate(() => window.__deselectRun);
       runs.push(samples);
       for (const sample of samples) {
@@ -322,6 +328,7 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
         assert.equal(sample.cyan, false, `run ${run} previous tile still cyan at ${sample.ms}ms (elapsed ${sample.elapsed}ms): ${JSON.stringify(sample)}`);
         assert.ok(sample.elapsed + 25 >= sample.ms, `run ${run} timer early: ${JSON.stringify(sample)}`);
       }
+      if (run === firstRun + 4) break; // no reset needed after the last measured sample
       await page.keyboard.press("ArrowLeft");
       await page.waitForFunction(() => {
         const buttons = [...document.querySelectorAll('[data-room-panel="arcade"] ul button')];
@@ -339,4 +346,199 @@ test("chromium: hovered tile has no cyan border and keyboard deselect is immedia
   } finally {
     await browser.close();
   }
+});
+
+test("touch callout cannot interrupt held cabinet input without disabling text selection or mouse context menus", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const parentOrigin = JSON.stringify(new URL(BASE).origin);
+    await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><title>Cabinet input fixture</title><script>
+        addEventListener("message", (event) => {
+          if (event.source !== parent || event.origin !== ${parentOrigin} || event.data?.type !== "dv-arcade") return;
+          if (event.data.kind === "input-probe")
+            parent.postMessage({type:"dv-arcade",v:1,kind:"input-ready",nonce:event.data.nonce}, ${parentOrigin});
+          if (event.data.kind === "input-state")
+            document.body.dataset.movement = event.data.x > 0.6 ? 'right' : event.data.x < -0.6 ? 'left' : String(event.data.x);
+        });
+      </script>`,
+    }));
+    await page.getByRole("button", { name: /^Arcade:/ }).tap();
+    const tile = page.getByRole("option", { name: "Count Dawn", exact: true });
+    const dispatchMenu = (el, pointerType) =>
+      el.dispatchEvent(new PointerEvent("contextmenu", { pointerType, bubbles: true, cancelable: true }));
+    assert.equal(await tile.evaluate(dispatchMenu, "touch"), false, "touch menu must be suppressed");
+    assert.equal(await tile.evaluate(dispatchMenu, "mouse"), true, "mouse menu must be retained");
+    assert.equal(await tile.evaluate((el) => getComputedStyle(el).userSelect), "none");
+    assert.equal(await page.evaluate(() => {
+      const selection = document.createElement("textarea");
+      selection.value = "copyable";
+      document.body.appendChild(selection);
+      const allowed = selection.dispatchEvent(new PointerEvent("contextmenu", { pointerType: "touch", bubbles: true, cancelable: true }));
+      selection.remove();
+      return allowed;
+    }), true, "editing/copy menu must be retained");
+    await tile.tap();
+    const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
+    const joy = page.locator('[data-cabinet-connected="true"] [data-play-joystick]');
+    await joy.waitFor();
+    const t = await touchSession(page);
+    await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });
+    const center = async () => {
+      // R3F may still project the control after mount. Trial hit testing waits
+      // out movement and checks the actual touch target instead of sampling
+      // the button rectangle as soon as CSS visibility flips.
+      await joy.tap({ trial: true, timeout: 12000 });
+      const pos = await joy.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+        return { x, y, hit: document.elementFromPoint(x, y) === el };
+      });
+      assert.equal(pos.hit, true, "joystick center must be reachable before CDP touch");
+      return pos;
+    };
+    const { x, y } = await center();
+    await t.down(1, x, y);
+    await t.move(1, x + 40, y);
+    const movement = () => frame.locator("body").getAttribute("data-movement");
+    await frame.locator('body[data-movement="right"]').waitFor({ state: "attached", timeout: 8000 });
+    // WebKit native UI isn't visible to headless Chromium; model the event it
+    // can hand to the page, then verify the hold stays active; a real cancellation must still clear it.
+    assert.equal(await joy.evaluate(dispatchMenu, "touch"), false);
+    await t.move(1, x - 40, y);
+    await frame.locator('body[data-movement="left"]').waitFor({ state: "attached", timeout: 8000 });
+    await t.up(1);
+    await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });
+    const next = await center();
+    await t.down(2, next.x, next.y);
+    await t.move(2, next.x + 40, next.y);
+    await frame.locator('body[data-movement="right"]').waitFor({ state: "attached", timeout: 8000 });
+    await t.cancel();
+    await frame.locator('body[data-movement="0"]').waitFor({ state: "attached", timeout: 8000 });
+    assert.equal(await movement(), "0");
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
+
+test("unconnected cabinet animates every native touch without sending game input", { timeout: 90000 }, async () => {
+  const { browser, page } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
+      contentType: "text/html",
+      body: '<!doctype html><button id="native">Native game control</button><script>window.packets=[];addEventListener("message", e=>window.packets.push(e.data.kind));</script>',
+    }));
+    await page.getByRole("button", { name: /^Arcade:/ }).tap();
+    await page.getByRole("option", { name: "Count Dawn", exact: true }).tap();
+    const generic = page.locator('[data-cabinet-connected="false"]');
+    await generic.waitFor();
+    const t = await touchSession(page);
+    async function center(control) {
+      await control.waitFor();
+      const box = await control.boundingBox();
+      assert.ok(box);
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }
+    const stick = await center(generic.getByRole("button", { name: "Cabinet joystick", exact: true }));
+    await t.down(1, stick.x, stick.y);
+    await t.move(1, stick.x + 32, stick.y);
+    await page.waitForFunction(() => window.__roomArcade().x > 0.6);
+    await t.up(1);
+    await page.waitForFunction(() => window.__roomArcade().x === 0);
+    for (let i = 0; i < 4; i++) {
+      const button = await center(generic.getByRole("button", { name: "Cabinet button " + (i + 1), exact: true }));
+      await t.down(1, button.x, button.y);
+      await page.waitForFunction((mask) => window.__roomArcade().buttons === mask, 1 << i);
+      if (i === 3) await t.cancel();
+      else await t.up(1);
+      await page.waitForFunction(() => window.__roomArcade().buttons === 0);
+    }
+    const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
+    const native = frame.getByRole("button", { name: "Native game control" });
+    await native.tap();
+    assert.equal(await native.evaluate((element) => element.ownerDocument.activeElement === element), true);
+    await page.waitForTimeout(7800); // No v1 ack; exercise the sender probe timeout.
+    const packets = await native.evaluate((element) => element.ownerDocument.defaultView.packets);
+    assert.ok(packets.includes("input-probe"), "candidate game was probed");
+    assert.ok(!packets.includes("input-state"), "unacknowledged game never receives control input");
+    const afterTimeout = await center(generic.getByRole("button", { name: "Cabinet button 1", exact: true }));
+    await t.down(1, afterTimeout.x, afterTimeout.y);
+    await page.waitForFunction(() => window.__roomArcade().buttons === 1);
+    await t.up(1);
+    await page.waitForFunction(() => window.__roomArcade().buttons === 0);
+    await page.getByRole("button", { name: "Close game and go back to the game list" }).tap();
+    await page.getByRole("option", { name: "Count Dawn", exact: true }).waitFor();
+    await page.route("https://orbital-breach.vercel.app/**", (route) => route.fulfill({
+      contentType: "text/html",
+      body: '<!doctype html><button id="native">Unbridged game</button><script>window.packets=[];addEventListener("message",e=>window.packets.push(e.data.kind));</script>',
+    }));
+    await page.getByRole("option", { name: "Orbital Breach", exact: true }).tap();
+    const unsupported = await center(generic.getByRole("button", { name: "Cabinet button 4", exact: true }));
+    await t.down(1, unsupported.x, unsupported.y);
+    await page.waitForFunction(() => window.__roomArcade().buttons === 8);
+    await t.up(1);
+    await page.waitForFunction(() => window.__roomArcade().buttons === 0);
+    const unsupportedFrame = page.frameLocator('[data-room-panel="arcade"] iframe');
+    assert.deepEqual(await unsupportedFrame.getByRole("button", { name: "Unbridged game" }).evaluate((e) => e.ownerDocument.defaultView.packets), []);
+    await page.getByRole("button", { name: "Back", exact: true }).tap();
+    await page.getByRole("button", { name: /^Arcade:/ }).waitFor();
+  } finally { await browser.close(); }
+});
+test("Dotkemon forwards four independent actions after its exact v1 ack", { timeout: 90000 }, async () => {
+  const { browser, page } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce" });
+  const parentOrigin = JSON.stringify(new URL(BASE).origin);
+  try {
+    await openRoom(page);
+    await page.route("https://dotkemon.vercel.app/**", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><h1>Dotkemon fixture</h1><script>
+        window.packets = [];
+        addEventListener("message", (e) => {
+          if (e.source !== parent || e.origin !== ${parentOrigin} || e.data.type !== "dv-arcade" || e.data.v !== 1) return;
+          if (e.data.kind === "input-probe") window.probe = e.data;
+          if (e.data.kind === "input-state") window.packets.push(e.data);
+        });
+        window.ack = (nonce) => parent.postMessage({type:"dv-arcade",v:1,kind:"input-ready",nonce}, ${parentOrigin});
+      </script>`,
+    }));
+    await page.getByRole("button", { name: /^Arcade:/ }).tap();
+    await page.getByRole("option", { name: "Dotkemon", exact: true }).tap();
+    const iframe = page.locator('[data-room-panel="arcade"] iframe');
+    assert.equal(await iframe.getAttribute("src"), "https://dotkemon.vercel.app/?arcade=1");
+    const child = iframe.contentFrame().locator("body");
+    await child.evaluate(() => new Promise((done) => {
+      const timer = setInterval(() => { if (window.probe) { clearInterval(timer); done(); } }, 25);
+    }));
+    await child.evaluate(() => window.ack("wrong-nonce"));
+    const generic = page.locator('[data-cabinet-connected="false"]');
+    await generic.getByRole("button", { name: "Cabinet button 4", exact: true }).tap();
+    assert.deepEqual(await child.evaluate(() => window.packets), []);
+    await child.evaluate(() => window.ack(window.probe.nonce));
+    const confirmed = page.locator('[data-cabinet-connected="true"]');
+    const touch = await touchSession(page);
+    const press = async (name, id) => {
+      const button = confirmed.getByRole("button", { name, exact: true });
+      await button.waitFor();
+      const box = await button.boundingBox();
+      await touch.down(id, box.x + box.width / 2, box.y + box.height / 2);
+    };
+    const wire = (mask) => child.evaluate((_, expected) => new Promise((done) => {
+      const timer = setInterval(() => { if (window.packets.at(-1)?.buttons === expected) { clearInterval(timer); done(); } }, 25);
+    }), mask);
+    for (const [index, name] of ["Attack / confirm", "Special / cancel", "Jump / confirm", "Shield / start"].entries()) {
+      await press(name, index + 1);
+      await wire(1 << index);
+      await touch.up(index + 1);
+      await wire(0);
+    }
+    await press("Jump / confirm", 1);
+    await press("Shield / start", 2);
+    await wire(12);
+    await touch.up(1);
+    await wire(8);
+    await touch.up(2);
+    await wire(0);
+  } finally { await browser.close(); }
 });
