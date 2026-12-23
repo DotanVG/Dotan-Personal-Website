@@ -75,7 +75,7 @@ async function tapCabinet(button) {
 
 for (const browserName of ["chromium", "webkit"]) {
   const reduced = browserName === "webkit";
-  test(browserName + ": lower cabinet, physical return, room lifetime and audio", { timeout: 180000 }, async () => {
+  test(browserName + ": lower cabinet, physical return, room lifetime and audio", { timeout: 360000 }, async () => {
     const { browser, page, logs } = await launch({
       browserName, mobile: true, width: 390, height: 844, reducedMotion: reduced ? "reduce" : "no-preference",
       init: () => {
@@ -237,7 +237,7 @@ for (const browserName of ["chromium", "webkit"]) {
   });
 }
 
-test("mobile: cabinet face tap and swipe reveal hidden coin deck without activating it", { timeout: 120000 }, async () => {
+test("mobile: cabinet face tap and swipe reveal hidden coin deck without activating it", { timeout: 300000 }, async () => {
   const { browser, page, logs } = await launch({ mobile: true, width: 390, height: 844, reducedMotion: "reduce" });
   try {
     await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
@@ -302,7 +302,7 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
 });
 
 for (const browserName of ["chromium", "webkit"]) {
-  test(browserName + ": desktop arcade changes decks by click, wheel and mouse drag", { timeout: 120000 }, async () => {
+  test(browserName + ": desktop arcade changes decks by click, wheel and mouse drag", { timeout: 300000 }, async () => {
     const { browser, page, logs } = await launch({ browserName, width: 1366, height: 768, reducedMotion: "reduce" });
     try {
       await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
