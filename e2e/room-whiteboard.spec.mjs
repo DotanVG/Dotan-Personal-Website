@@ -690,7 +690,15 @@ for (const mobile of [false, true]) test(`real shelf eraser removes only user in
     const board=page.getByLabel("Career timeline",{exact:true});
     const ink=page.locator("[data-board-stroke]");
     const hit=async target=>mobile?target.tap():target.click();
+    const frames=page.locator("[data-board-dock-frame]");
+    await frames.first().waitFor({state:"visible"});
+    assert.equal(await frames.count(), 4);
+    assert.deepEqual(await frames.first().evaluate(el => {
+      const {borderTopWidth, borderTopStyle, animationName} = getComputedStyle(el);
+      return [borderTopWidth, borderTopStyle, animationName];
+    }), ["2px", "dashed", "none"], "reduced motion keeps the dashed frame static");
     await hit(mark);
+    assert.equal(await mark.locator("[data-board-return-slot]").count(), 1);
     const r=await board.boundingBox(); assert.ok(r);
     const a=[Math.round(r.x+r.width*.37),Math.round(r.y+r.height*.51)];
     const b=[Math.round(r.x+r.width*.6),a[1]];
@@ -701,9 +709,22 @@ for (const mobile of [false, true]) test(`real shelf eraser removes only user in
     await draw();assert.equal(await ink.count(),1);
     await hit(eraser);assert.equal(await eraser.getAttribute("aria-pressed"),"true");
     assert.equal(await eraser.getAttribute("data-eraser-tray"),"empty");
+    assert.equal(await page.locator("[data-board-return-slot]").count(), 1);
+    const returnSlot=eraser.locator("[data-board-return-slot]");
+    assert.ok(await returnSlot.isVisible());
+    assert.equal(await returnSlot.evaluate(el => getComputedStyle(el).animationName), "none");
     await draw();
     await ink.waitFor({state:"detached"});
     await hit(eraser);assert.equal(await eraser.getAttribute("data-eraser-tray"),"holding");
+    assert.equal(await returnSlot.count(),0);
+    if (!mobile) {
+      await eraser.focus();
+      await page.keyboard.press("Enter");
+      assert.ok(await returnSlot.isVisible());
+      assert.equal(await eraser.evaluate(el => el === document.activeElement), true);
+      await page.keyboard.press("Enter");
+      assert.equal(await returnSlot.count(),0);
+    }
     assert.ok(await board.getByRole("button").first().isEnabled());
     assert.deepEqual(realErrors(logs),[]);
   } finally { await browser.close(); }

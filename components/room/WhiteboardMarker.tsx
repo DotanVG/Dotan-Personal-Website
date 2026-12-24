@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import dock from "./WhiteboardMarker.module.css";
 import { cn } from "@/lib/cn";
 import { useRoom, type BoardInk, type BoardPoint, type BoardStroke } from "./roomStore";
 import { useWhiteboardFlip } from "./useWhiteboardFlip";
@@ -23,6 +24,15 @@ function path(stroke: BoardStroke) {
   const [first, ...rest] = stroke.points;
   if (!first) return "";
   return "M" + first.join(",") + (rest.length ? "L" + rest.map((p) => p.join(",")).join(" ") : "l.01,0");
+}
+
+function DockFrame({ active, cue, eraser = false }: { active: boolean; cue: boolean; eraser?: boolean }) {
+  return (
+    <span aria-hidden="true" data-board-dock-frame data-board-return-slot={active ? "" : undefined}
+      className={cn(dock.dockFrame, eraser && dock.eraserFrame, active && dock.returnSlot)}>
+      {active && cue && <span data-board-return-cue className={dock.returnCue} />}
+    </span>
+  );
 }
 
 /** Semantic controls projected onto the one 3D board. No HTML face, chassis or tray. */
@@ -107,7 +117,7 @@ export function WhiteboardMarker() {
     setFocused(null);
     const next = held === inkColor ? null : inkColor;
     whiteboardPose.marker = next;
-    setReturnCue(next !== null && next !== "eraser");
+    setReturnCue(next !== null);
     setHeld(next);
   }
 
@@ -304,7 +314,7 @@ export function WhiteboardMarker() {
               className="pointer-events-none absolute left-0 top-0 overflow-visible">
               <g transform="rotate(-20 0 26)">
                 <rect x="-13" y="18" width="28" height="16" rx="4" fill="#313941" />
-                <rect x="-13" y="14" width="28" height="14" rx="4" fill="#c6ccd0" stroke="#637281" />
+                <rect x="-13" y="14" width="28" height="14" rx="4" fill="#c99158" stroke="#654426" />
               </g>
             </svg>
             ) : (
@@ -351,7 +361,7 @@ export function WhiteboardMarker() {
           onClick={() => pick("eraser")}
           className="pointer-events-auto absolute z-10 size-10 -translate-x-1/2 -translate-y-1/2 rounded-md outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
           style={{ left: "var(--board-marker-eraser-x)", top: "var(--board-marker-eraser-y)" }}>
-          {held === "eraser" && <span aria-hidden className="pointer-events-none absolute inset-2 rounded border border-dashed border-white/75" />}
+          <DockFrame eraser active={held === "eraser"} cue={returnCue} />
         </button>
         {BOARD_MARKERS.map(({ ink: inkColor }) => (
           <button key={inkColor} type="button"
@@ -361,16 +371,7 @@ export function WhiteboardMarker() {
             onClick={() => pick(inkColor)}
             className="pointer-events-auto absolute z-10 size-10 -translate-x-1/2 -translate-y-1/2 rounded-full outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
             style={{ left: `var(--board-marker-${inkColor}-x)`, top: `var(--board-marker-${inkColor}-y)` }}>
-            {held === inkColor && (
-              <span aria-hidden="true" data-board-return-slot
-                className="pointer-events-none absolute left-1/2 top-1/2 block h-7 w-9 -translate-x-1/2 -translate-y-1/2 rounded-md border border-dashed border-white/75 bg-white/10"
-                style={{ outline: `1px solid ${INKS[inkColor].stroke}` }} />
-            )}
-            {held === inkColor && returnCue && (
-              <span aria-hidden="true" data-board-return-cue
-                className="pointer-events-none absolute left-1/2 top-1/2 block h-7 w-9 -translate-x-1/2 -translate-y-1/2 rounded-md border-2 border-white/90 bg-white/20 shadow-[0_0_9px_2px_#204ca0a6] motion-safe:animate-pulse"
-                style={{ outline: `2px solid ${INKS[inkColor].stroke}` }} />
-            )}
+            <DockFrame active={held === inkColor} cue={returnCue} />
           </button>
         ))}
       </div>
