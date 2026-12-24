@@ -388,6 +388,10 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       el.style.width = `${x1 - x0}px`;
       el.style.height = `${y1 - y0}px`;
       el.style.transform = `translate(${x0}px, ${y0}px)`;
+      // Avoid creating horizontal page overflow with the edge grips on narrow phones.
+      const edgeReach = (space: number) => `${-Math.max(0, Math.min(14, Math.floor(space) - 1))}px`;
+      el.style.setProperty("--board-grip-left", edgeReach(x0));
+      el.style.setProperty("--board-grip-right", edgeReach(size.width - x1));
       for (const { ink, x } of BOARD_MARKERS) {
         corner.set(...whiteboardToWorld([x, WHITEBOARD_MARKER_Y, WHITEBOARD_MARKER_DEPTH])).project(camera);
         el.style.setProperty(`--board-marker-${ink}-x`, `${(corner.x + 1) / 2 * size.width - x0}px`);

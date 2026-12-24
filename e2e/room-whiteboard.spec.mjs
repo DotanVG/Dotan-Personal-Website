@@ -358,11 +358,16 @@ test("whiteboard close-up keeps the same scene mesh and paints ink on that mesh"
     assert.equal(await page.locator('[data-board-stroke]').count(), 1);
     await page.getByRole("button", { name: "Whiteboard marker" }).tap();
 
-    await page.getByRole("button", { name: "Flip whiteboard from right edge" }).tap();
+    const grip = page.getByRole("button", { name: "Flip whiteboard from right edge" });
+    const gripBox = await grip.boundingBox();
+    assert.ok(gripBox && gripBox.x >= 0 && gripBox.x + gripBox.width <= 390, "grip stays inside the phone viewport");
+    const beforeScroll = await page.evaluate(() => window.scrollX);
+    await grip.tap();
     await page.waitForFunction(() => Math.cos(window.__roomWhiteboard().angle) < -.999);
     assert.equal(await page.getByLabel("Free drawing board", { exact: true }).count(), 1);
     assert.equal(await page.locator("[data-board-stroke]").count(), 0);
     assert.equal((await physical()).hinge, initial.hinge);
+    assert.equal(await page.evaluate(() => window.scrollX), beforeScroll, "flipping never pans the page horizontally");
     assert.deepEqual(await page.locator('button[data-physical-marker="blue"]').boundingBox(), box);
     assert.deepEqual(realErrors(logs), []);
   } finally {

@@ -182,7 +182,7 @@ export function WhiteboardMarker() {
         <button key={edge} type="button" aria-label={flip.side === "front" ? `Flip whiteboard from ${edge} edge` : `Return to front from ${edge} edge`}
           data-board-grip={edge}
           className="group pointer-events-auto absolute top-0 bottom-0 z-20 flex w-7 touch-none items-center justify-center rounded-md outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
-          style={edge === "left" ? { left: -14 } : { right: -14 }}
+          style={edge === "left" ? { left: "var(--board-grip-left, 0px)" } : { right: "var(--board-grip-right, 0px)" }}
           onPointerDown={(e) => { skipGripClick.current = false; manual(); flip.down(e); }}
           onPointerMove={flip.move}
           onPointerUp={(e) => { skipGripClick.current = flip.up(e); }}
