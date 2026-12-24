@@ -19,6 +19,8 @@ import { lavaWax, stepWax } from "./lava";
 import { waxMaterial, updateWaxMaterial } from "./waxMaterial";
 import { RoomRubik, RubikRoomConfetti, RubikRoomTrail } from "./RoomRubik";
 import { addCirclePoint, circleGesture, circleSpinVelocity, type CirclePoint } from "./rubikGesture";
+import { BasketballHoop } from "./BasketballHoop";
+import { HOOP, collideRim, trackHoopPass, type HoopPass, type HoopScore } from "./basketballHoopPhysics";
 
 /** Live objects render on layer 1: lit, pickable and shadowed, but left out of the contact shadows baked once at load. */
 export const LIVE_LAYER = 1;
@@ -194,6 +196,10 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
   const group = useRef<THREE.Group>(null);
   useLiveLayer(group);
   const refs = useRef<(THREE.Group | null)[]>([]);
+  const basketCamera = useThree((state) => state.camera);
+  const basketScore = useRef<HoopScore>({ total: 0 });
+  const basketPass = useRef<HoopPass>({ entered: false });
+  const beforeBasketStep = useRef<V3>([0, 0, 0]);
   const sims = useMemo<PropSim[]>(
     () =>
       PROPS.map((def) => {
@@ -212,6 +218,8 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
   const setDragging = useRoom((s) => s.setDragging);
 
   useOnReset(() => {
+    basketScore.current.total = 0;
+    basketPass.current.entered = false;
     for (const s of sims) {
       if (!s.changed && s.body.asleep) continue;
       s.body.held = false;
@@ -243,8 +251,17 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
         const steps = Math.ceil(dt / (1 / 240));
         for (let n = 0; n < steps; n++) {
           const before: V3 | undefined = b.held ? [...b.p] : undefined;
+          const basketball = s.def.kind === "ball";
+          const ballBefore = beforeBasketStep.current;
+          if (basketball) {
+            ballBefore[0] = b.p[0]; ballBefore[1] = b.p[1]; ballBefore[2] = b.p[2];
+          }
           stepBody(b, dt / steps, COLLIDERS, KEEP_OUT, b.held ? s.target : undefined, s.contact);
           heldContacts(b, before, looseContacts);
+          if (basketball) {
+            const hit = collideRim(b);
+            if (trackHoopPass(basketPass.current, ballBefore, b.p, b.r, b.held, hit)) basketScore.current.total++;
+          }
         }
         orient(s, dt);
       }
@@ -330,6 +347,25 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
                 s.target = onSupport
                   ? [THREE.MathUtils.clamp(x, ROOM.minX + r, ROOM.maxX - r), s.dragHeight, THREE.MathUtils.clamp(z, ROOM.minZ + r, ROOM.maxZ - r)]
                   : [x, Math.max(r, pt.y + s.offset[1]), z];
+                // A portrait pan turns the screen-facing grab plane, so the same visual
+                // aim might otherwise miss by a meter in depth. Near the basket only,
+                // keep the projected aim exactly under the cursor, but ease depth onto
+                // the backboard slice. Neither horizontal aim nor release is automated.
+                if (s.def.kind === "ball" && !onSupport) {
+                  const [hx, hy, hz] = HOOP.center;
+                  const [tx, ty, tz] = s.target;
+                  const cp = basketCamera.position;
+                  const dz = tz - cp.z;
+                  const rayDepth = Math.abs(dz) > 0.01 ? (hz - cp.z) / dz : -1;
+                  if (rayDepth > 0.25 && rayDepth < 2.5) {
+                    const shotX = cp.x + (tx - cp.x) * rayDepth;
+                    const shotY = cp.y + (ty - cp.y) * rayDepth;
+                    const weight = (1 - THREE.MathUtils.smoothstep(Math.abs(shotX - hx), 0.22, 0.53))
+                      * THREE.MathUtils.smoothstep(shotY - hy, -0.17, -0.02)
+                      * (1 - THREE.MathUtils.smoothstep(shotY - hy, 0.58, 0.95));
+                    s.target = [THREE.MathUtils.lerp(tx, shotX, weight), THREE.MathUtils.lerp(ty, shotY, weight), THREE.MathUtils.lerp(tz, hz, weight)];
+                  }
+                }
               },
               end: (tap) => {
                 const b = s.body;
@@ -362,6 +398,7 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
           <PropMesh kind={s.def.kind} m={mats} reduced={reduced} />
         </group>
       ))}
+      <BasketballHoop reduced={reduced} score={basketScore} />
       <RubikRoomTrail reduced={reduced} />
       <RubikRoomConfetti reduced={reduced} />
     </group>
