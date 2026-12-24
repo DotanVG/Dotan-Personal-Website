@@ -469,3 +469,134 @@ test("native touch turns the board both ways and the brief marker cue points to 
     await browser.close();
   }
 });
+
+test("whiteboard snaps out of interrupted edge and face drags; wheel still turns after a lost capture", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).click();
+    const r = await readyBoardBox(page);
+    const grip = page.locator('[data-board-grip="right"]');
+    const box = await grip.boundingBox();
+    assert.ok(box);
+    const nearHalf = () => page.waitForFunction(() => {
+      const a = window.__roomWhiteboard().angle;
+      return Math.abs(Math.sin(a)) > .9;
+    });
+    const settled = () => page.waitForFunction(() => {
+      const board = document.querySelector("[data-whiteboard-surface]");
+      return board?.getAttribute("data-whiteboard-moving") === "false" &&
+        Math.abs(Math.sin(window.__roomWhiteboard().angle)) < .001;
+    }, null, { timeout: 6000 });
+
+    await grip.evaluate(el => el.addEventListener("pointerdown", ev => { el.dataset.regressionPointer = String(ev.pointerId); }, { once: true }));
+    const [gx, gy] = [box.x + box.width / 2, box.y + box.height * .25];
+    await page.mouse.move(gx, gy);
+    await page.mouse.down();
+    await page.mouse.move(gx, gy + 71, { steps: 4 });
+    await nearHalf();
+    await grip.evaluate(el => el.releasePointerCapture(Number(el.dataset.regressionPointer)));
+    // A move flushes the pending native lostpointercapture before any release.
+    await page.mouse.move(gx + 40, gy + 71);
+    await settled();
+    await page.mouse.up();
+    await waitForBoardFace(page, "front");
+
+    const [x, y] = [r.x + r.width * .5, r.y + r.height * .25];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 70, { steps: 4 });
+    await nearHalf();
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await settled();
+    await page.mouse.up();
+    await waitForBoardFace(page, "front");
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 90);
+    await waitForBoardFace(page, "blank");
+    await settled();
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("whiteboard clips ink at the edge, starts fresh on re-entry, and removes the active marker on face change", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).click();
+    const r = await readyBoardBox(page);
+    const blue = page.locator('[data-physical-marker="blue"]');
+    await blue.click();
+    const cursor = page.locator("[data-marker-in-hand]");
+    const strokes = page.locator("[data-board-stroke]");
+    const x = r.x + r.width * .26;
+    const y = r.y + r.height * .26;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(r.x - 20, y, { steps: 5 });
+    await cursor.waitFor({ state: "hidden" });
+    await page.mouse.move(r.x - 20, y + 140);
+    await page.mouse.move(x, y + 140, { steps: 5 });
+    await page.mouse.up();
+    assert.equal(await cursor.count(), 1);
+    assert.equal(await strokes.count(), 2, "leaving and re-entering creates independently clipped strokes");
+    const ink = await strokes.evaluateAll(nodes => nodes.map(n => n.getAttribute("d")));
+    const geometry = ink.map(d => Array.from(d.matchAll(/(?:M|L| )(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g), m => [Number(m[1]), Number(m[2])]));
+    assert.ok(geometry[0].length > 1 && geometry[1].length > 1);
+    const [edgeOut, edgeIn] = [geometry[0].at(-1), geometry[1][0]];
+    assert.ok(Math.abs(edgeOut[0]) < .001 && Math.abs(edgeIn[0]) < .001, "ink reaches, but never crosses, the actual edge");
+    assert.ok(edgeIn[1] - edgeOut[1] > 100, "re-entry has a separate endpoint, not a long ghost line");
+    await blue.click();
+    await cursor.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Flip whiteboard from right edge" }).click();
+    await waitForBoardFace(page, "blank");
+    assert.equal(await strokes.count(), 0);
+    assert.equal(await cursor.count(), 0);
+    await page.getByRole("button", { name: "Return to front from right edge" }).click();
+    await waitForBoardFace(page, "front");
+    assert.deepEqual(await strokes.evaluateAll(nodes => nodes.map(n => n.getAttribute("d"))), ink);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("whiteboard mobile touch cancellation at the corner unlocks the board and preserves the fixed tray", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
+    const r = await readyBoardBox(page);
+    const blue = page.locator('[data-physical-marker="blue"]');
+    const tray = await blue.boundingBox();
+    const t = await touchSession(page);
+    const x = Math.round(r.x + r.width * .18);
+    const y = Math.round(r.y + r.height * .13);
+    await t.down(1, x, y);
+    await t.move(1, x + 9, y + 35);
+    await t.move(1, x + 17, y + 72);
+    await page.waitForFunction(() => Math.abs(Math.sin(window.__roomWhiteboard().angle)) > .9);
+    await t.cancel();
+    await waitForBoardFace(page, "front");
+    await page.waitForFunction(() => Math.abs(Math.sin(window.__roomWhiteboard().angle)) < .001);
+
+    await blue.tap();
+    const marker = page.locator("[data-marker-in-hand]");
+    await t.down(2, x, y);
+    await t.move(2, x + 16, y + 25);
+    await marker.waitFor({ state: "visible" });
+    await t.cancel();
+    await marker.waitFor({ state: "hidden" });
+    assert.equal(await page.locator("[data-board-stroke]").count(), 1);
+    await blue.tap();
+    assert.deepEqual(await blue.boundingBox(), tray);
+    await page.getByRole("button", { name: "Flip whiteboard from right edge" }).tap();
+    await waitForBoardFace(page, "blank");
+    assert.equal(await page.locator("[data-board-stroke]").count(), 0);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});

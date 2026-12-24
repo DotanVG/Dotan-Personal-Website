@@ -6,6 +6,7 @@ import { useRoom, type BoardInk, type BoardPoint, type BoardStroke } from "./roo
 import { useWhiteboardFlip } from "./useWhiteboardFlip";
 import { whiteboardPose } from "./whiteboardFlip";
 import { wheelPx } from "./wheel";
+import { clipBoardSegment, onBoard } from "./whiteboardInk";
 import { BOARD_ART_HEIGHT, BOARD_ART_WIDTH, BOARD_ENTRIES, BOARD_INKS as INKS, BOARD_MARKERS } from "./whiteboardContent";
 
 /** Convert from the exact projected board bounds into the mesh texture's coordinates. */
@@ -13,7 +14,7 @@ function point(event: PointerEvent<SVGSVGElement>): BoardPoint | null {
   const r = event.currentTarget.getBoundingClientRect();
   const x = (event.clientX - r.left) / r.width;
   const y = (event.clientY - r.top) / r.height;
-  return !r.width || !r.height || x < 0 || y < 0 || x > 1 || y > 1
+  return !r.width || !r.height
     ? null : [x * BOARD_ART_WIDTH, y * BOARD_ART_HEIGHT];
 }
 
@@ -30,6 +31,7 @@ export function WhiteboardMarker() {
   const faceGesture = useRef<number | null>(null);
   const skipFaceClick = useRef(false);
   const pointer = useRef<number | null>(null);
+  const lastInk = useRef<{ point: BoardPoint; face: string } | null>(null);
   const board = useRef<HTMLDivElement>(null);
   const detailCard = useRef<HTMLElement>(null);
   const focusDetail = useRef(false);
@@ -48,13 +50,17 @@ export function WhiteboardMarker() {
     const node = marker.current;
     const plane = board.current;
     if (!node || !plane) return;
-    node.style.visibility = p ? "visible" : "hidden";
-    if (!p) return;
+    if (!p || !onBoard(p)) {
+      node.style.visibility = "hidden";
+      return;
+    }
     const x = p[0] / BOARD_ART_WIDTH * plane.clientWidth;
     const y = p[1] / BOARD_ART_HEIGHT * plane.clientHeight;
-    const side = x > plane.clientWidth - 69 ? -1 : 1;
-    const up = y < 27 ? -1 : 1;
+    // Turn the shaft inward. The tip remains locked to the pointer.
+    const side = x > plane.clientWidth - 66 ? -1 : 1;
+    const up = y < 36 ? -1 : 1;
     node.style.transform = `translate(${x}px, ${y - 26}px) scale(${side}, ${up})`;
+    node.style.visibility = "visible";
   }
 
   function stop(pointerId?: number) {
@@ -63,6 +69,7 @@ export function WhiteboardMarker() {
     marker.current?.removeAttribute("data-writing");
     if (pointer.current === null) return;
     pointer.current = null;
+    lastInk.current = null;
     useRoom.getState().setBoardDrawing(false);
   }
 
@@ -75,8 +82,16 @@ export function WhiteboardMarker() {
   useEffect(() => {
     const svg = ink.current;
     const block = (e: TouchEvent) => { if (pointer.current !== null) e.preventDefault(); };
+    const interrupt = () => stop();
+    const onVisibility = () => { if (document.visibilityState === "hidden") interrupt(); };
     svg?.addEventListener("touchmove", block, { passive: false });
-    return () => svg?.removeEventListener("touchmove", block);
+    window.addEventListener("blur", interrupt);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      svg?.removeEventListener("touchmove", block);
+      window.removeEventListener("blur", interrupt);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   function pick(inkColor: BoardInk) {
@@ -111,11 +126,12 @@ export function WhiteboardMarker() {
   function down(event: PointerEvent<SVGSVGElement>) {
     if (!held || flip.flipping || pointer.current !== null || !event.isPrimary || event.button !== 0) return;
     const p = point(event);
-    if (!p) return;
+    if (!p || !onBoard(p)) return;
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     pointer.current = event.pointerId;
+    lastInk.current = { point: p, face: inkFace };
     marker.current?.setAttribute("data-writing", "");
     useRoom.getState().beginBoardStroke(p, held, inkFace);
     showMarker(p);
@@ -130,7 +146,22 @@ export function WhiteboardMarker() {
     event.stopPropagation();
     const p = point(event);
     showMarker(p);
-    if (p) useRoom.getState().extendBoardStroke(p);
+    if (!p) return;
+    const prior = lastInk.current;
+    if (!prior || prior.face !== inkFace) return stop(event.pointerId);
+    lastInk.current = { point: p, face: prior.face };
+    const store = useRoom.getState();
+    const segment = clipBoardSegment(prior.point, p);
+    if (!segment) {
+      store.setBoardDrawing(false);
+      return;
+    }
+    const [entry, exit] = segment;
+    // Each trip outside the board ends the ink path. Re-entry begins at the
+    // current edge, not the far-away exit of the previous stroke.
+    if (!onBoard(prior.point) || !store.boardDrawing) store.beginBoardStroke(entry, held, prior.face);
+    store.extendBoardStroke(exit);
+    if (!onBoard(p)) store.setBoardDrawing(false);
   }
 
   function setBoardDetail(key: string | null) {
@@ -196,8 +227,8 @@ export function WhiteboardMarker() {
           viewBox={`0 0 ${BOARD_ART_WIDTH} ${BOARD_ART_HEIGHT}`} preserveAspectRatio="none"
           className={cn("absolute inset-0 h-full w-full overflow-hidden", held ? "touch-none cursor-none select-none" : "pointer-events-none")}
           onPointerDown={down} onPointerMove={move}
-          onPointerLeave={() => { if (pointer.current === null) showMarker(null); }}
-          onPointerUp={(e) => { stop(e.pointerId); if (held && e.pointerType !== "touch") showMarker(point(e)); }}
+          onPointerLeave={() => showMarker(null)}
+          onPointerUp={(e) => { if (pointer.current !== e.pointerId) return; stop(e.pointerId); if (held && !flip.flipping && e.pointerType !== "touch") showMarker(point(e)); }}
           onPointerCancel={(e) => stop(e.pointerId)}
           onContextMenu={(e) => held && e.preventDefault()}
           onLostPointerCapture={(e) => stop(e.pointerId)}>
@@ -211,9 +242,10 @@ export function WhiteboardMarker() {
         </svg>
 
           {held && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 [clip-path:inset(0)]">
             <svg ref={marker} aria-hidden="true" data-marker-in-hand viewBox="0 0 70 34" width="70" height="34"
               style={{ visibility: "hidden", color: INKS[held].stroke, transformOrigin: "0px 26px" }}
-              className="pointer-events-none absolute left-0 top-0 z-10 overflow-visible drop-shadow-[0_2px_2px_#18202e66]">
+              className="pointer-events-none absolute left-0 top-0 overflow-visible">
               <circle data-marker-tip cx="0" cy="26" r=".5" fill="none" />
               <g transform="rotate(-24 0 26)">
                 <g data-marker-tail>
@@ -227,6 +259,7 @@ export function WhiteboardMarker() {
                 <path d="M25 29h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity=".75" />
               </g>
             </svg>
+            </div>
           )}
 
       </div>
@@ -238,7 +271,8 @@ export function WhiteboardMarker() {
           onPointerDown={(e) => { skipGripClick.current = false; manual(); flip.down(e); }}
           onPointerMove={(event) => flip.move(event)}
           onPointerUp={(e) => { skipGripClick.current = flip.up(e); }}
-          onPointerCancel={(e) => { skipGripClick.current = flip.up(e, true); }}
+          onPointerCancel={(e) => { if (flip.up(e, true)) skipGripClick.current = true; }}
+          onLostPointerCapture={(e) => { if (flip.up(e, true)) skipGripClick.current = true; }}
           onClick={(e) => { e.stopPropagation(); if (!skipGripClick.current || e.detail === 0) { manual(); flip.turn(); } skipGripClick.current = false; }}
           onWheel={wheelFlip}>
           <span aria-hidden className="h-9 w-2 rounded-full bg-[#8cb0c7] opacity-0 group-hover:opacity-75 group-focus-visible:opacity-75" />
