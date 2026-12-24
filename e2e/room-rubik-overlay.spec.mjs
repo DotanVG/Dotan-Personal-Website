@@ -45,8 +45,8 @@ test("room cube tap opens an isolated floating cube; mouse orbits and turns it, 
     assert.equal(await overlay.locator("[data-rubik-face]").count(), 54);
     const closeSweep = overlay.locator("[data-rubik-close-shine]");
     await closeSweep.waitFor({ state: "attached" });
-    await page.waitForFunction(() => document.querySelector("[data-rubik-close-shine]")?.getAnimations().length > 0);
-    assert.equal(await closeSweep.evaluate(el => el.getAnimations()[0].effect.getTiming().duration), 520, "Close uses the Reset sweep timing");
+    await page.waitForFunction(() => document.querySelector("[data-rubik-close-shine]")?.getAnimations()
+      .some(animation => animation.effect?.getTiming().duration === 520));
     await shot(page,"rubik-overlay-desktop");
     const state0 = await signature(page);
     const orbit = overlay.locator("[data-rubik-orbit]");
@@ -160,11 +160,12 @@ test("mobile WebKit: Explore suppresses content callouts and only the cube scene
       return {
         scene: move(el),
         close: move(el.parentElement.querySelector("button")),
-        callout: getComputedStyle(el).getPropertyValue("-webkit-touch-callout"),
-        select: getComputedStyle(el).getPropertyValue("-webkit-user-select"),
-        chain: getComputedStyle(document.documentElement).overscrollBehaviorY,
+        // The Playwright WebKit port does not expose all iOS CSS properties.
+        calloutProtected: !CSS.supports("-webkit-touch-callout", "none") || getComputedStyle(el).getPropertyValue("-webkit-touch-callout") === "none",
+        select: getComputedStyle(el).userSelect,
+        chainProtected: !CSS.supports("overscroll-behavior-y", "none") || getComputedStyle(document.documentElement).overscrollBehaviorY === "none",
       };
-    }), { scene: true, close: false, callout: "none", select: "none", chain: "none" });
+    }), { scene: true, close: false, calloutProtected: true, select: "none", chainProtected: true });
     assert.equal(await overlay.getByRole("button", { name: "Close puzzle cube" }).locator("[data-rubik-close-shine]").count(), 1);
     await overlay.getByRole("button", { name: "Close puzzle cube" }).tap();
     await overlay.waitFor({ state: "detached" });
@@ -173,7 +174,9 @@ test("mobile WebKit: Explore suppresses content callouts and only the cube scene
       return !el.dispatchEvent(e);
     }), true);
     await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
-    assert.equal(await page.locator("html").evaluate(el => getComputedStyle(el).overscrollBehaviorY), "auto");
+    assert.equal(await page.locator("html").evaluate(el =>
+      !CSS.supports("overscroll-behavior-y", "none") || getComputedStyle(el).overscrollBehaviorY === "auto"), true);
+    assert.notEqual(await page.locator("main").evaluate(el => getComputedStyle(el).userSelect), "none", "Clean preserves normal text selection");
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
