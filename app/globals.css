@@ -157,16 +157,24 @@
 
 /* 3D room (Explore mode) controls: dark glass, large hit targets, visible focus. */
 @layer components {
+  /* The fixed Explore room has no document scrolling to chain into.
+     Keep nested panel scrolling and leave Clean's document untouched. */
+  html:has([data-room]), html:has([data-room]) body {
+    overscroll-behavior-y: none;
+  }
+
   /* WebKit's touch callout is separate from the DOM contextmenu event.
      Keep normal page text and editable fields selectable. No touch-action
      change here: the existing controls keep their pan/zoom rules. */
   @media (any-pointer: coarse) {
-    :is(button, [role="button"], [role="option"], [role="tab"], .room-rail, [data-room] canvas, [data-embed-player] a):not([data-allow-touch-callout]) {
+    :is(button, [role="button"], [role="option"], [role="tab"], .room-rail, [data-embed-player] a):not([data-allow-touch-callout]),
+    [data-room],
+    [data-room] :where(*):not(:is(input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-allow-touch-callout], [data-allow-touch-callout] *, [contenteditable]:not([contenteditable="false"]) *)) {
       -webkit-touch-callout: none;
       -webkit-user-select: none;
       user-select: none;
     }
-    :is(button, [role="button"], [role="option"], [role="tab"], .room-rail) img {
+    :is(button, [role="button"], [role="option"], [role="tab"], .room-rail, [data-room]) img {
       -webkit-user-drag: none;
     }
   }

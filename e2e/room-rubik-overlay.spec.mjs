@@ -43,6 +43,10 @@ test("room cube tap opens an isolated floating cube; mouse orbits and turns it, 
     assert.equal(await overlay.getAttribute("role"), "dialog");
     assert.equal(await page.locator("[data-room]").getAttribute("data-station"),"overview","default cube click cannot open Computer behind it");
     assert.equal(await overlay.locator("[data-rubik-face]").count(), 54);
+    const closeSweep = overlay.locator("[data-rubik-close-shine]");
+    await closeSweep.waitFor({ state: "attached" });
+    await page.waitForFunction(() => document.querySelector("[data-rubik-close-shine]")?.getAnimations().length > 0);
+    assert.equal(await closeSweep.evaluate(el => el.getAnimations()[0].effect.getTiming().duration), 520, "Close uses the Reset sweep timing");
     await shot(page,"rubik-overlay-desktop");
     const state0 = await signature(page);
     const orbit = overlay.locator("[data-rubik-orbit]");
@@ -80,13 +84,18 @@ test("portrait touch turns and orbits the cube with reduced motion", { timeout: 
     const overlay = page.locator(overlaySelector);
     await overlay.waitFor({ state: "visible" });
     assert.equal(await page.locator("[data-room]").getAttribute("data-station"),"overview","default cube touch cannot open Computer behind it");
+    assert.equal(await overlay.locator("[data-rubik-close-shine]").count(), 0, "reduced motion omits the Close sweep");
+    assert.equal(await page.locator("html").evaluate(el => getComputedStyle(el).overscrollBehaviorY), "none");
     await shot(page,"rubik-overlay-portrait");
     const orbit = overlay.locator("[data-rubik-orbit]");
     const original = await orbit.getAttribute("data-rubik-orbit");
     const state0 = await signature(page);
-    await touch.down(2, 25, 300); await touch.move(2, 75, 320); await touch.up(2);
+    let mainNavigations = 0;
+    page.on("framenavigated", frame => { if (frame === page.mainFrame()) mainNavigations++; });
+    await touch.down(2, 25, 28); await touch.move(2, 25, 91); await touch.move(2, 25, 210); await touch.up(2);
     await page.waitForFunction(old => document.querySelector("[data-rubik-orbit]")?.getAttribute("data-rubik-orbit") !== old, original);
     assert.equal(await signature(page), state0, "outside touch is orbit only");
+    assert.equal(mainNavigations, 0, "a downward gesture stays with the app");
     const [tx, ty] = await visibleTile(page);
     await touch.down(3, tx, ty); await touch.move(3, tx + 48, ty); await touch.up(3);
     await page.waitForFunction(old => Array.from(document.querySelectorAll("[data-rubik-face]"))
@@ -132,6 +141,39 @@ test("portrait touch turns and orbits the cube with reduced motion", { timeout: 
     await touch.down(7, ...await roomCube(page)); await touch.up(7);
     await overlay.waitFor({ state: "visible" });
     assert.equal(await signature(page), state0, "a deliberate fresh Reset still works");
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
+test("mobile WebKit: Explore suppresses content callouts and only the cube scene captures touch movement", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, browserName: "webkit" });
+  try {
+    await openRoom(page);
+    const [x, y] = await roomCube(page);
+    await page.touchscreen.tap(x + 2, y);
+    const overlay = page.locator(overlaySelector);
+    await overlay.waitFor({ state: "visible" });
+    const scene = overlay.locator("[data-rubik-orbit]");
+    assert.deepEqual(await scene.evaluate(el => {
+      // Playwright drives real WebKit taps, but exposes no trusted WebKit drag.
+      // Exercise cancellability here separately from the Chromium native gesture.
+      const move = target => !target.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, cancelable: true }));
+      return {
+        scene: move(el),
+        close: move(el.parentElement.querySelector("button")),
+        callout: getComputedStyle(el).getPropertyValue("-webkit-touch-callout"),
+        select: getComputedStyle(el).getPropertyValue("-webkit-user-select"),
+        chain: getComputedStyle(document.documentElement).overscrollBehaviorY,
+      };
+    }), { scene: true, close: false, callout: "none", select: "none", chain: "none" });
+    assert.equal(await overlay.getByRole("button", { name: "Close puzzle cube" }).locator("[data-rubik-close-shine]").count(), 1);
+    await overlay.getByRole("button", { name: "Close puzzle cube" }).tap();
+    await overlay.waitFor({ state: "detached" });
+    assert.equal(await page.locator("[data-room] nav").evaluate(el => {
+      const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      return !el.dispatchEvent(e);
+    }), true);
+    await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+    assert.equal(await page.locator("html").evaluate(el => getComputedStyle(el).overscrollBehaviorY), "auto");
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });

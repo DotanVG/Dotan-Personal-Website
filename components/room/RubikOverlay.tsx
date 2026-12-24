@@ -6,6 +6,7 @@ import {
   isRubikSolved, rubikCubies, rubikSwipeMove,
   type RubikMove, type RubikOrbit, type RubikVector,
 } from "./rubik";
+import { RoomAttentionSweep } from "./RoomAttentionSweep";
 import styles from "./RubikOverlay.module.css";
 
 type Props = {
@@ -164,6 +165,19 @@ export function RubikOverlay({ moves, onMove, onClose, reducedMotion = false }: 
 
   useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
 
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    // iOS browser pull-to-refresh can take a vertical move before Pointer Events
+    // own it. Cancel only touch moves on the cube's gesture surface, not room
+    // scroll panels, button taps, or any browser UI outside the page.
+    const keepGestureInScene = (event: TouchEvent) => {
+      if (event.cancelable) event.preventDefault();
+    };
+    scene.addEventListener("touchmove", keepGestureInScene, { passive: false });
+    return () => scene.removeEventListener("touchmove", keepGestureInScene);
+  }, []);
+
   function begin(event: ReactPointerEvent<HTMLDivElement>) {
     if (!event.isPrimary || event.button !== 0 || active.current) return;
     const face = (event.target as HTMLElement).closest<HTMLElement>("[data-rubik-face]");
@@ -202,6 +216,7 @@ export function RubikOverlay({ moves, onMove, onClose, reducedMotion = false }: 
       data-rubik-moves={moves.length} onContextMenu={event => event.preventDefault()}>
       <button ref={closeRef} className={styles.close} aria-label="Close puzzle cube" type="button" onClick={close}
         onPointerDown={beginClose} onPointerUp={endClose} onPointerCancel={cancelClose} onLostPointerCapture={cancelClose}>
+        {!reducedMotion && <RoomAttentionSweep target="rubik-close" />}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
       <div ref={sceneRef} className={styles.scene} data-rubik-orbit={orbit.pitch + "," + orbit.yaw}
