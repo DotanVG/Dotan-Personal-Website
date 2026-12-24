@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import {
   isRubikSolved, rubikCubies, rubikSwipeMove,
@@ -165,7 +165,7 @@ export function RubikOverlay({ moves, onMove, onClose, reducedMotion = false }: 
 
   useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
     // iOS browser pull-to-refresh can take a vertical move before Pointer Events
