@@ -1197,6 +1197,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       className="fixed inset-0 z-10 h-dvh w-full select-none overflow-hidden bg-[#0b0908] text-white"
       ref={roomRoot}
       data-room
+      data-room-dragging={dragging || undefined}
       data-station={station ?? "overview"}
       data-open={open ? "true" : "false"}
       data-settled={settled ? "true" : "false"}

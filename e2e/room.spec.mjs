@@ -630,7 +630,7 @@ test("Explore uses native desktop pointer and grab feedback while Clean keeps it
     await page.waitForFunction(() => document.querySelector("[data-room] canvas").style.cursor === "grab", null, { timeout: 15000 });
     await page.mouse.down();
     await page.mouse.move(ball[0] + 36, ball[1] - 12, { steps: 4 });
-    await page.waitForFunction(() => document.querySelector("[data-room] canvas").style.cursor === "grabbing", null, { timeout: 15000 });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector("[data-room] canvas")).cursor === "grabbing", null, { timeout: 15000 });
     assert.equal(await style(), "grabbing");
     assert.equal(await page.locator("body").evaluate(el => el.style.cursor), "", "mesh hover or grab never changes the cursor outside the room canvas");
     await page.mouse.up();

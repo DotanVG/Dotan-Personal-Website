@@ -425,6 +425,10 @@
     column-gap: 3em;
   }
 }
+/* Native drag feedback follows the grab lifetime, not whichever mesh happens
+   to be under the pointer while the held object catches up to it. */
+[data-room-dragging="true"] canvas { cursor: grabbing !important; }
+
 /* The front and nib stay fixed; only the back flexes during a stroke. */
 [data-marker-tail] { transform-origin: 36px 26px; transform-box: view-box; }
 @media (prefers-reduced-motion: no-preference) {
