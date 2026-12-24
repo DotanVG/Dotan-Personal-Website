@@ -55,6 +55,24 @@ const keyMoves: Record<string, RubikMove> = {
   S: { axis: "z", layer: 0, direction: -1 },
 };
 
+// A touch release can dismiss the overlay before the browser dispatches its
+// trailing click. Keep that one interaction from reaching the room underneath.
+function guardCloseReleaseClick(x: number, y: number) {
+  const remove = () => {
+    window.removeEventListener("click", swallow, true);
+    window.removeEventListener("pointerdown", remove, true);
+    window.clearTimeout(timer);
+  };
+  const swallow = (event: MouseEvent) => {
+    if (Math.hypot(event.clientX - x, event.clientY - y) > 12) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  const timer = window.setTimeout(remove, 500);
+  window.addEventListener("click", swallow, true);
+  window.addEventListener("pointerdown", remove, { capture: true, once: true });
+}
+
 export function RubikOverlay({ moves, onMove, onClose, reducedMotion = false }: Props) {
   const [orbit, setOrbit] = useState<RubikOrbit>(initialOrbit);
   const [turn, setTurn] = useState<RubikMove | null>(null);
@@ -109,6 +127,7 @@ export function RubikOverlay({ moves, onMove, onClose, reducedMotion = false }: 
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12 ||
         event.clientX < rect.left || event.clientX > rect.right ||
         event.clientY < rect.top || event.clientY > rect.bottom) return;
+    guardCloseReleaseClick(event.clientX, event.clientY);
     close();
   }
   function cancelClose(event: ReactPointerEvent<HTMLButtonElement>) {

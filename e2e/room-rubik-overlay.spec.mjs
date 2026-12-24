@@ -65,6 +65,7 @@ test("room cube tap opens an isolated floating cube; mouse orbits and turns it, 
     assert.equal(await signature(page), state1, "closing and reopening preserves cube state");
     await overlay.getByRole("button", { name: "Close puzzle cube" }).click();
     await overlay.waitFor({ state: "detached" });
+    assert.equal(await page.locator('[data-room-reset="shown"]').count(), 1, "mouse Close does not reset the changed room");
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
@@ -97,13 +98,40 @@ test("portrait touch turns and orbits the cube with reduced motion", { timeout: 
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
     await touch.down(4,cx,cy); await touch.cancel();
     assert.equal(await overlay.isVisible(),true,"cancelled Close touch stays open");
-    await touch.down(5,cx,cy); await touch.up(5);
+    const reset = page.locator('[data-room-reset="shown"]');
+    const rb = await reset.boundingBox();
+    assert.ok(rb, "changed cube exposes Reset underneath");
+    const left = Math.max(box.x, rb.x), right = Math.min(box.x + box.width, rb.x + rb.width);
+    const top = Math.max(box.y, rb.y), bottom = Math.min(box.y + box.height, rb.y + rb.height);
+    assert.ok(right > left && bottom > top, "Reset overlaps Close");
+    const point = { x: (left + right) / 2, y: (top + bottom) / 2 };
+    const state1 = await signature(page);
+    // Chromium's native touch drives the release. Inject Safari's delayed,
+    // retargeted compatibility click once the overlay is removed.
+    await page.evaluate(({ x, y }) => {
+      const observer = new MutationObserver(() => {
+        if (document.querySelector("[data-rubik-overlay]")) return;
+        observer.disconnect();
+        const target = document.elementFromPoint(x, y);
+        const event = new MouseEvent("click", { bubbles: true, cancelable: true, clientX: x, clientY: y, detail: 1 });
+        document.documentElement.dataset.rubikResetClick = target?.closest("[data-room-reset]") ? String(!target.dispatchEvent(event)) : "wrong target";
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }, point);
+    await touch.down(5, point.x, point.y); await touch.up(5);
     await overlay.waitFor({ state: "detached" });
-    assert.equal(await page.locator("[data-room]").getAttribute("data-station"),"overview","closing does not select a station underneath");
-    await touch.down(6,...await roomCube(page)); await touch.up(6);
-    await overlay.waitFor({state:"visible"});
+    assert.equal(await page.locator("html").getAttribute("data-rubik-reset-click"), "true", "the delayed click on Reset was prevented");
+    assert.equal(await page.locator("[data-room]").getAttribute("data-station"), "overview");
+    await touch.down(6, ...await roomCube(page)); await touch.up(6);
+    await overlay.waitFor({ state: "visible" });
+    assert.equal(await signature(page), state1, "touch Close preserves the moved cube");
     await overlay.getByRole("button", { name: "Close puzzle cube" }).tap();
-    await overlay.waitFor({ state:"detached" });
+    await overlay.waitFor({ state: "detached" });
+    await reset.tap();
+    await reset.waitFor({ state: "detached" });
+    await touch.down(7, ...await roomCube(page)); await touch.up(7);
+    await overlay.waitFor({ state: "visible" });
+    assert.equal(await signature(page), state0, "a deliberate fresh Reset still works");
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
