@@ -6,8 +6,8 @@ import { ContactShadows, RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import type { Quality } from "./quality";
-import { ARCADE, ARCADE_SCREEN_LOCAL, WHITEBOARD, surfaceFor, type StationId, type Vec3 } from "./stations";
-import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
+import { ARCADE, ARCADE_SCREEN_LOCAL, WHITEBOARD, WHITEBOARD_MARKER_DEPTH, WHITEBOARD_MARKER_Y, surfaceFor, type StationId, type Vec3 } from "./stations";
+import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, whiteboardPainter, woodFloor } from "./textures";
 import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, BOARD_SUPPORT, CONTROL_PANEL, DESK_SUPPORT, DESK_DETAILS, deskDetailPosition, LOUNGE, LOUNGE_LEG, POSTERS } from "./layout";
 import { RUG, type RestingPropSources } from "./physics";
 import { DiscoParty } from "./DiscoParty";
@@ -17,6 +17,7 @@ import { clickSuppressed, useRoom } from "./roomStore";
 import { spotlightStep } from "./spotlight";
 import { CoinDoor, coinDoorEnabled } from "./CoinDoor";
 import { whiteboardPose } from "./whiteboardFlip";
+import { BOARD_INKS, BOARD_MARKERS } from "./whiteboardContent";
 
 export type Fonts = { hand: string; sans: string; mono: string };
 
@@ -59,7 +60,8 @@ function useMaterials(fonts: Fonts) {
       leather: new THREE.MeshStandardMaterial({ color: "#6b3a22", roughness: 0.55, metalness: 0 }),
       ceramic: new THREE.MeshStandardMaterial({ color: "#a59a8c", roughness: 0.75 }),
       leaf: new THREE.MeshStandardMaterial({ color: "#2f5a2a", roughness: 0.6, side: THREE.DoubleSide }),
-      whiteboard: new THREE.MeshPhysicalMaterial({ map: whiteboard(fonts.hand, WHITEBOARD.w, WHITEBOARD.h), roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 }),
+      whiteboard: new THREE.MeshPhysicalMaterial({ map: whiteboard(fonts.hand), roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 }),
+      whiteboardBack: new THREE.MeshPhysicalMaterial({ map: whiteboard(fonts.hand, "back"), roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 }),
       monitor: new THREE.MeshStandardMaterial({ color: "#000", emissiveMap: monitorScreen(fonts.sans), emissive: "#fff", emissiveIntensity: 0.9, roughness: 0.42, metalness: 0, envMapIntensity: 0.4 }),
       arcadeScreen: new THREE.MeshStandardMaterial({ color: "#000", emissiveMap: arcadeScreen(fonts.mono), emissive: "#fff", emissiveIntensity: 1, roughness: 0.4, envMapIntensity: 0.4 }),
       sign: new THREE.MeshBasicMaterial({ map: neon("Dotan", PINK, `700 190px ${fonts.hand}`), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
@@ -137,7 +139,7 @@ export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, 
       <SlatWall m={m} />
       <Desk m={m} events={useStationEvents("computer", onHover, onSelect)} />
       <Arcade m={m} reduced={reduced} events={useStationEvents("arcade", onHover, onSelect)} />
-      <Whiteboard m={m} events={useStationEvents("whiteboard", onHover, onSelect)} />
+      <Whiteboard m={m} hand={fonts.hand} events={useStationEvents("whiteboard", onHover, onSelect)} />
       <Reactive kind="squash" reduced={reduced} position={LOUNGE.pos} rotation-y={LOUNGE.rotY}>
         <Lounge m={m} />
       </Reactive>
@@ -545,20 +547,34 @@ function Arcade({ m, reduced, events }: { m: Mats; reduced: boolean; events: Eve
   );
 }
 
-function Whiteboard({ m, events }: { m: Mats; events: Events }) {
+function Whiteboard({ m, hand, events }: { m: Mats; hand: string; events: Events }) {
   const { w, h } = WHITEBOARD;
   const { x, post, foot, caster } = BOARD_SUPPORT;
   const hinge = useRef<THREE.Group>(null);
-  useFrame(() => { if (hinge.current) hinge.current.rotation.x = whiteboardPose.angle; });
+  const markers = useRef<(THREE.Group | null)[]>([]);
+  const paint = useMemo(() => ({
+    front: whiteboardPainter(m.whiteboard.map!, hand, "front"),
+    back: whiteboardPainter(m.whiteboardBack.map!, hand, "back"),
+  }), [m, hand]);
+  const prev = useRef<{ strokes: ReturnType<typeof useRoom.getState>["boardStrokes"]; detail: string | null }>(null);
+  useFrame(() => {
+    if (hinge.current) hinge.current.rotation.x = whiteboardPose.angle;
+    markers.current.forEach((mesh, i) => { if (mesh) mesh.visible = whiteboardPose.marker !== BOARD_MARKERS[i].ink; });
+    const { boardStrokes } = useRoom.getState();
+    if (prev.current?.strokes !== boardStrokes) paint.front(boardStrokes, null);
+    if (prev.current?.strokes !== boardStrokes || prev.current.detail !== whiteboardPose.detail) {
+      paint.back(boardStrokes, whiteboardPose.detail);
+      prev.current = { strokes: boardStrokes, detail: whiteboardPose.detail };
+    }
+  });
   return (
     <group name="wheel-station-whiteboard" position={WHITEBOARD.pos} rotation-y={WHITEBOARD.rotY} {...events}>
-      <group ref={hinge} position-z={-0.018}>
-        <mesh material={m.whiteboard} position-z={0.018}>
+      <group name="whiteboard-hinge" ref={hinge} position-z={-0.018}>
+        <mesh name="whiteboard-front" material={m.whiteboard} position-z={0.018}>
           <planeGeometry args={[w, h]} />
         </mesh>
-        <mesh rotation-x={Math.PI} position-z={-0.018}>
+        <mesh name="whiteboard-back" material={m.whiteboardBack} rotation-x={Math.PI} position-z={-0.018}>
           <planeGeometry args={[w, h]} />
-          <meshPhysicalMaterial color="#f8f9f5" roughness={0.18} clearcoat={1} />
         </mesh>
         <RoundedBox args={[w + 0.06, h + 0.06, 0.03]} radius={0.01} smoothness={2} material={m.alu} castShadow />
       </group>
@@ -587,22 +603,22 @@ function Whiteboard({ m, events }: { m: Mats; events: Events }) {
       <mesh position={[0, -h / 2 - 0.07, 0.005]} material={m.alu} castShadow>
         <boxGeometry args={[x * 2, 0.035, 0.037]} />
       </mesh>
-      <mesh position={[0, -h / 2 - 0.04, 0.07]} material={m.alu} castShadow>
+      <mesh name="whiteboard-fixed-tray" position={[0, -h / 2 - 0.04, 0.07]} material={m.alu} castShadow>
         <boxGeometry args={[w * 0.6, 0.02, 0.08]} />
       </mesh>
-      {(["#1f4fa8", "#b3262d", "#1b1d22"] as const).map((c, i) => (
-        <group key={c} position={[-0.2 + i * 0.14, -h / 2 - 0.022, 0.07]} rotation-z={Math.PI / 2}>
+      {BOARD_MARKERS.map(({ ink, x: markerX }, i) => (
+        <group key={ink} ref={(mesh) => { markers.current[i] = mesh; }} position={[markerX, WHITEBOARD_MARKER_Y, WHITEBOARD_MARKER_DEPTH]} rotation-z={Math.PI / 2}>
           <mesh>
             <cylinderGeometry args={[0.009, 0.009, 0.095, 12]} />
             <meshStandardMaterial color="#e8e8e2" roughness={0.4} />
           </mesh>
           <mesh position-y={0.058}>
             <cylinderGeometry args={[0.010, 0.010, 0.030, 12]} />
-            <meshStandardMaterial color={c} roughness={0.4} />
+            <meshStandardMaterial color={BOARD_INKS[ink].stroke} roughness={0.4} />
           </mesh>
           <mesh position-y={-0.037}>
             <cylinderGeometry args={[0.0091, 0.0091, 0.01, 12]} />
-            <meshStandardMaterial color={c} roughness={0.4} />
+            <meshStandardMaterial color={BOARD_INKS[ink].stroke} roughness={0.4} />
           </mesh>
         </group>
       ))}

@@ -368,7 +368,6 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     const areas = [
       ["computer", '[data-room-panel] [role="tabpanel"]'],
       ["arcade", '[data-room-panel] .overflow-y-auto'],
-      ["whiteboard", '[data-room-panel] .room-board'],
     ];
     for (const [station, selector] of areas) {
       if (station !== "computer") {
@@ -376,7 +375,7 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
         await waitStation(station);
       }
       const content = page.locator(selector).first();
-      // Guarantee overflow even on desktop without changing the picker/board design.
+      // Guarantee overflow even on desktop without changing the picker design.
       await content.evaluate((element) => {
         const tall = document.createElement("div");
         tall.setAttribute("aria-hidden", "true");
@@ -411,6 +410,13 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
         assert.equal(await attr(page, "station"), "arcade", "nested content must not exit");
       }
     }
+    await page.getByRole("button", { name: /^Whiteboard:/ }).click();
+    await waitStation("whiteboard");
+    const board = page.getByLabel("Career timeline", { exact: true });
+    await board.hover();
+    await page.mouse.wheel(0, 140);
+    assert.equal(await board.evaluate((node) => node.scrollTop), 0, "the physical board does not scroll");
+    assert.equal(await attr(page, "station"), "whiteboard", "wheel on the board does not exit the station");
     await atScene(22, 325);
     await page.mouse.wheel(0, 150);
     await waitStation("overview");

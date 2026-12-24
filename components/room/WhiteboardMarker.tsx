@@ -1,25 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { cn } from "@/lib/cn";
 import { useRoom, type BoardInk, type BoardPoint, type BoardStroke } from "./roomStore";
 import { useWhiteboardFlip } from "./useWhiteboardFlip";
+import { whiteboardPose } from "./whiteboardFlip";
+import { BOARD_ART_HEIGHT, BOARD_ART_WIDTH, BOARD_ENTRIES, BOARD_INKS as INKS, BOARD_MARKERS } from "./whiteboardContent";
 
-const INKS = {
-  blue: { name: "Blue", stroke: "#204ca0" },
-  black: { name: "Black", stroke: "#202127" },
-  red: { name: "Red", stroke: "#b52535" },
-} satisfies Record<BoardInk, { name: string; stroke: string }>;
-const COLORS = ["blue", "black", "red"] as const;
-
-/** CSS px inside the scrolling content, so ink keeps its size and place when the board resizes. */
-function point(event: PointerEvent<SVGSVGElement>, board: HTMLDivElement | null): BoardPoint | null {
-  const visible = board?.getBoundingClientRect();
-  if (!visible || event.clientX < visible.left || event.clientX > visible.right || event.clientY < visible.top || event.clientY > visible.bottom) return null;
+/** Convert from the exact projected board bounds into the mesh texture's coordinates. */
+function point(event: PointerEvent<SVGSVGElement>): BoardPoint | null {
   const r = event.currentTarget.getBoundingClientRect();
-  const x = event.clientX - r.left;
-  const y = event.clientY - r.top;
-  return !r.width || !r.height || x < 0 || y < 0 || x > r.width || y > r.height ? null : [x, y];
+  const x = (event.clientX - r.left) / r.width;
+  const y = (event.clientY - r.top) / r.height;
+  return !r.width || !r.height || x < 0 || y < 0 || x > 1 || y > 1
+    ? null : [x * BOARD_ART_WIDTH, y * BOARD_ART_HEIGHT];
 }
 
 function path(stroke: BoardStroke) {
@@ -28,11 +22,9 @@ function path(stroke: BoardStroke) {
   return "M" + first.join(",") + (rest.length ? "L" + rest.map((p) => p.join(",")).join(" ") : "l.01,0");
 }
 
-type FaceContent = (face: "front" | "back", detail: string | null, openDetail: (key: string) => void) => ReactNode;
-
-export function WhiteboardMarker({ children, className }: { children: FaceContent; className: string }) {
-  const [armed, setArmed] = useState(false);
-  const [color, setColor] = useState<BoardInk>("blue");
+/** Semantic controls projected onto the one 3D board. No HTML face, chassis or tray. */
+export function WhiteboardMarker() {
+  const [held, setHeld] = useState<BoardInk | null>(null);
   const pointer = useRef<number | null>(null);
   const board = useRef<HTMLDivElement>(null);
   const ink = useRef<SVGSVGElement>(null);
@@ -44,22 +36,19 @@ export function WhiteboardMarker({ children, className }: { children: FaceConten
   const skipGripClick = useRef(false);
   const lastWheel = useRef(-Infinity);
   const inkFace = flip.side === "front" ? "front" : detail ? `detail:${detail}` : "blank";
+  const entry = flip.side === "back" && detail ? BOARD_ENTRIES.find((item) => item.key === detail) : null;
 
-  useEffect(() => {
-    if (board.current) board.current.scrollTop = 0;
-  }, [flip.side, detail]);
-
-  // Move only the overlay, independently of React's stroke history updates.
   function showMarker(p: BoardPoint | null) {
     const node = marker.current;
-    if (!node) return;
+    const plane = board.current;
+    if (!node || !plane) return;
     node.style.visibility = p ? "visible" : "hidden";
-    if (!p || !board.current) return;
-    // Flip the body inward near an edge without moving the tip.
-    const { clientWidth, scrollTop } = board.current;
-    const side = p[0] > clientWidth - 69 ? -1 : 1;
-    const up = p[1] - scrollTop < 27 ? -1 : 1;
-    node.style.transform = `translate(${p[0]}px, ${p[1] - 26}px) scale(${side}, ${up})`;
+    if (!p) return;
+    const x = p[0] / BOARD_ART_WIDTH * plane.clientWidth;
+    const y = p[1] / BOARD_ART_HEIGHT * plane.clientHeight;
+    const side = x > plane.clientWidth - 69 ? -1 : 1;
+    const up = y < 27 ? -1 : 1;
+    node.style.transform = `translate(${x}px, ${y - 26}px) scale(${side}, ${up})`;
   }
 
   function stop(pointerId?: number) {
@@ -71,9 +60,12 @@ export function WhiteboardMarker({ children, className }: { children: FaceConten
     useRoom.getState().setBoardDrawing(false);
   }
 
-  useEffect(() => () => { useRoom.getState().setBoardDrawing(false); }, []);
+  useEffect(() => () => {
+    useRoom.getState().setBoardDrawing(false);
+    whiteboardPose.detail = null;
+    whiteboardPose.marker = null;
+  }, []);
 
-  // Once a touch stroke has begun the finger must not also scroll (React's touch handlers are passive).
   useEffect(() => {
     const svg = ink.current;
     const block = (e: TouchEvent) => { if (pointer.current !== null) e.preventDefault(); };
@@ -81,76 +73,94 @@ export function WhiteboardMarker({ children, className }: { children: FaceConten
     return () => svg?.removeEventListener("touchmove", block);
   }, []);
 
-  function begin(svg: SVGSVGElement, pointerId: number, p: BoardPoint, inkColor: BoardInk) {
-    svg.setPointerCapture(pointerId);
-    pointer.current = pointerId;
-    marker.current?.setAttribute("data-writing", "");
-    useRoom.getState().beginBoardStroke(p, inkColor, inkFace);
-    showMarker(p);
+  function pick(inkColor: BoardInk) {
+    stop();
+    const next = held === inkColor ? null : inkColor;
+    whiteboardPose.marker = next;
+    setHeld(next);
   }
 
   function down(event: PointerEvent<SVGSVGElement>) {
-    if (!armed || flip.flipping || pointer.current !== null || !event.isPrimary || event.button !== 0) return;
-    const p = point(event, board.current);
+    if (!held || flip.flipping || pointer.current !== null || !event.isPrimary || event.button !== 0) return;
+    const p = point(event);
     if (!p) return;
     event.preventDefault();
     event.stopPropagation();
-    begin(event.currentTarget, event.pointerId, p, color);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pointer.current = event.pointerId;
+    marker.current?.setAttribute("data-writing", "");
+    useRoom.getState().beginBoardStroke(p, held, inkFace);
+    showMarker(p);
   }
 
   function move(event: PointerEvent<SVGSVGElement>) {
-    if (!armed || !event.isPrimary) return;
+    if (!held || flip.flipping || !event.isPrimary) return;
     if (pointer.current !== event.pointerId) {
-      if (pointer.current === null && event.pointerType !== "touch") showMarker(point(event, board.current));
+      if (pointer.current === null && event.pointerType !== "touch") showMarker(point(event));
       return;
     }
     event.stopPropagation();
-    const p = point(event, board.current);
+    const p = point(event);
     showMarker(p);
     if (p) useRoom.getState().extendBoardStroke(p);
   }
 
+  function setBoardDetail(key: string | null) {
+    whiteboardPose.detail = key;
+    setDetail(key);
+  }
+
   function manual() {
     stop();
-    if (flip.side === "front") setDetail(null);
+    if (flip.side === "front") setBoardDetail(null);
   }
 
   function openDetail(key: string) {
-    if (flip.flipping || flip.side !== "front") return;
+    if (held || flip.flipping || flip.side !== "front") return;
     stop();
-    setDetail(key);
+    setBoardDetail(key);
     flip.turn();
   }
 
   return (
-    <div className={cn("relative flex h-full w-full flex-col text-[#1b1d22]", className)} data-whiteboard-face={inkFace} data-whiteboard-moving={flip.flipping}>
-      <div className="relative min-h-0 flex-1">
-        <div ref={flip.face} className="absolute inset-0 flex overflow-hidden rounded-[0.6%] border border-[#9da4a1] bg-gradient-to-br from-[#fbfbf8] to-[#eceee9] shadow-[0_0_0_2px_#d1d7d7,0_0_0_3px_#707c7c] will-change-transform" inert={flip.flipping}>
-      <div ref={board} className={cn("room-board min-h-0 flex-1 overflow-y-auto", armed && "touch-none")} tabIndex={0} data-autofocus aria-label={flip.side === "front" ? "Career timeline" : detail ? "Career detail" : "Free drawing board"}>
-        <div className="relative min-h-full overflow-hidden px-[3%] py-[2.5%]">
-          {children(flip.side, detail, openDetail)}
-          <svg
-            ref={ink}
-            aria-hidden="true"
-            data-board-ink
-            data-cursor={armed ? "marker" : undefined}
-            className={cn("absolute inset-0 h-full w-full overflow-hidden", armed ? "touch-none cursor-none select-none" : "pointer-events-none")}
-            onPointerDown={down}
-            onPointerMove={move}
-            onPointerLeave={() => { if (pointer.current === null) showMarker(null); }}
-            onPointerUp={(e) => { stop(e.pointerId); if (armed && e.pointerType !== "touch") showMarker(point(e, board.current)); }}
-            onPointerCancel={(e) => stop(e.pointerId)}
-            onContextMenu={(e) => armed && e.preventDefault()}
-            onLostPointerCapture={(e) => stop(e.pointerId)}
-          >
-            {armed && <rect width="100%" height="100%" fill="transparent" />}
+    <div className="pointer-events-none relative h-full w-full" data-whiteboard-surface="physical" data-whiteboard-face={inkFace} data-whiteboard-moving={flip.flipping}>
+      <div ref={board} className="pointer-events-auto absolute inset-0 outline-none" tabIndex={0} data-autofocus
+        aria-label={flip.side === "front" ? "Career timeline" : detail ? "Career detail" : "Free drawing board"}
+        inert={flip.flipping}>
+        {flip.side === "front" ? BOARD_ENTRIES.map((item) => (
+          <button key={item.key} type="button" aria-label={`${item.name} (${item.years}) ${item.role}`}
+            disabled={!!held} onClick={() => openDetail(item.key)}
+            className="absolute rounded-sm outline-none enabled:hover:outline enabled:hover:outline-1 enabled:hover:outline-[#45688d] focus-visible:outline-2 focus-visible:outline-[#45688d]"
+            style={{ left: `${item.hit.x / BOARD_ART_WIDTH * 100}%`, top: `${item.hit.y / BOARD_ART_HEIGHT * 100}%`,
+              width: `${item.hit.w / BOARD_ART_WIDTH * 100}%`, height: `${item.hit.h / BOARD_ART_HEIGHT * 100}%` }} />
+        )) : entry && (
+          <article className="sr-only">
+            <h2>{entry.name}</h2>
+            <p>{entry.role} ({entry.years})</p>
+            <ul>{entry.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul>
+          </article>
+        )}
+        <svg ref={ink} aria-hidden="true" data-board-ink data-cursor={held ? "marker" : undefined}
+          viewBox={`0 0 ${BOARD_ART_WIDTH} ${BOARD_ART_HEIGHT}`} preserveAspectRatio="none"
+          className={cn("absolute inset-0 h-full w-full overflow-hidden", held ? "touch-none cursor-none select-none" : "pointer-events-none")}
+          onPointerDown={down} onPointerMove={move}
+          onPointerLeave={() => { if (pointer.current === null) showMarker(null); }}
+          onPointerUp={(e) => { stop(e.pointerId); if (held && e.pointerType !== "touch") showMarker(point(e)); }}
+          onPointerCancel={(e) => stop(e.pointerId)}
+          onContextMenu={(e) => held && e.preventDefault()}
+          onLostPointerCapture={(e) => stop(e.pointerId)}>
+          {held && <rect width="100%" height="100%" fill="transparent" />}
+          {/* Diagnostic geometry only: the visible ink is painted onto the mesh. */}
+          <g opacity={0} pointerEvents="none">
             {strokes.filter((stroke) => stroke.face === inkFace).map((stroke, i) => (
-              <path key={i} data-board-stroke d={path(stroke)} fill="none" stroke={INKS[stroke.ink].stroke} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              <path key={i} data-board-stroke d={path(stroke)} fill="none" stroke={INKS[stroke.ink].stroke} strokeWidth="4.5" />
             ))}
-          </svg>
-          {armed && (
+          </g>
+        </svg>
+
+          {held && (
             <svg ref={marker} aria-hidden="true" data-marker-in-hand viewBox="0 0 70 34" width="70" height="34"
-              style={{ visibility: "hidden", color: INKS[color].stroke, transformOrigin: "0px 26px" }}
+              style={{ visibility: "hidden", color: INKS[held].stroke, transformOrigin: "0px 26px" }}
               className="pointer-events-none absolute left-0 top-0 z-10 overflow-visible drop-shadow-[0_2px_2px_#18202e66]">
               <circle data-marker-tip cx="0" cy="26" r=".5" fill="none" />
               <g transform="rotate(-24 0 26)">
@@ -166,57 +176,39 @@ export function WhiteboardMarker({ children, className }: { children: FaceConten
               </g>
             </svg>
           )}
-        </div>
+
       </div>
-        </div>
-        {(["left", "right"] as const).map((edge) => (
-          <button key={edge} type="button" aria-label={flip.side === "front" ? `Flip whiteboard from ${edge} edge` : `Return to front from ${edge} edge`}
-            data-board-grip={edge}
-            className="group absolute top-0 bottom-0 z-20 flex w-6 touch-none items-center justify-center rounded-md outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
-            style={edge === "left" ? { left: -18 } : { right: -18 }}
-            onPointerDown={(e) => { skipGripClick.current = false; manual(); flip.down(e); }}
-            onPointerMove={flip.move}
-            onPointerUp={(e) => { skipGripClick.current = flip.up(e); }}
-            onPointerCancel={(e) => { skipGripClick.current = flip.up(e, true); }}
-            onClick={(e) => { e.stopPropagation(); if (!skipGripClick.current || e.detail === 0) { manual(); flip.turn(); } skipGripClick.current = false; }}
-            onWheel={(e) => {
-              e.stopPropagation();
-              const now = performance.now();
-              if (flip.flipping || now - lastWheel.current < 600 || Math.abs(e.deltaY) < 18) return;
-              lastWheel.current = now;
-              manual();
-              flip.turn();
-            }}>
-            <span aria-hidden className="h-9 w-1.5 rounded-full border border-[#647274]/75 bg-gradient-to-r from-[#9aa4a5] to-[#d4dbd9] shadow-sm group-hover:from-[#56768b] group-hover:to-[#c1d8e5]" />
-          </button>
-        ))}
-      </div>
-      <div data-board-fixed-tray className="relative z-10 mx-auto flex w-max max-w-full shrink-0 items-center justify-center gap-1 rounded-b-md border border-[#a7b0ac] bg-gradient-to-b from-[#edf0ed] to-[#aeb9b8] px-2 shadow-[0_3px_4px_#26323555]">
-        <div role="group" aria-label="Marker ink" className="ms-auto flex shrink-0">
-          {COLORS.map((inkColor) => (
-            <button key={inkColor} type="button" aria-label={`${INKS[inkColor].name} ink`} aria-pressed={color === inkColor}
-              title={`${INKS[inkColor].name} ink`}
-              onClick={() => { stop(); setColor(inkColor); }}
-              className="grid size-11 place-items-center rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#204ca0]">
-              <span aria-hidden className={cn("size-[18px] rounded-full shadow-sm", color === inkColor && "ring-2 ring-[#26384f] ring-offset-2 ring-offset-[#e7ebe8]")}
-                style={{ background: INKS[inkColor].stroke }} />
-            </button>
-          ))}
-        </div>
-        <button type="button" aria-label="Whiteboard marker" aria-pressed={armed}
-          data-marker-tray={armed ? "empty" : "holding"} title={armed ? "Return marker to tray" : "Pick up marker"}
-          onClick={() => { stop(); setArmed((v) => !v); }}
-          className="relative grid min-h-11 w-16 shrink-0 place-items-center rounded px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#204ca0]">
-          <span aria-hidden className={cn("h-3 w-full rounded-full border bg-black/10",
-            armed ? "border-dashed border-[#335479]" : "border-[#85908d]")}>
-            {!armed && (
-              <span className="relative block h-2.5 w-full rounded-full bg-gradient-to-b from-white to-[#dadcdd] shadow-[0_2px_3px_#26323555]">
-                <span className="absolute inset-y-0 left-0 w-4 rounded-l-full" style={{ background: INKS[color].stroke }} />
-                <span className="absolute inset-y-0 right-1 w-1 bg-[#526170]/60" />
-              </span>
-            )}
-          </span>
+      {(["left", "right"] as const).map((edge) => (
+        <button key={edge} type="button" aria-label={flip.side === "front" ? `Flip whiteboard from ${edge} edge` : `Return to front from ${edge} edge`}
+          data-board-grip={edge}
+          className="group pointer-events-auto absolute top-0 bottom-0 z-20 flex w-7 touch-none items-center justify-center rounded-md outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
+          style={edge === "left" ? { left: -14 } : { right: -14 }}
+          onPointerDown={(e) => { skipGripClick.current = false; manual(); flip.down(e); }}
+          onPointerMove={flip.move}
+          onPointerUp={(e) => { skipGripClick.current = flip.up(e); }}
+          onPointerCancel={(e) => { skipGripClick.current = flip.up(e, true); }}
+          onClick={(e) => { e.stopPropagation(); if (!skipGripClick.current || e.detail === 0) { manual(); flip.turn(); } skipGripClick.current = false; }}
+          onWheel={(e) => {
+            e.stopPropagation();
+            const now = performance.now();
+            if (flip.flipping || now - lastWheel.current < 600 || Math.abs(e.deltaY) < 18) return;
+            lastWheel.current = now;
+            manual();
+            flip.turn();
+          }}>
+          <span aria-hidden className="h-9 w-2 rounded-full bg-[#8cb0c7] opacity-0 group-hover:opacity-75 group-focus-visible:opacity-75" />
         </button>
+      ))}
+      <div data-board-fixed-tray role="group" aria-label="Physical whiteboard markers" className="pointer-events-none absolute inset-0">
+        {BOARD_MARKERS.map(({ ink: inkColor }) => (
+          <button key={inkColor} type="button"
+            aria-label={held === inkColor || (!held && inkColor === "blue") ? "Whiteboard marker" : `${INKS[inkColor].name} ink`}
+            aria-pressed={held === inkColor} data-physical-marker={inkColor} data-marker-tray={held === inkColor ? "empty" : "holding"}
+            title={held === inkColor ? `Return ${INKS[inkColor].name.toLowerCase()} marker to tray` : `Pick up ${INKS[inkColor].name.toLowerCase()} marker`}
+            onClick={() => pick(inkColor)}
+            className="pointer-events-auto absolute z-10 size-10 -translate-x-1/2 -translate-y-1/2 rounded-full outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
+            style={{ left: `var(--board-marker-${inkColor}-x)`, top: `var(--board-marker-${inkColor}-y)` }} />
+        ))}
       </div>
     </div>
   );
