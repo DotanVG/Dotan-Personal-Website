@@ -470,7 +470,9 @@ test("Clean mobile menu morphs, reveals links, and closes with Escape or a link"
 
 // The reserved utility and action slots must not jump across views or when Reset appears.
 for (const { width, height, mobile } of [
+  { width: 320, height: 568, mobile: true },
   { width: 390, height: 844, mobile: true },
+  { width: 568, height: 320, mobile: true },
   { width: 844, height: 390, mobile: true },
   { width: 1280, height: 800, mobile: false },
 ]) {
@@ -482,6 +484,21 @@ for (const { width, height, mobile } of [
       const clickMode = (name) => group().getByRole("button", { name: new RegExp("^" + name + "$", "i") }).click();
       const rects = () => Promise.all(["brand", "mode", "utility", "action"].map((key) =>
         loc(`[data-header-${key}]`).boundingBox()));
+      async function checkLayout([brand, mode, utility, action], controls) {
+        for (const box of [brand, mode, utility, action]) {
+          assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, "header stays inside viewport");
+        }
+        assert.ok(brand.x + brand.width <= mode.x, "name yields space before the action rail");
+        assert.ok(mode.x + mode.width < utility.x && utility.x + utility.width < action.x, "action slots have clear gaps");
+        for (const box of [utility, action]) {
+          assert.ok(Math.abs(box.y - mode.y) <= 1 && Math.abs(box.height - mode.height) <= 1,
+            "control slots share the mode switch centerline and height");
+        }
+        for (const control of controls) {
+          const box = await control.boundingBox();
+          assert.ok(box && box.width >= 44 && box.height >= 44, "interactive target is at least 44px square");
+        }
+      }
       function compare(before, after) {
         for (const [i, keys] of [["x","y"], ["x","y","width","height"], ["x","y","width","height"], ["x","y","width","height"]].entries()) {
           assert.ok(before[i] && after[i]);
@@ -496,6 +513,7 @@ for (const { width, height, mobile } of [
       await theme.click();
       await page.waitForFunction((old) => document.querySelector('[aria-label="Dark mode"]').getAttribute("aria-checked") !== old, previousTheme);
       const clean = await rects();
+      await checkLayout(clean, [theme, ...await group().getByRole("button").all()]);
       if (mobile) {
         const menu = page.getByRole("button", { name: "Toggle menu" });
         await menu.click();
@@ -510,6 +528,10 @@ for (const { width, height, mobile } of [
       await sound.waitFor();
       const room = await rects();
       compare(clean, room);
+      const soundSettings = page.getByRole("button", { name: "Room sound settings" });
+      await checkLayout(room, [sound, soundSettings, ...await group().getByRole("button").all()]);
+      const soundPlate = await loc("[data-room-audio-plate]").boundingBox();
+      assert.ok(soundPlate && Math.abs(soundPlate.height - room[1].height) <= 1 && Math.abs(soundPlate.y - room[1].y) <= 1);
       assert.equal(await loc("[data-room-reset]").getAttribute("data-room-reset"), "hidden");
       const priorSound = await sound.getAttribute("aria-checked");
       await sound.click();

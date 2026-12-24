@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-const surfaces = "button, [role='button'], [role='option'], [role='tab'], .room-rail, [data-room] canvas, [data-embed-player] a";
+const surfaces = "button, [role='button'], [role='option'], [role='tab'], .room-rail, [data-room], [data-embed-player] a";
 const editable = "input, textarea, select, [contenteditable]:not([contenteditable='false']), [data-allow-touch-callout]";
 
 export function TouchCalloutGuard() {
