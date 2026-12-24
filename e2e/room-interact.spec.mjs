@@ -828,7 +828,15 @@ async function releaseAboveHoop(page, touch, xOffset, id = 1) {
       return Math.abs(p[0] - xy[0]) < 20 && state.ball[1] > 1.92
         && (target ? Math.hypot(state.ball[0] + 3.14, state.ball[2] + 2.0) < .09 : state.ball[0] > -2.9);
     }, { xy: end, target: xOffset === 0 }, { timeout: 12000 });
-    await sleep(550);
+    await page.waitForFunction(({ key }) => {
+      // Let the held ball actually settle even on a slow CPU renderer.
+      const p = window.__roomHoop().ball;
+      const previous = window.__hoopTestSettle?.key === key ? window.__hoopTestSettle : null;
+      const steady = previous && p.every((axis, n) => Math.abs(axis - previous.p[n]) < .0006)
+        ? previous.steady + 1 : 0;
+      window.__hoopTestSettle = { p, steady, key };
+      return steady >= 4;
+    }, { key: String(performance.now()) }, { timeout: 18000 });
     assert.equal(await page.evaluate(() => window.__roomHoop().total), 0, "a held ball never scores");
   } finally {
     if (touch) await touch.up(id);
