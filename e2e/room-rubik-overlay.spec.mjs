@@ -169,7 +169,7 @@ test("mobile WebKit: Explore suppresses content callouts and only the cube scene
     assert.equal(await overlay.getByRole("button", { name: "Close puzzle cube" }).locator("[data-rubik-close-shine]").count(), 1);
     await overlay.getByRole("button", { name: "Close puzzle cube" }).tap();
     await overlay.waitFor({ state: "detached" });
-    assert.equal(await page.locator("[data-room] nav").evaluate(el => {
+    assert.equal(await page.getByRole("navigation", { name: "Room stations" }).evaluate(el => {
       const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
       return !el.dispatchEvent(e);
     }), true);
