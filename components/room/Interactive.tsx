@@ -435,31 +435,54 @@ function orient(s: PropSim, dt: number) {
 export type PropMats = ReturnType<typeof usePropMats>;
 export function usePropMats() {
   const mats = useMemo(() => {
-    // Basketball: seams computed per texel on the unit sphere (SphereGeometry's UV mapping), so they
-    // sit exactly on the ball: equator y=0, meridian x=0, and the two curved seams |x|=0.58.
+    // Continuous channels and pebble relief are baked in sphere space, so neither wraps visibly at the UV seam.
     const ball = document.createElement("canvas");
     ball.width = 512;
     ball.height = 256;
     const b = ball.getContext("2d")!;
     const img = b.createImageData(512, 256);
-    const meridians = Array.from({ length: 512 }, (_, px) => -Math.cos(((px + 0.5) / 512) * Math.PI * 2));
+    const relief = document.createElement("canvas");
+    relief.width = ball.width;
+    relief.height = ball.height;
+    const reliefCtx = relief.getContext("2d")!;
+    const bump = reliefCtx.createImageData(512, 256);
+    const longitude = Array.from({ length: 512 }, (_, px) => {
+      const angle = ((px + .5) / 512) * Math.PI * 2;
+      return [-Math.cos(angle), Math.sin(angle)];
+    });
+    const pebbleAxis = (n: number) => {
+      const t = n - Math.round(n);
+      return t * t;
+    };
     for (let py = 0; py < 256; py++) {
       const th = ((py + 0.5) / 256) * Math.PI;
       const sin = Math.sin(th);
       const y = Math.cos(th);
       for (let px = 0; px < 512; px++) {
-        const x = meridians[px] * sin;
-        const d = Math.min(Math.abs(y), Math.abs(x), Math.abs(Math.abs(x) - 0.58));
-        const seam = Math.min(1, Math.max(0, (0.026 - d) / 0.01));
-        const grain = 0.93 + 0.07 * ((((px * 7 + py * 13) ^ (px * py)) & 7) / 7); // pebbled leather, deterministic
+        const x = longitude[px][0] * sin, z = longitude[px][1] * sin;
+        const d = Math.min(Math.abs(y), Math.abs(x), Math.abs(Math.abs(x) - .53));
+        const seam = Math.min(1, Math.max(0, (.022 - d) / .009));
+        // Three intersecting grids give tiny rounded dimples; the bump texture keeps the leather matte and tactile.
+        const mottling = Math.sin(x * 37 + y * 31) * Math.sin(z * 49 - x * 16);
+        const pebble = Math.max(0, 1 - 2.6 * Math.min(
+          pebbleAxis(x * 49) + pebbleAxis(y * 49),
+          pebbleAxis(y * 51 + .37) + pebbleAxis(z * 51),
+          pebbleAxis(z * 53 + .17) + pebbleAxis(x * 53 + .25),
+        ));
+        const grain = .87 + .11 * pebble + .04 * mottling;
         const o = (py * 512 + px) * 4;
-        img.data[o] = (226 * grain) * (1 - seam) + 28 * seam;
-        img.data[o + 1] = (104 * grain) * (1 - seam) + 15 * seam;
-        img.data[o + 2] = (38 * grain) * (1 - seam) + 9 * seam;
+        img.data[o] = 234 * grain * (1 - seam) + 33 * seam;
+        img.data[o + 1] = 111 * grain * (1 - seam) + 22 * seam;
+        img.data[o + 2] = 45 * grain * (1 - seam) + 16 * seam;
         img.data[o + 3] = 255;
+        const height = (155 + pebble * 93) * (1 - seam) + seam * 34;
+        bump.data[o] = bump.data[o + 1] = bump.data[o + 2] = height;
+        bump.data[o + 3] = 255;
       }
     }
     b.putImageData(img, 0, 0);
+    reliefCtx.putImageData(bump, 0, 0);
+    const ballBump = new THREE.CanvasTexture(relief);
     const ballMap = new THREE.CanvasTexture(ball);
     ballMap.colorSpace = THREE.SRGBColorSpace;
     return {
@@ -467,7 +490,7 @@ export function usePropMats() {
       coffee: new THREE.MeshStandardMaterial({ color: "#2b160b", roughness: 0.2 }),
       can: new THREE.MeshStandardMaterial({ color: "#159d93", roughness: 0.3, metalness: 0.6 }),
       alu: new THREE.MeshStandardMaterial({ color: "#c9ccd1", roughness: 0.3, metalness: 1 }),
-      ball: new THREE.MeshStandardMaterial({ map: ballMap, roughness: 0.7 }),
+      ball: new THREE.MeshStandardMaterial({ map: ballMap, bumpMap: ballBump, bumpScale: .0018, roughness: .83 }),
       // Charcoal matte shell, darker controls; faint emissive keeps them legible in the dark room.
       pad: new THREE.MeshStandardMaterial({ color: "#7b879e", roughness: 0.72, emissive: "#39455d", emissiveIntensity: 0.14 }),
       padDark: new THREE.MeshStandardMaterial({ color: "#1b1d22", roughness: 0.6, emissive: "#30343c", emissiveIntensity: 0.25 }),
@@ -486,6 +509,7 @@ export function usePropMats() {
     () => () => {
       for (const m of Object.values(mats)) {
         m.map?.dispose();
+        m.bumpMap?.dispose();
         m.dispose();
       }
     },

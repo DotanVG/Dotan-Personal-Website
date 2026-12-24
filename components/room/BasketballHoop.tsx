@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { HOOP, type HoopScore } from "./basketballHoopPhysics";
 
 const COUNT = 30;
@@ -14,18 +15,31 @@ const [x, y, z] = HOOP.center;
 
 function makeNet() {
   const n = 12;
-  const rows = [0, 1, 2, 3];
+  const profile = [{ y: -.018, r: .233 }, { y: -.083, r: .215 }, { y: -.15, r: .185 }, { y: -.216, r: .148 }, { y: -.265, r: .124 }];
   const point = (i: number, row: number) => {
-    const a = (i + row * 0.5) * 2 * Math.PI / n;
-    const r = HOOP.rim - row * 0.023;
-    return [Math.cos(a) * r, -row * 0.071, mount + Math.sin(a) * r];
+    const a = (i + row * .5) * 2 * Math.PI / n;
+    return new THREE.Vector3(Math.cos(a) * profile[row].r, profile[row].y, mount + Math.sin(a) * profile[row].r);
   };
-  const verts: number[] = [];
-  for (const row of rows) for (let i = 0; i < n; i++) {
-    if (row === rows.length - 1) verts.push(...point(i, row), ...point(i + 1, row));
-    else verts.push(...point(i, row), ...point(i, row + 1), ...point(i, row), ...point(i - 1, row + 1));
+  const parts: THREE.BufferGeometry[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  function rope(start: THREE.Vector3, end: THREE.Vector3, radius: number) {
+    const delta = end.clone().sub(start);
+    const segment = new THREE.CylinderGeometry(radius, radius, delta.length(), 5, 1, true);
+    segment.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, delta.normalize()));
+    const center = start.clone().add(end).multiplyScalar(.5);
+    segment.translate(center.x, center.y, center.z);
+    parts.push(segment);
   }
-  return new Float32Array(verts);
+  for (let row = 0; row < profile.length; row++) for (let i = 0; i < n; i++) {
+    if (row === profile.length - 1) rope(point(i, row), point(i + 1, row), .0044);
+    else {
+      rope(point(i, row), point(i, row + 1), .0037);
+      rope(point(i, row), point(i - 1, row + 1), .0037);
+    }
+  }
+  const geometry = mergeGeometries(parts)!;
+  for (const part of parts) part.dispose();
+  return geometry;
 }
 
 export function BasketballHoop({ score, reduced }: { score: RefObject<HoopScore>; reduced: boolean }) {
@@ -35,6 +49,7 @@ export function BasketballHoop({ score, reduced }: { score: RefObject<HoopScore>
   const scoreFace = useRef<THREE.Mesh>(null);
   const clock = useRef({ total: -1, age: DURATION });
   const net = useMemo(makeNet, []);
+  useEffect(() => () => net.dispose(), [net]);
   const pieces = useMemo(() => ({
     object: new THREE.Object3D(),
     colors: GOLD.map(c => new THREE.Color(c)),
@@ -89,12 +104,16 @@ export function BasketballHoop({ score, reduced }: { score: RefObject<HoopScore>
       const c = pieces.canvas.getContext("2d");
       const map = display.current?.map;
       if (c && map) {
-        c.fillStyle = "#100e12"; c.fillRect(0, 0, 256, 124);
+        c.fillStyle = "#160f12"; c.fillRect(0, 0, 256, 124);
         c.textAlign = "center";
-        c.fillStyle = "#b99a79"; c.font = "bold 15px monospace";
-        c.fillText("H O O P S", 128, 28);
-        c.fillStyle = "#ffc572"; c.shadowColor = "#ea8b44"; c.shadowBlur = 10; c.font = "bold 64px monospace";
-        c.fillText(String(count).padStart(2, "0"), 128, 97, 220);
+        c.fillStyle = "#b29884"; c.font = "bold 16px sans-serif";
+        c.fillText("B A S K E T S", 128, 25);
+        c.strokeStyle = "#563523";
+        c.beginPath(); c.moveTo(28, 34); c.lineTo(228, 34); c.stroke();
+        c.font = "bold 76px monospace";
+        c.fillStyle = "#3b2525"; c.fillText("88", 128, 103);
+        c.fillStyle = "#ffd286"; c.shadowColor = "#ef8b43"; c.shadowBlur = 10;
+        c.fillText(String(count).padStart(2, "0"), 128, 103, 198);
         c.shadowBlur = 0;
         map.needsUpdate = true;
       }
@@ -124,23 +143,29 @@ export function BasketballHoop({ score, reduced }: { score: RefObject<HoopScore>
 
   return <>
     <group name="basketball-hoop-assembly" position={[HOOP.wall, y, z]} rotation-y={Math.PI / 2}>
-      {/* A compact rec-room backboard with burnt-orange rim, old-school net and LED score box. */}
-      <mesh position={[0, 0.18, 0.029]} raycast={inert}><boxGeometry args={[0.72, 0.49, 0.050]} /><meshStandardMaterial color="#25212a" roughness={0.8} /></mesh>
-      <mesh position={[0, 0.18, 0.056]} raycast={inert}><planeGeometry args={[0.66, 0.43]} /><meshStandardMaterial color="#777180" emissive="#6e6278" emissiveIntensity={0.22} roughness={0.66} /></mesh>
-      <mesh position={[0, 0.15, 0.058]} raycast={inert}><planeGeometry args={[0.35, 0.23]} /><meshBasicMaterial color="#e6d9c9" /></mesh>
-      <mesh position={[0, 0.15, 0.059]} raycast={inert}><planeGeometry args={[0.322, 0.202]} /><meshStandardMaterial color="#777180" emissive="#6e6278" emissiveIntensity={0.22} roughness={0.66} /></mesh>
-      <mesh position={[0, -0.008, (mount - HOOP.rim + 0.05) / 2]} raycast={inert}><boxGeometry args={[0.11, 0.037, mount - HOOP.rim + 0.04]} /><meshStandardMaterial color="#311d1a" roughness={0.65} /></mesh>
+      {/* Opaque, warm enamel backboard in a padded frame; bracket geometry is decorative only. */}
+      <mesh name="basketball-backboard" position={[0, .221, .095]} raycast={inert}><boxGeometry args={[.949, .557, .058]} /><meshStandardMaterial color="#352931" roughness={.59} /></mesh>
+      <mesh position={[0, .227, .125]} raycast={inert}><planeGeometry args={[.902, .506]} /><meshStandardMaterial color="#e6dac7" roughness={.57} emissive="#ad9078" emissiveIntensity={.13} /></mesh>
+      <mesh position={[0, .165, .126]} raycast={inert}><planeGeometry args={[.38, .262]} /><meshStandardMaterial color="#aa3e27" roughness={.5} emissive="#7e2219" emissiveIntensity={.17} /></mesh>
+      <mesh position={[0, .165, .127]} raycast={inert}><planeGeometry args={[.337, .22]} /><meshStandardMaterial color="#e6dac7" roughness={.57} emissive="#ad9078" emissiveIntensity={.13} /></mesh>
+      <mesh position={[0, -.027, .129]} raycast={inert}><boxGeometry args={[.157, .101, .027]} /><meshStandardMaterial color="#87331f" metalness={.33} roughness={.56} /></mesh>
+      <mesh position={[0, -.01, (mount - HOOP.rim + .142) / 2]} raycast={inert}><boxGeometry args={[.108, .032, mount - HOOP.rim - .092]} /><meshStandardMaterial color="#be4226" metalness={.29} roughness={.47} /></mesh>
+      <mesh position={[0, -.049, .166]} rotation-x={-.55} raycast={inert}><boxGeometry args={[.089, .081, .024]} /><meshStandardMaterial color="#7e2a20" metalness={.33} roughness={.48} /></mesh>
       <mesh name="basketball-hoop-rim" position={[0, 0, mount]} rotation-x={-Math.PI / 2} raycast={inert}>
         <torusGeometry args={[HOOP.rim, HOOP.wire, 8, 36]} />
-        <meshStandardMaterial color="#ed7640" emissive="#ee5b24" emissiveIntensity={0.28} metalness={0.29} roughness={0.42} />
+        <meshStandardMaterial color="#e54b26" emissive="#9e2f1a" emissiveIntensity={.18} metalness={.24} roughness={.43} />
       </mesh>
-      <lineSegments raycast={inert}>
-        <bufferGeometry><bufferAttribute attach="attributes-position" args={[net, 3]} /></bufferGeometry>
-        <lineBasicMaterial color="#dfcdc0" transparent opacity={0.88} />
-      </lineSegments>
-      <group position={[0.56, 0.28, 0.028]}>
-        <mesh raycast={inert}><boxGeometry args={[0.30, 0.164, 0.052]} /><meshStandardMaterial color="#483532" roughness={0.8} /></mesh>
-        <mesh name="basketball-hoop-score" ref={scoreFace} position={[0, 0, 0.0263]} raycast={inert}><planeGeometry args={[0.273, 0.132]} /><meshBasicMaterial ref={display} toneMapped={false} color="#ffffff" /></mesh>
+      <mesh name="basketball-hoop-net" geometry={net} raycast={inert}>
+        <meshStandardMaterial color="#eee1c8" emissive="#a2937a" emissiveIntensity={.25} roughness={.96} />
+      </mesh>
+      {/* The wall bracket raises the display above the board and brings it forward into the portrait-safe view. */}
+      <group position={[.55, .64, .33]}>
+        <mesh position={[0, 0, -.166]} raycast={inert}><boxGeometry args={[.175, .112, .33]} /><meshStandardMaterial color="#292029" roughness={.7} /></mesh>
+        <group rotation-y={-.31}>
+          <mesh raycast={inert}><boxGeometry args={[.429, .231, .085]} /><meshStandardMaterial color="#49352f" metalness={.25} roughness={.55} /></mesh>
+          <mesh position={[0, 0, .044]} raycast={inert}><planeGeometry args={[.402, .204]} /><meshBasicMaterial color="#3d2824" /></mesh>
+          <mesh name="basketball-hoop-score" ref={scoreFace} position={[0, 0, .045]} raycast={inert}><planeGeometry args={[.376, .181]} /><meshBasicMaterial ref={display} toneMapped={false} color="#ffffff" /></mesh>
+        </group>
       </group>
     </group>
     <instancedMesh ref={tray} name="basketball-hoop-sparks" args={[undefined, undefined, COUNT]} raycast={inert} frustumCulled={false}>

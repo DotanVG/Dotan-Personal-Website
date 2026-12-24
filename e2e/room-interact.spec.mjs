@@ -841,6 +841,9 @@ test("basketball miss does not count; mouse can score and Reset clears the wall 
   try {
     await openRoom(page);
     assert.ok((await at(page, "basketball-hoop-rim"))[0] < (await at(page, "wheel-station-arcade"))[0]);
+    const score = await at(page, "basketball-hoop-score");
+    const rim = await at(page, "basketball-hoop-rim");
+    assert.ok(score[1] < rim[1] - 52, "wall display clears the rim and backboard");
     await releaseAboveHoop(page, null, 64);
     await page.waitForFunction(() => window.__roomHoop().ball[1] < 1);
     assert.equal(await page.evaluate(() => window.__roomHoop().total), 0);
@@ -873,7 +876,7 @@ test("portrait touch reveals the wall hoop and makes a basket with a brief spark
     await page.waitForFunction((x) => {
       const rim = window.__roomScreenOf("basketball-hoop-rim");
       const score = window.__roomScreenOf("basketball-hoop-score");
-      return rim[0] > x + 20 && rim[0] > 24 && score[0] > 15 && score[0] < innerWidth - 15;
+      return rim[0] > x + 20 && rim[0] > 24 && score[0] > 24 && score[0] < innerWidth - 24 && score[1] < rim[1] - 45;
     }, before[0], { timeout: 15000 });
     await releaseAboveHoop(page, touch, 0, 42);
     await page.waitForFunction(() => window.__roomHoop().total === 1 && window.__roomHoop().sparks > 0);
