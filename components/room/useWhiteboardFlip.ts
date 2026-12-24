@@ -1,14 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { whiteboardFace, whiteboardPose, whiteboardReadableAngle, whiteboardStop } from "./whiteboardFlip";
+import { whiteboardFace, whiteboardPose, whiteboardStop } from "./whiteboardFlip";
 
 type Grip = { pointer: number; origin: number; current: number; start: number; lastAt: number; speed: number };
 
 export function useWhiteboardFlip(resetAt: number) {
   const [side, setSide] = useState<"front" | "back">("front");
   const [flipping, setFlipping] = useState(false);
-  const face = useRef<HTMLDivElement>(null);
   const angle = useRef(0);
   const sideRef = useRef<"front" | "back">("front");
   const grip = useRef<Grip | null>(null);
@@ -17,8 +16,6 @@ export function useWhiteboardFlip(resetAt: number) {
   function render(next: number) {
     angle.current = next;
     whiteboardPose.angle = next;
-    const readable = whiteboardReadableAngle(next);
-    if (face.current) face.current.style.transform = Math.abs(readable) < 0.0001 ? "none" : `perspective(950px) rotateX(${-readable}rad)`;
     const visible = whiteboardFace(next);
     if (visible !== sideRef.current) {
       sideRef.current = visible;
@@ -113,5 +110,5 @@ export function useWhiteboardFlip(resetAt: number) {
     setFlipping(false);
   }, [resetAt]);
 
-  return { side, flipping, face, turn, down, move, up };
+  return { side, flipping, turn, down, move, up };
 }

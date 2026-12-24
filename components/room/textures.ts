@@ -1,11 +1,10 @@
 // Procedural canvas textures: no downloaded art, everything drawn once at load.
 import * as THREE from "three";
-import { education } from "@/content/education";
-import { experience } from "@/content/experience";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import { extendedRoomRosterEnabled } from "@/content/poseidon-stage";
 import { roomPickerGames, roomDeskProjects } from "./games";
-import { whiteboardCompanyLabel } from "./whiteboardFlip";
+import { BOARD_ART_HEIGHT, BOARD_ART_WIDTH, BOARD_COLUMNS, BOARD_ENTRIES, BOARD_INKS } from "./whiteboardContent";
+import type { BoardStroke } from "./roomStore";
 
 function canvas(w: number, h: number) {
   const c = document.createElement("canvas");
@@ -115,37 +114,108 @@ function fitText(g: CanvasRenderingContext2D, text: string, x: number, y: number
   g.fillText(text, x, y);
 }
 
-export function whiteboard(hand: string, w: number, h: number) {
-  const [c, g] = canvas(1200, Math.round((1200 * h) / w));
+export function whiteboard(hand: string, side: "front" | "back" = "front") {
+  const [c, g] = canvas(BOARD_ART_WIDTH, BOARD_ART_HEIGHT);
+  drawWhiteboardBase(c, g, hand, side);
+  return tex(c);
+}
+
+function drawWhiteboardBase(c: HTMLCanvasElement, g: CanvasRenderingContext2D, hand: string, side: "front" | "back", detail: string | null = null) {
   const grad = g.createLinearGradient(0, 0, c.width, c.height);
   grad.addColorStop(0, "#fbfbf8");
   grad.addColorStop(1, "#e9eae6");
   g.fillStyle = grad;
   g.fillRect(0, 0, c.width, c.height);
-  // Ghosts of erased marker.
+  if (side === "back") {
+    const entry = BOARD_ENTRIES.find((item) => item.key === detail);
+    if (!entry) return;
+    g.fillStyle = "#1f4fa8";
+    fitText(g, entry.name, 62, 92, 1076, "700", 68, hand);
+    g.fillRect(64, 110, 390, 4);
+    fitText(g, entry.role, 64, 160, 1074, "700", 43, hand);
+    g.fillStyle = "#b3262d";
+    fitText(g, entry.years, 64, 203, 1074, "500", 36, hand);
+    g.fillStyle = "#1b1d22";
+    // A fixed board, not a scrolling modal: wrap prose at the actual surface edge.
+    let lines: { text: string; first: boolean }[] = [];
+    let fontSize = 37;
+    for (; fontSize >= 24; fontSize -= 1) {
+      g.font = `500 ${fontSize}px ${hand}`;
+      lines = [];
+      for (const bullet of entry.bullets) {
+        let line = "";
+        let first = true;
+        for (const word of bullet.split(/\s+/)) {
+          if (line && g.measureText(`${line} ${word}`).width > 1000) {
+            lines.push({ text: line, first });
+            first = false;
+            line = word;
+          } else line = line ? `${line} ${word}` : word;
+        }
+        if (line) lines.push({ text: line, first });
+      }
+      if (lines.length * (fontSize + 8) <= 418) break;
+    }
+    g.font = `500 ${fontSize}px ${hand}`;
+    lines.forEach((line, i) => {
+      const y = 248 + i * (fontSize + 8);
+      if (line.first) g.fillText("•", 64, y);
+      g.fillText(line.text, 103, y);
+    });
+    return;
+  }
+  // Keep the same in-room timeline art even when the camera approaches it.
   g.strokeStyle = "rgba(90,110,140,0.06)";
   g.lineWidth = 26;
   g.beginPath();
   g.moveTo(80, 560);
   g.bezierCurveTo(400, 520, 700, 610, 1100, 540);
   g.stroke();
-  const col = (title: string, x: number, rows: { a: string; b: string }[]) => {
+  for (const { title, x, items } of BOARD_COLUMNS) {
     g.fillStyle = "#1f4fa8";
     g.font = `700 54px ${hand}`;
     g.fillText(title, x, 78);
     g.fillRect(x, 92, title.length * 22, 4);
-    rows.forEach((row, i) => {
+    items.forEach((entry, i) => {
       const y = 160 + i * 116;
       g.fillStyle = "#1b1d22";
-      fitText(g, `• ${row.a}`, x, y, 520, "700", 40, hand);
+      fitText(g, `• ${entry.name}`, x, y, 520, "700", 40, hand);
       g.fillStyle = "#b3262d";
       g.font = `500 32px ${hand}`;
-      g.fillText(row.b, x + 34, y + 42);
+      g.fillText(entry.years, x + 34, y + 42);
     });
+  }
+}
+
+/** The permanent board meshes receive the ink; the input layer doesn't paint a second board. */
+export function whiteboardPainter(texture: THREE.Texture, hand: string, side: "front" | "back") {
+  const image = texture.image as HTMLCanvasElement;
+  const g = image.getContext("2d")!;
+  const [base, bg] = canvas(image.width, image.height);
+  bg.drawImage(image, 0, 0);
+  let oldDetail: string | null = null;
+  return (strokes: readonly BoardStroke[], detail: string | null) => {
+    if (side === "back" && oldDetail !== detail) {
+      drawWhiteboardBase(base, bg, hand, side, detail);
+      oldDetail = detail;
+    }
+    g.drawImage(base, 0, 0);
+    const face = side === "front" ? "front" : detail ? `detail:${detail}` : "blank";
+    g.lineCap = g.lineJoin = "round";
+    g.lineWidth = 4.5;
+    for (const stroke of strokes) {
+      if (stroke.face !== face) continue;
+      const [start, ...points] = stroke.points;
+      if (!start) continue;
+      g.strokeStyle = BOARD_INKS[stroke.ink].stroke;
+      g.beginPath();
+      g.moveTo(start[0], start[1]);
+      if (!points.length) g.lineTo(start[0] + 0.01, start[1]);
+      for (const [x, y] of points) g.lineTo(x, y);
+      g.stroke();
+    }
+    texture.needsUpdate = true;
   };
-  col("Experience", 50, experience.map((e) => ({ a: whiteboardCompanyLabel(e.company), b: `${e.start} – ${e.end}` })));
-  col("Education", 640, education.map((e) => ({ a: e.school, b: `${e.start === e.end ? e.start : `${e.start} – ${e.end}`}` })));
-  return tex(c);
 }
 
 /**

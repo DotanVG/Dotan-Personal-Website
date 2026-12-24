@@ -67,13 +67,38 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     await page.keyboard.press("Enter");
     const board = page.locator('[data-room-panel="whiteboard"]');
     await board.waitFor();
-    for (const text of ["Zota", "Ness Technologies", "HackerU Pro", "ORT College, Rehovot"]) {
-      assert.ok(await board.getByText(text, { exact: false }).first().isVisible(), text);
+    const surface = board.locator('[data-whiteboard-surface="physical"]');
+    const timeline = board.getByLabel("Career timeline", { exact: true });
+    await timeline.waitFor({ state: "visible" });
+    const stations = timeline.getByRole("button");
+    // The words are drawn on the physical front face, but each row remains a named action.
+    for (const name of [/^Zota \(/, /^Ness Technologies \(/, /^HackerU Pro \(/, /^ORT College, Rehovot \(/, /^Kenomy \(/, /^Electra Megason \(/]) {
+      await timeline.getByRole("button", { name }).waitFor({ state: "visible" });
     }
-    for (const company of [/^Kenomy \(/, /^Electra Megason \(/]) {
-      assert.ok(await board.getByRole("button", { name: company }).isVisible(), `clean company label: ${company}`);
+    const labels = await stations.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
+    assert.ok(labels.length >= 6, "the physical timeline exposes the career entries");
+    assert.equal(new Set(labels).size, labels.length, "each entry is addressable on its own");
+    let bulletCount = 0;
+    for (const label of labels) {
+      const name = label.split(" (")[0];
+      await timeline.getByRole("button", { name: label, exact: true }).focus();
+      await page.keyboard.press("Enter");
+      await surface.and(board.locator('[data-whiteboard-face^="detail:"][data-whiteboard-moving="false"]')).waitFor();
+      const card = board.getByRole("article", { name, exact: true });
+      const heading = card.getByRole("heading", { name, level: 2, exact: true });
+      assert.equal(await heading.textContent(), name);
+      await page.waitForFunction(() => document.activeElement?.tagName === "ARTICLE");
+      assert.ok(await card.evaluate((el) => el === document.activeElement), "focus follows keyboard activation to accessible detail");
+      const bullets = await card.locator("ul > li").count();
+      assert.ok(bullets > 0, "entry details group their bullets under the card heading");
+      bulletCount += bullets;
+
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Return to front from left edge");
+      await page.keyboard.press("Enter");
+      await surface.and(board.locator('[data-whiteboard-face="front"][data-whiteboard-moving="false"]')).waitFor();
     }
-    assert.ok((await board.locator("li li").count()) >= 20, "bullets are nested under each entry");
+    assert.ok(bulletCount >= 20, "the detail side retains the full career bullet content");
     await page.keyboard.press("Escape");
     await settled(page, "overview");
 

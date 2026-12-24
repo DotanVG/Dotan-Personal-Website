@@ -17,8 +17,6 @@ import { ArcadePickerControls } from "./ArcadePickerControls";
 import { EMBED_CHROME_PX, GAME_ASPECT } from "./stations";
 import { cabinetTileSelection, focusSelectedCabinetTile, movePicker, pickerStep, type PickerDirection } from "./arcadePicker";
 import { useRoom } from "./roomStore";
-import { WhiteboardMarker } from "./WhiteboardMarker";
-import { whiteboardCompanyLabel } from "./whiteboardFlip";
 import githubCard from "./GitHubCard.module.css";
 
 const cabinetCaption = "shrink-0 text-center text-[clamp(11px,2.4cqw,20px)] font-bold uppercase tracking-[0.3em] text-[#3ae8ff] [text-shadow:0_0_12px_#3ae8ff]";
@@ -496,56 +494,5 @@ function LinkedInApp() {
         </ul>
       </div>
     </article>
-  );
-}
-
-export function WhiteboardPanel({ className }: { className: string }) {
-  const sections = [
-    { title: "Experience", items: experience.map((e) => ({ key: `experience:${e.slug}`, head: whiteboardCompanyLabel(e.company), sub: e.role, when: years(e.start, e.end), bullets: e.bullets })) },
-    { title: "Education", items: education.map((e) => ({ key: `education:${e.slug}`, head: e.school, sub: e.degree, when: years(e.start, e.end), bullets: e.bullets })) },
-  ];
-  return (
-    <WhiteboardMarker className={className}>
-      {(side, detail, openDetail) => {
-        if (side === "back") {
-          const entry = detail ? sections.flatMap((section) => section.items).find((item) => item.key === detail) : null;
-          if (!entry) return null;
-          return (
-            <article className="mx-auto max-w-[39em] px-[4%] py-[3%]">
-              <h2 className="text-[2em] font-bold leading-none text-[#1f4fa8]">{entry.head}</h2>
-              <p className="mt-2 text-[1.18em] leading-tight text-[#1f4fa8]">{entry.sub} <span className="text-[#b3262d]">({entry.when})</span></p>
-              <ul className="mt-4 list-[circle] space-y-2 pl-[1.5em] text-[1.08em] font-medium leading-snug">
-                {entry.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}
-              </ul>
-            </article>
-          );
-        }
-        return (
-          <div className="room-board-cols">
-            {sections.map((section) => (
-              <section key={section.title} className="mb-4">
-                <h2 className="text-[1.9em] font-bold leading-none text-[#1f4fa8] underline decoration-[#1f4fa8]/60 decoration-2 underline-offset-[6px]">{section.title}</h2>
-                <ul className="mt-3 space-y-3">
-                  {section.items.map((item) => (
-                    <li key={item.key} className="break-inside-avoid-column">
-                      <button type="button" onClick={() => openDetail(item.key)}
-                        className="group block rounded-sm text-left hover:text-[#1f4fa8] focus-visible:outline-2 focus-visible:outline-[#204ca0]">
-                        <span className="block text-[1.3em] font-bold leading-tight group-hover:underline">
-                          {item.head} <span className="font-medium text-[#b3262d]">({item.when})</span>
-                        </span>
-                        <span className="block text-[1.1em] font-medium leading-tight text-[#1f4fa8]">{item.sub}</span>
-                      </button>
-                      <ul className="mt-1 list-[circle] space-y-0.5 pl-[1.6em] text-[1em] font-medium leading-snug">
-                        {item.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}
-                      </ul>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-        );
-      }}
-    </WhiteboardMarker>
   );
 }

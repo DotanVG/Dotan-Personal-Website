@@ -4,7 +4,7 @@ import { launch, realErrors, sleep, touchSession } from "./lib.mjs";
 import { openRoom, drag, attr, reset } from "./room-interaction-helpers.mjs";
 
 async function readyBoardBox(page) {
-  // React mounts the panel before Three has projected it on the next frame.
+  // Controls mount one frame before the real surface projection is known.
   await page.waitForSelector('[data-room][data-station="whiteboard"][data-settled="true"]');
   await page.waitForFunction(() => {
     const r = document.querySelector('[data-room-panel="whiteboard"] [aria-label="Career timeline"]')?.getBoundingClientRect();
@@ -42,7 +42,7 @@ test("whiteboard marker stays visible while drawing, keeps three ink colors, and
     await marker.waitFor({ state: "visible" });
     const r = await readyBoardBox(page);
     phase("board ready");
-    const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
+    const [x, y] = [Math.round(r.x + r.width * .50), Math.round(r.y + r.height / 3)];
     await page.mouse.click(x, y);
     assert.equal(await strokes.count(), 0, "regular board click does not draw");
     await marker.click();
@@ -52,7 +52,7 @@ test("whiteboard marker stays visible while drawing, keeps three ink colors, and
     assert.match(await strokes.first().getAttribute("d"), /^M.+L/);
     assert.equal(await strokes.first().getAttribute("stroke"), "#204ca0");
     phase("blue mouse stroke");
-    const black = page.getByRole("button", { name: "Black ink" });
+    const black = page.locator('button[data-physical-marker="black"]');
     await black.click();
     assert.equal(await black.getAttribute("aria-pressed"), "true");
     assert.equal(await marker.getAttribute("aria-pressed"), "true", "switch ink without returning the marker");
@@ -67,7 +67,7 @@ test("whiteboard marker stays visible while drawing, keeps three ink colors, and
     await page.mouse.up();
     assert.equal(await strokes.nth(1).getAttribute("stroke"), "#202127");
     phase("black marker tracking and stroke");
-    const red = page.getByRole("button", { name: "Red ink" });
+    const red = page.locator('button[data-physical-marker="red"]');
     await red.click();
     assert.equal(await red.getAttribute("aria-pressed"), "true");
     const cdp = await page.context().newCDPSession(page);
@@ -118,18 +118,18 @@ test("whiteboard ink keeps its size and place when the board resizes", { timeout
     await drag(page, [Math.round(r.x + r.width / 4), Math.round(r.y + r.height / 4)], [120, 60], { steps: 6 });
     const stroke = page.locator("[data-board-stroke]");
     await stroke.waitFor({ state: "attached" });
-    // The stroke's size and its offset from the board's content corner, in CSS px.
+    // The ink belongs to the board coordinates, so it scales with the physical surface.
     const measure = () => page.evaluate(() => {
       const path = document.querySelector("[data-board-stroke]").getBoundingClientRect();
       const svg = document.querySelector("[data-board-ink]").getBoundingClientRect();
-      return { d: document.querySelector("[data-board-stroke]").getAttribute("d"), w: path.width, h: path.height, x: path.left - svg.left, y: path.top - svg.top, boardW: svg.width };
+      return { d: document.querySelector("[data-board-stroke]").getAttribute("d"), w: path.width, h: path.height, x: path.left - svg.left, y: path.top - svg.top, boardW: svg.width, boardH: svg.height };
     });
     const before = await measure();
     await page.setViewportSize({ width: 1000, height: 700 });
     await page.waitForFunction((w) => Math.abs(document.querySelector("[data-board-ink]").getBoundingClientRect().width - w) > 20, before.boardW, { timeout: 15000 });
     const after = await measure();
     assert.equal(after.d, before.d, "the stored stroke does not change");
-    for (const k of ["w", "h", "x", "y"]) assert.ok(Math.abs(after[k] - before[k]) < 1.5, k + " stays put: " + before[k] + " -> " + after[k]);
+    for (const [k, axis] of [["w", "boardW"], ["h", "boardH"], ["x", "boardW"], ["y", "boardH"]]) assert.ok(Math.abs(after[k] / after[axis] - before[k] / before[axis]) < .01, k + " stays put on the physical board");
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
@@ -147,7 +147,7 @@ test("whiteboard marker draws without a hold and wiggles only behind the tip", {
     assert.equal(await marker.getAttribute("data-marker-tray"), "empty");
     const board = page.getByLabel("Career timeline", { exact: true });
     const r = await readyBoardBox(page);
-    const [x, y] = [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 3)];
+    const [x, y] = [Math.round(r.x + r.width * .50), Math.round(r.y + r.height / 3)];
     const before = await board.evaluate((node) => node.scrollTop);
     const t = await touchSession(page);
     await t.down(1, x, y);
@@ -184,7 +184,7 @@ test("whiteboard marker draws without a hold and wiggles only behind the tip", {
   }
 });
 
-test("quick swipes draw with the marker picked up and scroll only after returning it", { timeout: 240000 }, async () => {
+test("quick swipes draw only with a held marker and never scroll a physical board", { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
     await openRoom(page);
@@ -194,7 +194,7 @@ test("quick swipes draw with the marker picked up and scroll only after returnin
     assert.equal(await marker.getAttribute("data-marker-tray"), "empty");
     const board = page.getByLabel("Career timeline", { exact: true });
     const r = await readyBoardBox(page);
-    assert.ok(await board.evaluate((node) => node.scrollHeight > node.clientHeight + 100), "the board is taller than its frame");
+    assert.ok(await board.evaluate((node) => node.scrollHeight <= node.clientHeight + 1), "there is no scrolling replacement panel");
     const x = Math.round(r.x + r.width / 2);
     const y = Math.round(r.y + r.height * 0.8);
     const t = await touchSession(page);
@@ -212,7 +212,7 @@ test("quick swipes draw with the marker picked up and scroll only after returnin
     assert.match(await stroke.getAttribute("d"), /^M.+L/, "a quick swipe draws a continuous stroke");
     await marker.tap();
     await swipe(2);
-    await page.waitForFunction(() => document.querySelector('[aria-label="Career timeline"]').scrollTop > 40, null, { timeout: 5000 });
+    assert.equal(await board.evaluate((node) => node.scrollTop), 0, "the physical board does not scroll after the marker is parked");
     assert.equal(await stroke.count(), 1, "a swipe with the marker parked does not add ink");
     assert.equal(await marker.getAttribute("data-marker-tray"), "holding");
     assert.equal(await attr(page, "station"), "whiteboard");
@@ -257,14 +257,14 @@ async function withInkBoard(context, exercise) {
 
 test("whiteboard keeps front and career detail ink separate across keyboard flips", { timeout: 240000 }, (context) =>
   withInkBoard(context, async ({ page, board, tray, stroke, grip, electra, draw, step }) => {
-    const position = await tray.boundingBox();
+    const position = await tray.locator('[data-physical-marker="blue"]').boundingBox();
     const frontInk = await draw("Career timeline");
     await electra.click();
     await page.getByRole("heading", { name: "Electra Megason", exact: true }).waitFor();
     assert.match(await board.getAttribute("data-whiteboard-face"), /^detail:/);
     assert.equal(await stroke.count(), 0);
     await draw("Career detail");
-    assert.deepEqual(await tray.boundingBox(), position, "marker tray does not flip with the board");
+    assert.deepEqual(await tray.locator('[data-physical-marker="blue"]').boundingBox(), position, "marker tray does not flip with the board");
     await grip.press("Enter");
     assert.equal(await board.getAttribute("data-whiteboard-face"), "front");
     assert.equal(await stroke.getAttribute("d"), frontInk);
@@ -306,7 +306,7 @@ test("whiteboard touch edge fling settles on a face with its tray upright", { ti
     const board = page.locator("[data-whiteboard-face]");
     const grip = page.locator('[data-board-grip="right"]');
     const tray = page.locator("[data-board-fixed-tray]");
-    const base = await tray.boundingBox();
+    const base = await tray.locator('[data-physical-marker="blue"]').boundingBox();
     const r = await grip.boundingBox();
     assert.ok(r);
     const t = await touchSession(page);
@@ -319,8 +319,56 @@ test("whiteboard touch edge fling settles on a face with its tray upright", { ti
     await t.up(1);
     await page.waitForFunction(() => document.querySelector("[data-whiteboard-face]")?.getAttribute("data-whiteboard-moving") === "false");
     assert.match(await board.getAttribute("data-whiteboard-face"), /^(front|blank)$/);
-    assert.deepEqual(await tray.boundingBox(), base);
+    assert.deepEqual(await tray.locator('[data-physical-marker="blue"]').boundingBox(), base);
     assert.equal(await grip.evaluate((node) => getComputedStyle(node.parentElement.firstElementChild).transform), "none");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("whiteboard close-up keeps the same scene mesh and paints ink on that mesh", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.waitForFunction(() => window.__roomWhiteboard?.());
+    const physical = () => page.evaluate(() => window.__roomWhiteboard());
+    const initial = await physical();
+    const rim = await page.evaluate(() => window.__roomScreenOf("whiteboard-hinge"));
+    assert.ok(rim, "the board physically exists before entering");
+    await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
+    const r = await readyBoardBox(page);
+    const front = page.getByLabel("Career timeline", { exact: true });
+    assert.equal(await front.evaluate((node) => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)");
+    assert.equal(await page.locator('[data-whiteboard-surface="physical"]').count(), 1);
+    const entered = await physical();
+    assert.equal(entered.hinge, initial.hinge, "camera focus did not swap boards");
+    assert.equal(entered.frontVersion, initial.frontVersion, "camera focus did not replace the timeline texture");
+    const box = await page.locator('button[data-physical-marker="blue"]').boundingBox();
+    assert.ok(box && box.x >= 0 && box.y + box.height < 844, "the real projected marker is reachable");
+
+    await page.getByRole("button", { name: "Whiteboard marker" }).tap();
+    const t = await touchSession(page);
+    const x = Math.round(r.x + r.width * .5);
+    const y = Math.round(r.y + r.height * .5);
+    await t.down(17, x, y);
+    await t.move(17, x + 35, y + 18);
+    await t.up(17);
+    await page.waitForFunction((version) => window.__roomWhiteboard().frontVersion > version, entered.frontVersion);
+    assert.equal(await page.locator('[data-board-stroke]').count(), 1);
+    await page.getByRole("button", { name: "Whiteboard marker" }).tap();
+
+    const grip = page.getByRole("button", { name: "Flip whiteboard from right edge" });
+    const gripBox = await grip.boundingBox();
+    assert.ok(gripBox && gripBox.x >= 0 && gripBox.x + gripBox.width <= 390, "grip stays inside the phone viewport");
+    const beforeScroll = await page.evaluate(() => window.scrollX);
+    await grip.tap();
+    await page.waitForFunction(() => Math.cos(window.__roomWhiteboard().angle) < -.999);
+    assert.equal(await page.getByLabel("Free drawing board", { exact: true }).count(), 1);
+    assert.equal(await page.locator("[data-board-stroke]").count(), 0);
+    assert.equal((await physical()).hinge, initial.hinge);
+    assert.equal(await page.evaluate(() => window.scrollX), beforeScroll, "flipping never pans the page horizontally");
+    assert.deepEqual(await page.locator('button[data-physical-marker="blue"]').boundingBox(), box);
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();
