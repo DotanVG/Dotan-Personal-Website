@@ -27,6 +27,8 @@ export function WhiteboardMarker() {
   const [held, setHeld] = useState<BoardInk | null>(null);
   const pointer = useRef<number | null>(null);
   const board = useRef<HTMLDivElement>(null);
+  const detailCard = useRef<HTMLElement>(null);
+  const focusDetail = useRef(false);
   const ink = useRef<SVGSVGElement>(null);
   const marker = useRef<SVGSVGElement>(null);
   const strokes = useRoom((s) => s.boardStrokes);
@@ -115,12 +117,19 @@ export function WhiteboardMarker() {
     if (flip.side === "front") setBoardDetail(null);
   }
 
-  function openDetail(key: string) {
+  function openDetail(key: string, keyboard: boolean) {
     if (held || flip.flipping || flip.side !== "front") return;
     stop();
+    focusDetail.current = keyboard;
     setBoardDetail(key);
     flip.turn();
   }
+
+  useEffect(() => {
+    if (!entry || flip.flipping || !focusDetail.current) return;
+    focusDetail.current = false;
+    detailCard.current?.focus({ preventScroll: true });
+  }, [entry, flip.flipping]);
 
   return (
     <div className="pointer-events-none relative h-full w-full" data-whiteboard-surface="physical" data-whiteboard-face={inkFace} data-whiteboard-moving={flip.flipping}>
@@ -129,12 +138,12 @@ export function WhiteboardMarker() {
         inert={flip.flipping}>
         {flip.side === "front" ? BOARD_ENTRIES.map((item) => (
           <button key={item.key} type="button" aria-label={`${item.name} (${item.years}) ${item.role}`}
-            disabled={!!held} onClick={() => openDetail(item.key)}
+            disabled={!!held} onClick={(event) => openDetail(item.key, event.detail === 0)}
             className="absolute rounded-sm outline-none enabled:hover:outline enabled:hover:outline-1 enabled:hover:outline-[#45688d] focus-visible:outline-2 focus-visible:outline-[#45688d]"
             style={{ left: `${item.hit.x / BOARD_ART_WIDTH * 100}%`, top: `${item.hit.y / BOARD_ART_HEIGHT * 100}%`,
               width: `${item.hit.w / BOARD_ART_WIDTH * 100}%`, height: `${item.hit.h / BOARD_ART_HEIGHT * 100}%` }} />
         )) : entry && (
-          <article className="sr-only">
+          <article ref={detailCard} tabIndex={-1} aria-label={entry.name} className="sr-only">
             <h2>{entry.name}</h2>
             <p>{entry.role} ({entry.years})</p>
             <ul>{entry.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul>
