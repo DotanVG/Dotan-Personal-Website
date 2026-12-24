@@ -17,7 +17,6 @@ import { ArcadePickerControls } from "./ArcadePickerControls";
 import { EMBED_CHROME_PX, GAME_ASPECT } from "./stations";
 import { cabinetTileSelection, focusSelectedCabinetTile, movePicker, pickerStep, type PickerDirection } from "./arcadePicker";
 import { useRoom } from "./roomStore";
-import { WhiteboardMarker } from "./WhiteboardMarker";
 import githubCard from "./GitHubCard.module.css";
 
 const cabinetCaption = "shrink-0 text-center text-[clamp(11px,2.4cqw,20px)] font-bold uppercase tracking-[0.3em] text-[#3ae8ff] [text-shadow:0_0_12px_#3ae8ff]";
@@ -495,38 +494,5 @@ function LinkedInApp() {
         </ul>
       </div>
     </article>
-  );
-}
-
-export function WhiteboardPanel({ className }: { className: string }) {
-  const sections = [
-    { title: "Experience", items: experience.map((e) => ({ key: e.slug, head: e.company, sub: e.role, when: years(e.start, e.end), bullets: e.bullets })) },
-    { title: "Education", items: education.map((e) => ({ key: e.slug, head: e.school, sub: e.degree, when: years(e.start, e.end), bullets: e.bullets })) },
-  ];
-  return (
-    <WhiteboardMarker className={className}>
-      <div className="room-board-cols">
-        {sections.map((s) => (
-          <section key={s.title} className="mb-4">
-            <h2 className="text-[1.9em] font-bold leading-none text-[#1f4fa8] underline decoration-[#1f4fa8]/60 decoration-2 underline-offset-[6px]">{s.title}</h2>
-            <ul className="mt-3 space-y-3">
-              {s.items.map((it) => (
-                <li key={it.key} className="break-inside-avoid-column">
-                  <p className="text-[1.3em] font-bold leading-tight">
-                    {it.head} <span className="font-medium text-[#b3262d]">({it.when})</span>
-                  </p>
-                  <p className="text-[1.1em] font-medium leading-tight text-[#1f4fa8]">{it.sub}</p>
-                  <ul className="mt-1 list-[circle] space-y-0.5 pl-[1.6em] text-[1em] font-medium leading-snug">
-                    {it.bullets.map((b) => (
-                      <li key={b}>{b}</li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
-    </WhiteboardMarker>
   );
 }

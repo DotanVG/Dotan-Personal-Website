@@ -20,7 +20,9 @@ import type { Game } from "./games";
 import { LAMPS } from "./layout";
 import { initialTravel, roomTravel } from "./room-travel";
 import { RoomGlass, RoomGlassFollow } from "./RoomGlass";
-import { FOV, OVERVIEW_MAX_ZOOM, OVERVIEW_WIDEST_ZOOM, STATIONS, STATION_LABEL, cabinetGutterLayout, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragPitch, dragYaw, fitGameFrame, overviewPitchBounds, overviewYawLimit, panelRect, pinchZoom, poseFor, type StationId } from "./stations";
+import { RoomAttentionSweep } from "./RoomAttentionSweep";
+import { FOV, OVERVIEW_MAX_ZOOM, OVERVIEW_WIDEST_ZOOM, STATIONS, STATION_LABEL, cabinetGutterLayout, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragPitch, dragYaw, fitGameFrame, overviewPitchBounds, overviewYawLimit, panelRect, pinchZoom, poseFor, whiteboardToWorld, WHITEBOARD_MARKER_DEPTH, WHITEBOARD_MARKER_Y, type StationId } from "./stations";
+import { BOARD_ERASER_X, BOARD_MARKERS } from "./whiteboardContent";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { pickerControls } from "./arcadePicker";
@@ -41,7 +43,7 @@ const loadPanels = () => import("./Panels");
 const ArcadePanel = dynamic(() => loadPanels().then((m) => m.ArcadePanel), { ssr: false });
 const ComputerPanel = dynamic(() => loadPanels().then((m) => m.ComputerPanel), { ssr: false });
 const EmbedPlayer = dynamic(() => loadPanels().then((m) => m.EmbedPlayer), { ssr: false });
-const WhiteboardPanel = dynamic(() => loadPanels().then((m) => m.WhiteboardPanel), { ssr: false });
+const WhiteboardMarker = dynamic(() => import("./WhiteboardMarker").then((m) => m.WhiteboardMarker), { ssr: false });
 const RubikOverlay = dynamic(() => import("./RubikOverlay").then((m) => m.RubikOverlay), { ssr: false });
 
 function webglAvailable(): boolean {
@@ -365,11 +367,31 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       if (playControls && useRoom.getState().arcadeGutters) useRoom.setState({ arcadeGutters: false });
     };
   }, [panel, playControls]);
+  // The projection still runs at full precision, but do not send the same
+  // layout values through CSSOM every rendered frame once the cabinet settles.
+  const arcadeStyles = useRef<{ element: HTMLElement; values: Map<string, string> } | null>(null);
   useFrame(({ camera, size }) => {
     const el = panel.current;
-    if (!el || !station) return;
+    if (!el || !station) {
+      arcadeStyles.current = null;
+      return;
+    }
+    if (station !== "arcade") arcadeStyles.current = null;
+    const writeArcade = (key: string, value: string) => {
+      if (arcadeStyles.current?.element !== el) arcadeStyles.current = { element: el, values: new Map() };
+      // The visibility effect above can clear this flag during game swaps.
+      // Read the actual property so the next rendered frame can restore it.
+      if (key === "--cabinet-play-visible") {
+        if (el.style.getPropertyValue(key) !== value) el.style.setProperty(key, value);
+        return;
+      }
+      const { values } = arcadeStyles.current;
+      if (values.get(key) === value) return;
+      values.set(key, value);
+      el.style.setProperty(key, value);
+    };
     // Keep non-computer stations on their established projection cadence.
-    if (station === "computer") camera.updateMatrixWorld();
+    if (station === "computer" || station === "whiteboard") camera.updateMatrixWorld();
     const s = surfaceFor(station, size.width, size.height);
     const n = new THREE.Vector3(...s.normal);
     const up = new THREE.Vector3(...s.up);
@@ -380,6 +402,23 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       const px = ((corner.x + 1) / 2) * size.width;
       const py = ((1 - corner.y) / 2) * size.height;
       x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+    }
+    // The whiteboard stays on its actual scene plane, including on narrow phones.
+    // A clamped/fitted DOM panel here would detach the controls from the physical board.
+    if (station === "whiteboard") {
+      el.style.width = `${x1 - x0}px`;
+      el.style.height = `${y1 - y0}px`;
+      el.style.transform = `translate(${x0}px, ${y0}px)`;
+      // Avoid creating horizontal page overflow with the edge grips on narrow phones.
+      const edgeReach = (space: number) => `${-Math.max(0, Math.min(14, Math.floor(space) - 1))}px`;
+      el.style.setProperty("--board-grip-left", edgeReach(x0));
+      el.style.setProperty("--board-grip-right", edgeReach(size.width - x1));
+      for (const { ink, x } of [...BOARD_MARKERS, { ink: "eraser", x: BOARD_ERASER_X }]) {
+        corner.set(...whiteboardToWorld([x, WHITEBOARD_MARKER_Y, WHITEBOARD_MARKER_DEPTH])).project(camera);
+        el.style.setProperty(`--board-marker-${ink}-x`, `${(corner.x + 1) / 2 * size.width - x0}px`);
+        el.style.setProperty(`--board-marker-${ink}-y`, `${(1 - corner.y) / 2 * size.height - y0}px`);
+      }
+      return;
     }
     // Keep it usable on screens where the surface frames very small (tall phones).
     const raw = panelRect(x0, y0, x1, y1, size.width, size.height, station === "arcade");
@@ -396,14 +435,14 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
     if (game) {
       // Compute both frames even while picking. CSS switches them in the same
       // commit as the iframe, rather than painting it in the old picker shell.
-      el.style.setProperty("--arcade-left", `${screen.left}px`);
-      el.style.setProperty("--arcade-layout-width", `${screen.width}px`);
-      el.style.setProperty("--arcade-game-left", `${game.left}px`);
-      el.style.setProperty("--arcade-game-width", `${game.width}px`);
-      el.style.setProperty("--arcade-picker-top", `${screen.top}px`);
-      el.style.setProperty("--arcade-picker-height", `${screen.height}px`);
-      el.style.setProperty("--arcade-game-top", `${game.top}px`);
-      el.style.setProperty("--arcade-game-height", `${game.height}px`);
+      writeArcade("--arcade-left", `${screen.left}px`);
+      writeArcade("--arcade-layout-width", `${screen.width}px`);
+      writeArcade("--arcade-game-left", `${game.left}px`);
+      writeArcade("--arcade-game-width", `${game.width}px`);
+      writeArcade("--arcade-picker-top", `${screen.top}px`);
+      writeArcade("--arcade-picker-height", `${screen.height}px`);
+      writeArcade("--arcade-game-top", `${game.top}px`);
+      writeArcade("--arcade-game-height", `${game.height}px`);
       // The cabinet glass is in front of the recessed CRT and its side trim,
       // but still behind the deck's raised joystick and buttons.
       alignScreenAperture(aperture.current, camera, size, s, rectQuad(embedded ? el.getBoundingClientRect() : screen), embedded && size.height < 500 && size.width > size.height ? 0.085 : 0.06);
@@ -422,10 +461,11 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       // Native touch targets move with the cabinet hardware, rather than floating in the screen.
       const gutter = playControls ? cabinetGutterLayout(r, size.width, size.height) : null;
       if (useRoom.getState().arcadeGutters !== Boolean(gutter)) useRoom.setState({ arcadeGutters: Boolean(gutter) });
-      el.dataset.cabinetPlacement = gutter ? "side" : "deck";
-      el.style.setProperty("--cabinet-side-stick", gutter ? `${gutter.stick}px` : "52px");
-      el.style.setProperty("--cabinet-side-button", gutter ? `${gutter.button}px` : "44px");
-      el.style.setProperty("--cabinet-side-opacity", gutter ? "1" : "0");
+      const placement = gutter ? "side" : "deck";
+      if (el.dataset.cabinetPlacement !== placement) el.dataset.cabinetPlacement = placement;
+      writeArcade("--cabinet-side-stick", gutter ? `${gutter.stick}px` : "52px");
+      writeArcade("--cabinet-side-button", gutter ? `${gutter.button}px` : "44px");
+      writeArcade("--cabinet-side-opacity", gutter ? "1" : "0");
       let previousX = 0;
       let minGap = 44;
       for (let i = 0; i < pickerControls.length; i++) {
@@ -435,11 +475,11 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
         const y = gutter?.points[i][1] ?? (playControls ? Math.max(projectedY, r.height + (i === 0 ? 27 : 23)) : projectedY);
         if (i > 1) minGap = Math.min(minGap, Math.abs(x - previousX));
         previousX = x;
-        el.style.setProperty(`--cabinet-x-${i}`, `${x}px`);
-        el.style.setProperty(`--cabinet-y-${i}`, `${y}px`);
+        writeArcade(`--cabinet-x-${i}`, `${x}px`);
+        writeArcade(`--cabinet-y-${i}`, `${y}px`);
       }
-      el.style.setProperty("--cabinet-button-size", `${gutter?.button ?? minGap}px`);
-      el.style.setProperty(playControls ? "--cabinet-play-visible" : "--cabinet-controls-visible", "visible");
+      writeArcade("--cabinet-button-size", `${gutter?.button ?? minGap}px`);
+      writeArcade(playControls ? "--cabinet-play-visible" : "--cabinet-controls-visible", "visible");
     }
   });
   return station === "arcade" ? <ScreenAperture mesh={aperture} /> : null;
@@ -1098,57 +1138,6 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
   const discoActive = useRoom((s) => s.brokenLamps.length === LAMPS.length);
   // Outline glow on hover or keyboard focus, but not around a station that is already open.
   const resetShown = changed && !showPanel;
-  const resetShine = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const element = resetShine.current;
-    if (!element || !resetShown || reduced) return;
-    let timer: number | undefined;
-    let animation: Animation | undefined;
-
-    function shine() {
-      if (document.hidden || useRoom.getState().dragging || !element?.animate) return;
-      animation?.cancel();
-      animation = element.animate(
-        [
-          { transform: "translateX(-100%)", opacity: 0 },
-          { opacity: 0.85, offset: 0.28 },
-          { opacity: 0.85, offset: 0.68 },
-          { transform: "translateX(100%)", opacity: 0 },
-        ],
-        { duration: 520, easing: "ease-out" },
-      );
-    }
-
-    function schedule() {
-      window.clearTimeout(timer);
-      if (document.hidden) {
-        animation?.cancel();
-        return;
-      }
-      timer = window.setTimeout(() => {
-        shine();
-        schedule();
-      }, 5000 + Math.random() * 10000);
-    }
-
-    function firstShine() {
-      if (!document.hidden && useRoom.getState().dragging) {
-        timer = window.setTimeout(firstShine, 150);
-        return;
-      }
-      shine();
-      schedule();
-    }
-
-    // Let the button fade in, and wait for a held prop to be released.
-    if (!document.hidden) timer = window.setTimeout(firstShine, 110);
-    document.addEventListener("visibilitychange", schedule);
-    return () => {
-      window.clearTimeout(timer);
-      animation?.cancel();
-      document.removeEventListener("visibilitychange", schedule);
-    };
-  }, [resetShown, reduced]);
   const glow = !dragging && hovered && !(open && station === hovered) ? hovered : null;
 
   const headerObscuresStation = station !== null;
@@ -1158,6 +1147,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
       className="fixed inset-0 z-10 h-dvh w-full select-none overflow-hidden bg-[#0b0908] text-white"
       ref={roomRoot}
       data-room
+      data-room-dragging={dragging || undefined}
       data-station={station ?? "overview"}
       data-open={open ? "true" : "false"}
       data-settled={settled ? "true" : "false"}
@@ -1241,10 +1231,10 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
           aria-label={STATION_LABEL[station]}
           tabIndex={-1}
           inert={!!scrubStation}
-          className={cn("absolute left-0 top-0 z-20 outline-none", scrubStation && "invisible", !reduced && "animate-[room-panel-in_.35s_ease-out_both]")}
+          className={cn("pointer-events-none absolute left-0 top-0 z-20 outline-none", scrubStation && "invisible")}
           style={{ width: 0, height: 0 }}
         >
-          <WhiteboardPanel className={hand.className} />
+          <WhiteboardMarker />
         </div>
       )}
 
@@ -1323,15 +1313,7 @@ function RoomExperience({ fonts }: { fonts: Fonts }) {
                     )}
                   >
                     <RoomGlass />
-                    {resetShown && !reduced && (
-                      <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-full motion-reduce:hidden">
-                        <span
-                          ref={resetShine}
-                          data-room-reset-shine=""
-                          className="absolute inset-0 bg-[linear-gradient(125deg,transparent_32%,rgba(195,226,255,0.48)_48%,rgba(255,255,255,0.65)_53%,transparent_66%)] opacity-0"
-                        />
-                      </span>
-                    )}
+                    {resetShown && !reduced && <RoomAttentionSweep target="reset" />}
                     <svg aria-hidden viewBox="0 0 24 24" className={cn("size-5", resetShown && !reduced && "relative")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M3 12a9 9 0 1 0 3-6.7" />
                       <path d="M3 4v5h5" />
@@ -1437,7 +1419,7 @@ function DebugProbe() {
   useEffect(() => {
     if (process.env.MINI_DEBUG !== "1") return;
     const v = new THREE.Vector3();
-    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomRubikParticles?: () => { count: number; landed: number } | null; __roomRubikMotion?: () => { angle: number; velocity: number; trail: number; pull: number } | null; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
+    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomWhiteboard?: () => { hinge: string; angle: number; frontVersion: number; backVersion: number } | null; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomRubikParticles?: () => { count: number; landed: number } | null; __roomRubikMotion?: () => { angle: number; velocity: number; trail: number; pull: number } | null; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
     w.__roomScreenOf = (name) => {
       const o = scene.getObjectByName(name);
       if (!o) return null;
@@ -1445,6 +1427,11 @@ function DebugProbe() {
       return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height];
     };
     w.__roomArcade = () => useRoom.getState().arcade;
+    w.__roomWhiteboard = () => {
+      const hinge = scene.getObjectByName("whiteboard-hinge");
+      const version = (face: string) => (scene.getObjectByName(face) as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshPhysicalMaterial> | undefined)?.material.map?.version ?? 0;
+      return hinge ? { hinge: hinge.uuid, angle: hinge.rotation.x, frontVersion: version("whiteboard-front"), backVersion: version("whiteboard-back") } : null;
+    };
     w.__roomDiscoMotion = () => {
       const party = scene.getObjectByName("disco-party");
       const spin = party?.getObjectByName("disco-spin");
@@ -1497,7 +1484,7 @@ function DebugProbe() {
       return pool && { scale: pool.scale.x, opacity: pool.material.opacity, exposure: gl.toneMappingExposure, rim: rim?.visible,
         beam: beam?.visible ? beam.material.uniforms.strength.value : 0, anchor: anchor?.getWorldPosition(v).toArray(), fixture: fixture?.getWorldPosition(v).toArray() };
     };
-    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomDiscoMotion; delete w.__roomRubikParticles; delete w.__roomRubikMotion; delete w.__roomLighting; delete w.__roomScreenDepth; };
+    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomWhiteboard; delete w.__roomDiscoMotion; delete w.__roomRubikParticles; delete w.__roomRubikMotion; delete w.__roomLighting; delete w.__roomScreenDepth; };
   }, [camera, gl, invalidate, scene, size]);
   return null;
 }

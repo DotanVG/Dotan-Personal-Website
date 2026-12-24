@@ -1,20 +1,22 @@
 "use client";
 
 import { create } from "zustand";
+import { eraseBoardInk } from "./boardEraser";
 import { CoinDrop } from "./coinDrop";
 import { IDLE, type ArcadeInput } from "./arcadeInput";
 import { initialRubikMoves, appendRubikMove, isRubikSolved, type RubikMove } from "./rubik";
 
 export type BoardPoint = readonly [number, number];
 export type BoardInk = "blue" | "black" | "red";
-export type BoardStroke = { readonly ink: BoardInk; readonly points: readonly BoardPoint[] };
+export type BoardStroke = { readonly face: string; readonly ink: BoardInk; readonly points: readonly BoardPoint[] };
 
 type RoomState = {
   boardStrokes: readonly BoardStroke[];
   boardDrawing: boolean;
   setBoardDrawing: (drawing: boolean) => void;
-  beginBoardStroke: (point: BoardPoint, ink: BoardInk) => void;
+  beginBoardStroke: (point: BoardPoint, ink: BoardInk, face?: string) => void;
   extendBoardStroke: (point: BoardPoint) => void;
+  eraseBoardAt: (point: BoardPoint, face: string, from?: BoardPoint) => void;
   /** Objects that differ from the initial room (moved props, torn or swinging lamps). */
   changed: Record<string, true>;
   brokenLamps: readonly string[];
@@ -48,6 +50,11 @@ type RoomState = {
   setArcade: (a: ArcadeInput) => void;
 };
 
+function keepRecentFaceStrokes(strokes: readonly BoardStroke[], face: string) {
+  let count = 0;
+  return [...strokes].reverse().filter((stroke) => stroke.face !== face || ++count < 128).reverse();
+}
+
 export const useRoom = create<RoomState>((set, get) => ({
   changed: {},
   brokenLamps: [],
@@ -67,11 +74,24 @@ export const useRoom = create<RoomState>((set, get) => ({
   boardStrokes: [],
   boardDrawing: false,
   setBoardDrawing: (boardDrawing) => set({ boardDrawing }),
-  beginBoardStroke: (point, ink) => set((state) => ({
+  beginBoardStroke: (point, ink, face = "front") => set((state) => ({
     boardDrawing: true,
-    boardStrokes: [...state.boardStrokes.slice(-127), { ink, points: [point] }],
+    boardStrokes: [...keepRecentFaceStrokes(state.boardStrokes, face), { face, ink, points: [point] }],
     changed: { ...state.changed, whiteboardInk: true },
   })),
+  eraseBoardAt: (point, face, from = point) => {
+    const state = get();
+    const dx = point[0] - from[0], dy = point[1] - from[1];
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 12));
+    let boardStrokes = state.boardStrokes;
+    for (let i = 1; i <= steps; i++) {
+      boardStrokes = eraseBoardInk(boardStrokes, face, [from[0] + dx * i / steps, from[1] + dy * i / steps]);
+    }
+    if (boardStrokes === state.boardStrokes) return;
+    const changed = { ...state.changed };
+    if (!boardStrokes.length) delete changed.whiteboardInk;
+    set({ boardStrokes, changed });
+  },
   extendBoardStroke: (point) => {
     const { boardDrawing, boardStrokes } = get();
     const stroke = boardStrokes.at(-1);

@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import {
   isRubikSolved, rubikCubies, rubikSwipeMove,
   type RubikMove, type RubikOrbit, type RubikVector,
 } from "./rubik";
+import { RoomAttentionSweep } from "./RoomAttentionSweep";
 import styles from "./RubikOverlay.module.css";
 
 type Props = {
@@ -54,6 +55,24 @@ const keyMoves: Record<string, RubikMove> = {
   E: { axis: "y", layer: 0, direction: 1 },
   S: { axis: "z", layer: 0, direction: -1 },
 };
+
+// A touch release can dismiss the overlay before the browser dispatches its
+// trailing click. Keep that one interaction from reaching the room underneath.
+function guardCloseReleaseClick(x: number, y: number) {
+  const remove = () => {
+    window.removeEventListener("click", swallow, true);
+    window.removeEventListener("pointerdown", remove, true);
+    window.clearTimeout(timer);
+  };
+  const swallow = (event: MouseEvent) => {
+    if (Math.hypot(event.clientX - x, event.clientY - y) > 12) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  const timer = window.setTimeout(remove, 500);
+  window.addEventListener("click", swallow, true);
+  window.addEventListener("pointerdown", remove, { capture: true, once: true });
+}
 
 export function RubikOverlay({ moves, onMove, onClose, reducedMotion = false }: Props) {
   const [orbit, setOrbit] = useState<RubikOrbit>(initialOrbit);
@@ -109,6 +128,7 @@ export function RubikOverlay({ moves, onMove, onClose, reducedMotion = false }: 
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12 ||
         event.clientX < rect.left || event.clientX > rect.right ||
         event.clientY < rect.top || event.clientY > rect.bottom) return;
+    guardCloseReleaseClick(event.clientX, event.clientY);
     close();
   }
   function cancelClose(event: ReactPointerEvent<HTMLButtonElement>) {
@@ -144,6 +164,19 @@ export function RubikOverlay({ moves, onMove, onClose, reducedMotion = false }: 
   }, [close, startTurn]);
 
   useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
+
+  useLayoutEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    // iOS browser pull-to-refresh can take a vertical move before Pointer Events
+    // own it. Cancel only touch moves on the cube's gesture surface, not room
+    // scroll panels, button taps, or any browser UI outside the page.
+    const keepGestureInScene = (event: TouchEvent) => {
+      if (event.cancelable) event.preventDefault();
+    };
+    scene.addEventListener("touchmove", keepGestureInScene, { passive: false });
+    return () => scene.removeEventListener("touchmove", keepGestureInScene);
+  }, []);
 
   function begin(event: ReactPointerEvent<HTMLDivElement>) {
     if (!event.isPrimary || event.button !== 0 || active.current) return;
@@ -183,6 +216,7 @@ export function RubikOverlay({ moves, onMove, onClose, reducedMotion = false }: 
       data-rubik-moves={moves.length} onContextMenu={event => event.preventDefault()}>
       <button ref={closeRef} className={styles.close} aria-label="Close puzzle cube" type="button" onClick={close}
         onPointerDown={beginClose} onPointerUp={endClose} onPointerCancel={cancelClose} onLostPointerCapture={cancelClose}>
+        {!reducedMotion && <RoomAttentionSweep target="rubik-close" />}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
       <div ref={sceneRef} className={styles.scene} data-rubik-orbit={orbit.pitch + "," + orbit.yaw}

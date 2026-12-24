@@ -8,14 +8,12 @@ import { Contact } from "@/components/clean/Contact";
 import { Footer } from "@/components/clean/Footer";
 import { ModeRouter } from "@/components/mode/ModeRouter";
 import { ScrollProgress } from "@/components/ui/ScrollProgress";
-import { Cursor } from "@/components/ui/Cursor";
 import { BlobBackdrop } from "@/components/clean/BlobBackdrop";
 
 export default function Page() {
   return (
     <>
       <ScrollProgress />
-      <Cursor />
       <ModeRouter
         cleanContent={
           <>

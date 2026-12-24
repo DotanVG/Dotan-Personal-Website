@@ -40,11 +40,14 @@
     padding-bottom: var(--dv-bubble-pad, 0px);
   }
 
-  /* Hide the native cursor on desktop — replaced by the custom Cursor component */
-  @media (min-width: 768px) {
-    *, *::before, *::after {
+  /* Clean's decorative cursor is opt-in only while the real mouse is in the page.
+     Explore keeps the system cursor: room dragging/hover hints must be native. */
+  [data-site-cursor] { visibility: hidden; }
+  @media (min-width: 768px) and (hover: hover) and (pointer: fine) and (forced-colors: none) {
+    html[data-clean-cursor] *, html[data-clean-cursor] *::before, html[data-clean-cursor] *::after {
       cursor: none !important;
     }
+    html[data-clean-cursor] [data-site-cursor] { visibility: visible; }
   }
 
   html,
@@ -154,16 +157,24 @@
 
 /* 3D room (Explore mode) controls: dark glass, large hit targets, visible focus. */
 @layer components {
+  /* The fixed Explore room has no document scrolling to chain into.
+     Keep nested panel scrolling and leave Clean's document untouched. */
+  html:has([data-room]), html:has([data-room]) body {
+    overscroll-behavior-y: none;
+  }
+
   /* WebKit's touch callout is separate from the DOM contextmenu event.
      Keep normal page text and editable fields selectable. No touch-action
      change here: the existing controls keep their pan/zoom rules. */
   @media (any-pointer: coarse) {
-    :is(button, [role="button"], [role="option"], [role="tab"], .room-rail, [data-room] canvas, [data-embed-player] a):not([data-allow-touch-callout]) {
+    :is(button, [role="button"], [role="option"], [role="tab"], .room-rail, [data-embed-player] a):not([data-allow-touch-callout]),
+    [data-room],
+    [data-room] :where(*):not(:is(input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-allow-touch-callout], [data-allow-touch-callout] *, [contenteditable]:not([contenteditable="false"]) *)) {
       -webkit-touch-callout: none;
       -webkit-user-select: none;
       user-select: none;
     }
-    :is(button, [role="button"], [role="option"], [role="tab"], .room-rail) img {
+    :is(button, [role="button"], [role="option"], [role="tab"], .room-rail, [data-room]) img {
       -webkit-user-drag: none;
     }
   }
@@ -422,10 +433,9 @@
     column-gap: 3em;
   }
 }
-/* The tip of the picked-up marker replaces the decorative desktop cursor on the board. */
-body:has([data-board-ink][data-cursor="marker"]:hover) [data-site-cursor] {
-  visibility: hidden;
-}
+/* Native drag feedback follows the grab lifetime, not whichever mesh happens
+   to be under the pointer while the held object catches up to it. */
+[data-room-dragging="true"] canvas { cursor: grabbing !important; }
 
 /* The front and nib stay fixed; only the back flexes during a stroke. */
 [data-marker-tail] { transform-origin: 36px 26px; transform-box: view-box; }

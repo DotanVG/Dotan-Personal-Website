@@ -40,6 +40,14 @@ export const ARCADE_CONTROLS_BELOW = 0.16;
 /** Freestanding whiteboard in the right-back corner, mirroring the cabinet. */
 export const WHITEBOARD = { pos: [2.3, 1.45, -1.95] as Vec3, rotY: -0.6, w: 2.1, h: 1.2 };
 
+export const WHITEBOARD_MARKER_Y = -WHITEBOARD.h / 2 - 0.022;
+export const WHITEBOARD_MARKER_DEPTH = 0.07;
+export function whiteboardToWorld([x, y, z]: Vec3): Vec3 {
+  const sin = Math.sin(WHITEBOARD.rotY);
+  const cos = Math.cos(WHITEBOARD.rotY);
+  return [WHITEBOARD.pos[0] + x * cos + z * sin, WHITEBOARD.pos[1] + y, WHITEBOARD.pos[2] - x * sin + z * cos];
+}
+
 export const SURFACES: Record<StationId, Surface> = {
   arcade: {
     center: arcadeToWorld(ARCADE_SCREEN_LOCAL.center),
@@ -56,6 +64,7 @@ export const SURFACES: Record<StationId, Surface> = {
     up: [0, 1, 0],
     w: WHITEBOARD.w,
     h: WHITEBOARD.h,
+    below: 0.15,
   },
 };
 

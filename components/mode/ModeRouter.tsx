@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { useApp } from "@/lib/store";
 import { LoadingScreen } from "@/components/room/LoadingScreen";
 import { MiniDotan } from "@/components/clean/MiniDotan";
+import { Cursor } from "@/components/ui/Cursor";
 
 const RoomScene = dynamic(
   () => import("@/components/room/RoomScene"),
@@ -43,6 +44,7 @@ export function ModeRouter({ cleanContent }: { cleanContent: ReactNode }) {
   // (nested presence in the clean tree), which stranded in-page mode switches.
   return mode === "clean" ? (
     <>
+      {hydrated && <Cursor />}
       {hydrated && <MiniDotan />}
       <motion.div
         key="clean"
