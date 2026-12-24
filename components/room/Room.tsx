@@ -17,6 +17,7 @@ import { clickSuppressed, useRoom } from "./roomStore";
 import { spotlightStep } from "./spotlight";
 import { CoinDoor, coinDoorEnabled } from "./CoinDoor";
 import { whiteboardPose } from "./whiteboardFlip";
+import { setRoomCursor } from "./roomCursor";
 import { BOARD_INKS, BOARD_MARKERS } from "./whiteboardContent";
 
 export type Fonts = { hand: string; sans: string; mono: string };
@@ -103,9 +104,10 @@ export function Room({ quality, fonts, reduced, touch, hovered, focus, onHover, 
 
   useEffect(() => {
     if (dragging) return;
-    document.body.style.cursor = hovered ? "pointer" : "";
+    if (hovered) setRoomCursor("pointer");
+    else setRoomCursor("", "pointer");
     return () => {
-      if (document.body.style.cursor === "pointer") document.body.style.cursor = "";
+      setRoomCursor("", "pointer");
     };
   }, [hovered, dragging]);
 

@@ -608,3 +608,44 @@ test("room sound unlocks on gesture, plays contact audio, and respects mute", { 
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
 });
+
+test("Explore uses native desktop pointer and grab feedback while Clean keeps its optional decoration", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const canvas = room(page).locator("canvas").first();
+    const style = () => canvas.evaluate(el => getComputedStyle(el).cursor);
+    assert.notEqual(await style(), "none", "native cursor is not suppressed in Man Cave");
+    assert.equal(await page.locator("[data-site-cursor]").count(), 0, "no animated mouse follower can add latency in the 3D scene");
+    await page.waitForFunction(() => typeof window.__roomScreenOf === "function", null, { timeout: 15000 });
+    const at = (key) => page.evaluate(name => window.__roomScreenOf(name), key);
+    const monitor = await at("computer-monitor-face");
+    assert.ok(monitor, "uses the actual projected computer mesh");
+    await page.mouse.move(...monitor);
+    await page.waitForFunction(() => document.querySelector("[data-room] canvas").style.cursor === "pointer", null, { timeout: 15000 });
+
+    const ball = await at("ball");
+    assert.ok(ball, "uses the actual projected basketball");
+    await page.mouse.move(...ball);
+    await page.waitForFunction(() => document.querySelector("[data-room] canvas").style.cursor === "grab", null, { timeout: 15000 });
+    await page.mouse.down();
+    await page.mouse.move(ball[0] + 36, ball[1] - 12, { steps: 4 });
+    await page.waitForFunction(() => document.querySelector("[data-room] canvas").style.cursor === "grabbing", null, { timeout: 15000 });
+    assert.equal(await style(), "grabbing");
+    assert.equal(await page.locator("body").evaluate(el => el.style.cursor), "", "mesh hover or grab never changes the cursor outside the room canvas");
+    await page.mouse.up();
+
+    await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+    const decoration = page.locator("[data-site-cursor]");
+    await decoration.waitFor({ state: "attached" });
+    await page.mouse.move(720, 210);
+    await decoration.waitFor({ state: "visible" });
+    assert.equal(await page.locator("html").getAttribute("data-clean-cursor"), "");
+    await page.emulateMedia({ forcedColors: "active" });
+    await decoration.waitFor({ state: "hidden" });
+    assert.notEqual(await page.locator("main").evaluate(el => getComputedStyle(el).cursor), "none", "forced colors retain the OS cursor");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});

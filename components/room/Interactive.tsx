@@ -14,6 +14,7 @@ import { claimPointer, clickSuppressed, releaseClaim, suppressClick, useRoom } f
 import { glowSprite } from "./textures";
 import { spotlightStep } from "./spotlight";
 import { roomAudio } from "./audioManager";
+import { setRoomCursor as setCursor } from "./roomCursor";
 import { lavaWax, stepWax } from "./lava";
 import { waxMaterial, updateWaxMaterial } from "./waxMaterial";
 import { RoomRubik, RubikRoomConfetti, RubikRoomTrail } from "./RoomRubik";
@@ -34,7 +35,6 @@ const v2 = new THREE.Vector3();
 const q1 = new THREE.Quaternion();
 const e1 = new THREE.Euler();
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
-const setCursor = (c: string) => (document.body.style.cursor = c);
 
 type DragHandlers = {
   /** The pointer moved past the tap threshold: this is a drag. */
