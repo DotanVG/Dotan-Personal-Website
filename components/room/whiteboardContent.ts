@@ -11,6 +11,7 @@ export const BOARD_INKS = {
   black: { name: "Black", stroke: "#202127" },
 } satisfies Record<BoardInk, { name: string; stroke: string }>;
 
+export const BOARD_ERASER_X = 0.57;
 export const BOARD_MARKERS = (["blue", "red", "black"] as const).map((ink, i) => ({ ink, x: (i - 1) * 0.28 }));
 
 export const BOARD_COLUMNS = [

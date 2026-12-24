@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import { eraseBoardInk } from "./boardEraser";
 import { CoinDrop } from "./coinDrop";
 import { IDLE, type ArcadeInput } from "./arcadeInput";
 import { initialRubikMoves, appendRubikMove, isRubikSolved, type RubikMove } from "./rubik";
@@ -15,6 +16,7 @@ type RoomState = {
   setBoardDrawing: (drawing: boolean) => void;
   beginBoardStroke: (point: BoardPoint, ink: BoardInk, face?: string) => void;
   extendBoardStroke: (point: BoardPoint) => void;
+  eraseBoardAt: (point: BoardPoint, face: string, from?: BoardPoint) => void;
   /** Objects that differ from the initial room (moved props, torn or swinging lamps). */
   changed: Record<string, true>;
   brokenLamps: readonly string[];
@@ -77,6 +79,19 @@ export const useRoom = create<RoomState>((set, get) => ({
     boardStrokes: [...keepRecentFaceStrokes(state.boardStrokes, face), { face, ink, points: [point] }],
     changed: { ...state.changed, whiteboardInk: true },
   })),
+  eraseBoardAt: (point, face, from = point) => {
+    const state = get();
+    const dx = point[0] - from[0], dy = point[1] - from[1];
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 12));
+    let boardStrokes = state.boardStrokes;
+    for (let i = 1; i <= steps; i++) {
+      boardStrokes = eraseBoardInk(boardStrokes, face, [from[0] + dx * i / steps, from[1] + dy * i / steps]);
+    }
+    if (boardStrokes === state.boardStrokes) return;
+    const changed = { ...state.changed };
+    if (!boardStrokes.length) delete changed.whiteboardInk;
+    set({ boardStrokes, changed });
+  },
   extendBoardStroke: (point) => {
     const { boardDrawing, boardStrokes } = get();
     const stroke = boardStrokes.at(-1);

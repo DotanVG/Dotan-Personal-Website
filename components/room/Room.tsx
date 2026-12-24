@@ -18,7 +18,7 @@ import { spotlightStep } from "./spotlight";
 import { CoinDoor, coinDoorEnabled } from "./CoinDoor";
 import { whiteboardPose } from "./whiteboardFlip";
 import { setRoomCursor } from "./roomCursor";
-import { BOARD_INKS, BOARD_MARKERS } from "./whiteboardContent";
+import { BOARD_ERASER_X, BOARD_INKS, BOARD_MARKERS } from "./whiteboardContent";
 
 export type Fonts = { hand: string; sans: string; mono: string };
 
@@ -553,6 +553,7 @@ function Whiteboard({ m, hand, events }: { m: Mats; hand: string; events: Events
   const { w, h } = WHITEBOARD;
   const { x, post, foot, caster } = BOARD_SUPPORT;
   const hinge = useRef<THREE.Group>(null);
+  const eraser = useRef<THREE.Group>(null);
   const markers = useRef<(THREE.Group | null)[]>([]);
   const paint = useMemo(() => ({
     front: whiteboardPainter(m.whiteboard.map!, hand, "front"),
@@ -561,6 +562,7 @@ function Whiteboard({ m, hand, events }: { m: Mats; hand: string; events: Events
   const prev = useRef<{ strokes: ReturnType<typeof useRoom.getState>["boardStrokes"]; detail: string | null }>(null);
   useFrame(() => {
     if (hinge.current) hinge.current.rotation.x = whiteboardPose.angle;
+    if (eraser.current) eraser.current.visible = whiteboardPose.marker !== "eraser";
     markers.current.forEach((mesh, i) => { if (mesh) mesh.visible = whiteboardPose.marker !== BOARD_MARKERS[i].ink; });
     const { boardStrokes } = useRoom.getState();
     if (prev.current?.strokes !== boardStrokes) paint.front(boardStrokes, null);
@@ -608,6 +610,10 @@ function Whiteboard({ m, hand, events }: { m: Mats; hand: string; events: Events
       <mesh name="whiteboard-fixed-tray" position={[0, -h / 2 - 0.04, 0.07]} material={m.alu} castShadow>
         <boxGeometry args={[w * 0.6, 0.02, 0.08]} />
       </mesh>
+      <group name="whiteboard-eraser" ref={eraser} position={[BOARD_ERASER_X, WHITEBOARD_MARKER_Y, WHITEBOARD_MARKER_DEPTH]}>
+        <RoundedBox args={[0.14, 0.028, 0.054]} radius={0.007} smoothness={2} material={m.plastic} />
+        <RoundedBox args={[0.128, 0.025, 0.046]} radius={0.009} smoothness={2} position-y={0.018} material={m.alu} />
+      </group>
       {BOARD_MARKERS.map(({ ink, x: markerX }, i) => (
         <group key={ink} ref={(mesh) => { markers.current[i] = mesh; }} position={[markerX, WHITEBOARD_MARKER_Y, WHITEBOARD_MARKER_DEPTH]} rotation-z={Math.PI / 2}>
           <mesh>

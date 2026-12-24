@@ -22,7 +22,7 @@ import { initialTravel, roomTravel } from "./room-travel";
 import { RoomGlass, RoomGlassFollow } from "./RoomGlass";
 import { RoomAttentionSweep } from "./RoomAttentionSweep";
 import { FOV, OVERVIEW_MAX_ZOOM, OVERVIEW_WIDEST_ZOOM, STATIONS, STATION_LABEL, cabinetGutterLayout, computerPanelRect, computerPortrait, embedChromeRect, surfaceFor, cycleStation, dockSegment, dockSlideCancelled, dragPitch, dragYaw, fitGameFrame, overviewPitchBounds, overviewYawLimit, panelRect, pinchZoom, poseFor, whiteboardToWorld, WHITEBOARD_MARKER_DEPTH, WHITEBOARD_MARKER_Y, type StationId } from "./stations";
-import { BOARD_MARKERS } from "./whiteboardContent";
+import { BOARD_ERASER_X, BOARD_MARKERS } from "./whiteboardContent";
 import { WHEEL_MIN, wheelPx, wheelStep, type WheelSum } from "./wheel";
 import { createMapper, IDLE, parseBridgeMessage } from "./arcadeInput";
 import { pickerControls } from "./arcadePicker";
@@ -413,7 +413,7 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       const edgeReach = (space: number) => `${-Math.max(0, Math.min(14, Math.floor(space) - 1))}px`;
       el.style.setProperty("--board-grip-left", edgeReach(x0));
       el.style.setProperty("--board-grip-right", edgeReach(size.width - x1));
-      for (const { ink, x } of BOARD_MARKERS) {
+      for (const { ink, x } of [...BOARD_MARKERS, { ink: "eraser", x: BOARD_ERASER_X }]) {
         corner.set(...whiteboardToWorld([x, WHITEBOARD_MARKER_Y, WHITEBOARD_MARKER_DEPTH])).project(camera);
         el.style.setProperty(`--board-marker-${ink}-x`, `${(corner.x + 1) / 2 * size.width - x0}px`);
         el.style.setProperty(`--board-marker-${ink}-y`, `${(1 - corner.y) / 2 * size.height - y0}px`);
