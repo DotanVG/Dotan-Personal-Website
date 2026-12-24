@@ -533,8 +533,9 @@ test("whiteboard clips ink at the edge, starts fresh on re-entry, and removes th
     const strokes = page.locator("[data-board-stroke]");
     const x = r.x + r.width * .26;
     const y = r.y + r.height * .26;
-    await page.mouse.move(x, y);
+    await page.mouse.move(r.x + 7, y);
     await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 4 });
     await page.mouse.move(r.x - 20, y, { steps: 5 });
     await cursor.waitFor({ state: "hidden" });
     await page.mouse.move(r.x - 20, y + 140);

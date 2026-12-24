@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { cn } from "@/lib/cn";
 import { useRoom, type BoardInk, type BoardPoint, type BoardStroke } from "./roomStore";
 import { useWhiteboardFlip } from "./useWhiteboardFlip";
@@ -46,7 +46,7 @@ export function WhiteboardMarker() {
   const inkFace = flip.side === "front" ? "front" : detail ? `detail:${detail}` : "blank";
   const entry = flip.side === "back" && detail ? BOARD_ENTRIES.find((item) => item.key === detail) : null;
 
-  function showMarker(p: BoardPoint | null) {
+  const showMarker = useCallback((p: BoardPoint | null) => {
     const node = marker.current;
     const plane = board.current;
     if (!node || !plane) return;
@@ -61,9 +61,9 @@ export function WhiteboardMarker() {
     const up = y < 36 ? -1 : 1;
     node.style.transform = `translate(${x}px, ${y - 26}px) scale(${side}, ${up})`;
     node.style.visibility = "visible";
-  }
+  }, []);
 
-  function stop(pointerId?: number) {
+  const stop = useCallback((pointerId?: number) => {
     if (pointerId !== undefined && pointer.current !== pointerId) return;
     showMarker(null);
     marker.current?.removeAttribute("data-writing");
@@ -71,7 +71,7 @@ export function WhiteboardMarker() {
     pointer.current = null;
     lastInk.current = null;
     useRoom.getState().setBoardDrawing(false);
-  }
+  }, [showMarker]);
 
   useEffect(() => () => {
     useRoom.getState().setBoardDrawing(false);
@@ -92,7 +92,7 @@ export function WhiteboardMarker() {
       window.removeEventListener("blur", interrupt);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [stop]);
 
   function pick(inkColor: BoardInk) {
     stop();
@@ -153,7 +153,7 @@ export function WhiteboardMarker() {
     const store = useRoom.getState();
     const segment = clipBoardSegment(prior.point, p);
     if (!segment) {
-      store.setBoardDrawing(false);
+      if (store.boardDrawing) store.setBoardDrawing(false);
       return;
     }
     const [entry, exit] = segment;
@@ -266,7 +266,7 @@ export function WhiteboardMarker() {
       {(["left", "right"] as const).map((edge) => (
         <button key={edge} type="button" aria-label={flip.side === "front" ? `Flip whiteboard from ${edge} edge` : `Return to front from ${edge} edge`}
           data-board-grip={edge}
-          className="group pointer-events-auto absolute top-0 bottom-0 z-20 flex w-7 touch-none items-center justify-center rounded-md outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
+          className={cn("group absolute top-0 bottom-0 z-20 flex w-7 touch-none items-center justify-center rounded-md outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]", held ? "pointer-events-none" : "pointer-events-auto")}
           style={edge === "left" ? { left: "var(--board-grip-left, 0px)" } : { right: "var(--board-grip-right, 0px)" }}
           onPointerDown={(e) => { skipGripClick.current = false; manual(); flip.down(e); }}
           onPointerMove={(event) => flip.move(event)}
