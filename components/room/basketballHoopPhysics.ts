@@ -2,7 +2,7 @@ import type { Body, V3 } from "./physics";
 
 // Left wall, in front of and left of the arcade. Geometry and simulation share this center.
 export const HOOP = {
-  center: [-3.14, 1.78, -1.45] as V3,
+  center: [-3.14, 1.78, -2.00] as V3,
   rim: 0.245,
   wire: 0.017,
   wall: -3.6,

@@ -138,7 +138,7 @@ export function BasketballHoop({ score, reduced }: { score: RefObject<HoopScore>
         <bufferGeometry><bufferAttribute attach="attributes-position" args={[net, 3]} /></bufferGeometry>
         <lineBasicMaterial color="#dfcdc0" transparent opacity={0.88} />
       </lineSegments>
-      <group position={[-0.56, 0.28, 0.028]}>
+      <group position={[0.56, 0.28, 0.028]}>
         <mesh raycast={inert}><boxGeometry args={[0.30, 0.164, 0.052]} /><meshStandardMaterial color="#483532" roughness={0.8} /></mesh>
         <mesh name="basketball-hoop-score" ref={scoreFace} position={[0, 0, 0.0263]} raycast={inert}><planeGeometry args={[0.273, 0.132]} /><meshBasicMaterial ref={display} toneMapped={false} color="#ffffff" /></mesh>
       </group>

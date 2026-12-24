@@ -805,3 +805,80 @@ for (const [width, height, browserName] of [[1280, 800, "chromium"], [390, 844, 
     }
   });
 }
+
+async function releaseAboveHoop(page, touch, xOffset, id = 1) {
+  const ball = await at(page, "ball");
+  const rim = await at(page, "basketball-hoop-rim");
+  const end = [rim[0] + xOffset, rim[1] - 33];
+  if (touch) await touch.down(id, ...ball);
+  else { await page.mouse.move(...ball); await page.mouse.down(); }
+  try {
+    for (let i = 1; i <= 15; i++) {
+      // Lift clear of furniture before carrying the ball to the left wall.
+      const p = i / 15;
+      const x = ball[0] + (end[0] - ball[0]) * Math.max(0, (p - .25) / .75);
+      const y = ball[1] + (end[1] - ball[1]) * Math.min(1, p / .8);
+      if (touch) await touch.move(id, x, y);
+      else await page.mouse.move(x, y);
+      await sleep(45);
+    }
+    await page.waitForFunction(({ xy, target }) => {
+      const p = window.__roomScreenOf("ball");
+      const state = window.__roomHoop();
+      return Math.abs(p[0] - xy[0]) < 20 && state.ball[1] > 1.92
+        && (target ? Math.hypot(state.ball[0] + 3.14, state.ball[2] + 2.0) < .09 : state.ball[0] > -2.9);
+    }, { xy: end, target: xOffset === 0 }, { timeout: 12000 });
+    await sleep(550);
+    assert.equal(await page.evaluate(() => window.__roomHoop().total), 0, "a held ball never scores");
+  } finally {
+    if (touch) await touch.up(id);
+    else await page.mouse.up();
+  }
+}
+
+test("basketball miss does not count; mouse can score and Reset clears the wall display", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    assert.ok((await at(page, "basketball-hoop-rim"))[0] < (await at(page, "wheel-station-arcade"))[0]);
+    await releaseAboveHoop(page, null, 64);
+    await page.waitForFunction(() => window.__roomHoop().ball[1] < 1);
+    assert.equal(await page.evaluate(() => window.__roomHoop().total), 0);
+    await reset(page).click();
+    await page.waitForSelector('[data-room-reset="hidden"]');
+    await releaseAboveHoop(page, null, 0);
+    await page.waitForFunction(() => window.__roomHoop().total === 1);
+    await page.waitForFunction(() => window.__roomHoop().ball[1] < 1);
+    assert.equal(await page.evaluate(() => window.__roomHoop().total), 1);
+    assert.equal(await page.evaluate(() => window.__roomHoop().sparks), 0, "reduced motion suppresses sparks");
+    assert.equal(await attr(page, "station"), "overview");
+    await reset(page).click();
+    await page.waitForFunction(() => window.__roomHoop().total === 0);
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
+
+test("portrait touch reveals the wall hoop and makes a basket with a brief spark burst", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "no-preference" });
+  try {
+    await openRoom(page);
+    const touch = await touchSession(page);
+    const before = await at(page, "basketball-hoop-rim");
+    await touch.down(41, 62, 285);
+    for (let i = 1; i <= 7; i++) {
+      await touch.move(41, 62 + i * 33, 285);
+      await sleep(36);
+    }
+    await touch.up(41);
+    await page.waitForFunction((x) => {
+      const rim = window.__roomScreenOf("basketball-hoop-rim");
+      const score = window.__roomScreenOf("basketball-hoop-score");
+      return rim[0] > x + 20 && rim[0] > 24 && score[0] > 15 && score[0] < innerWidth - 15;
+    }, before[0], { timeout: 15000 });
+    await releaseAboveHoop(page, touch, 0, 42);
+    await page.waitForFunction(() => window.__roomHoop().total === 1 && window.__roomHoop().sparks > 0);
+    await page.waitForFunction(() => window.__roomHoop().total === 1 && window.__roomHoop().sparks === 0);
+    assert.equal(await attr(page, "station"), "overview");
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
