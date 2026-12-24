@@ -25,7 +25,7 @@ function markerAt(page, x, y) {
 }
 
 // Hosted SwiftShader can spend over 210s on the three strokes and reopening the board.
-// Leave room for the final Back → Reset → reopen sequence; per-action waits stay bounded.
+// Leave room for the final Back ΓåÆ Reset ΓåÆ reopen sequence; per-action waits stay bounded.
 test("whiteboard marker stays visible while drawing, keeps three ink colors, and clears on Reset", { timeout: 330000 }, async (context) => {
   const started = performance.now();
   const phase = (label) => context.diagnostic(`whiteboard +${Math.round(performance.now() - started)}ms: ${label}`);
@@ -596,6 +596,83 @@ test("whiteboard mobile touch cancellation at the corner unlocks the board and p
     await page.getByRole("button", { name: "Flip whiteboard from right edge" }).tap();
     await waitForBoardFace(page, "blank");
     assert.equal(await page.locator("[data-board-stroke]").count(), 0);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("career cue traces a marker oval on hover, erases between rows and leaves ink untouched", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, init: () => {
+    window.careerCueAnimations = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      if (this.parentElement?.hasAttribute("data-board-career-cue")) {
+        window.careerCueAnimations.push([this.dataset.entry, frames.at(-1).strokeDashoffset, options.duration]);
+      }
+      return animate.call(this, frames, options);
+    };
+  } });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).click();
+    const board = page.getByLabel("Career timeline", { exact: true });
+    await readyBoardBox(page);
+    const entries = board.getByRole("button");
+    const ring = page.locator("[data-board-career-cue] path");
+    await entries.first().hover();
+    await page.waitForFunction(() => window.careerCueAnimations.length >= 1);
+    const first = await ring.getAttribute("data-entry");
+    assert.match(first, /^experience:/);
+    assert.match(await ring.getAttribute("d"), /^M .+\s+C /);
+    await entries.nth(1).hover();
+    await page.waitForFunction((previous) => {
+      const entry = document.querySelector("[data-board-career-cue] path").dataset.entry;
+      return entry && entry !== previous;
+    }, first);
+    const second = await ring.getAttribute("data-entry");
+    assert.deepEqual(await page.evaluate(() => window.careerCueAnimations.slice(-3)), [[first, "0", 370], [first, "1", 135], [second, "0", 370]]);
+    assert.equal(await page.locator("[data-board-stroke]").count(), 0);
+    await entries.nth(1).click();
+    await page.getByLabel("Career detail", { exact: true }).waitFor();
+    assert.equal(await ring.getAttribute("d"), null);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("career cue works on keyboard and stationary touch, not during swipe or when a marker is held", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 412, height: 850, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
+    await readyBoardBox(page);
+    const board = page.getByLabel("Career timeline", { exact: true });
+    const first = board.getByRole("button").first();
+    const ring = page.locator("[data-board-career-cue] path");
+    await board.focus();
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(() => document.querySelector("[data-board-career-cue] path")?.hasAttribute("d"));
+    assert.equal(await ring.evaluate(path => path.getAnimations().length), 0, "reduced motion renders a static ring");
+    await first.blur();
+    const { x, y, width, height } = await first.boundingBox();
+    const [cx, cy] = [Math.round(x + width / 2), Math.round(y + height / 2)];
+    const touch = await touchSession(page);
+    await touch.down(1, cx, cy);
+    await page.waitForFunction(() => document.querySelector("[data-board-career-cue] path")?.hasAttribute("d"));
+    await touch.move(1, cx + 28, cy);
+    await page.waitForFunction(() => !document.querySelector("[data-board-career-cue] path")?.hasAttribute("d"));
+    await touch.cancel();
+    const marker = page.locator('button[data-physical-marker="blue"]');
+    await marker.tap();
+    await touch.down(2, cx, cy);
+    await sleep(200);
+    assert.equal(await ring.getAttribute("d"), null);
+    await touch.cancel();
+    await marker.tap();
+    await first.tap();
+    await page.getByLabel("Career detail", { exact: true }).waitFor();
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();

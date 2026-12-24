@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent } from "rea
 import { cn } from "@/lib/cn";
 import { useRoom, type BoardInk, type BoardPoint, type BoardStroke } from "./roomStore";
 import { useWhiteboardFlip } from "./useWhiteboardFlip";
+import { WhiteboardCareerCue } from "./WhiteboardCareerCue";
 import { whiteboardPose } from "./whiteboardFlip";
 import { wheelPx } from "./wheel";
 import { clipBoardSegment, onBoard } from "./whiteboardInk";
@@ -28,6 +29,11 @@ function path(stroke: BoardStroke) {
 export function WhiteboardMarker() {
   const [held, setHeld] = useState<BoardInk | null>(null);
   const [returnCue, setReturnCue] = useState(false);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const [touchCue, setTouchCue] = useState<string | null>(null);
+  const [touchMoving, setTouchMoving] = useState(false);
+  const touchIntent = useRef<{ id: number; x: number; y: number; timer: number } | null>(null);
   const faceGesture = useRef<number | null>(null);
   const skipFaceClick = useRef(false);
   const pointer = useRef<number | null>(null);
@@ -96,6 +102,9 @@ export function WhiteboardMarker() {
 
   function pick(inkColor: BoardInk) {
     stop();
+    clearTouchCue();
+    setHovered(null);
+    setFocused(null);
     const next = held === inkColor ? null : inkColor;
     whiteboardPose.marker = next;
     setReturnCue(next !== null);
@@ -108,9 +117,29 @@ export function WhiteboardMarker() {
     return () => window.clearTimeout(hide);
   }, [held]);
 
+  function clearTouchCue() {
+    if (touchIntent.current) window.clearTimeout(touchIntent.current.timer);
+    touchIntent.current = null;
+    setTouchCue(null);
+  }
+
+  useEffect(() => () => window.clearTimeout(touchIntent.current?.timer), []);
+
+  function beginTouchCue(event: PointerEvent<HTMLButtonElement>, key: string) {
+    if (event.pointerType !== "touch" || !event.isPrimary || event.button !== 0 || held || flip.flipping) return;
+    clearTouchCue();
+    setTouchMoving(false);
+    setHovered(null);
+    setFocused(null);
+    const { pointerId: id, clientX: x, clientY: y } = event;
+    touchIntent.current = { id, x, y, timer: window.setTimeout(() => setTouchCue(key), 130) };
+  }
+
   function finishFaceGesture(event: PointerEvent<HTMLDivElement>, canceled = false) {
+    if (touchIntent.current?.id === event.pointerId) clearTouchCue();
     if (faceGesture.current !== event.pointerId) return;
     faceGesture.current = null;
+    setTouchMoving(false);
     flip.up(event, canceled);
   }
 
@@ -171,12 +200,17 @@ export function WhiteboardMarker() {
 
   function manual() {
     stop();
+    clearTouchCue();
+    setHovered(null);
+    setFocused(null);
     if (flip.side === "front") setBoardDetail(null);
   }
 
   function openDetail(key: string, keyboard: boolean) {
     if (held || flip.flipping || flip.side !== "front") return;
     stop();
+    setHovered(null);
+    setFocused(null);
     focusDetail.current = keyboard;
     setBoardDetail(key);
     flip.turn();
@@ -191,6 +225,10 @@ export function WhiteboardMarker() {
   return (
     <div className="pointer-events-none relative h-full w-full" data-whiteboard-surface="physical" data-whiteboard-face={inkFace} data-whiteboard-moving={flip.flipping}
       onPointerDown={(event) => {
+        if (event.pointerType === "touch" && !event.isPrimary && touchIntent.current) {
+          setTouchMoving(true);
+          clearTouchCue();
+        }
         const target = event.target;
         if (held || flip.flipping || !event.isPrimary || event.button !== 0 || !(target instanceof Node) || !board.current?.contains(target)) return;
         skipFaceClick.current = false;
@@ -198,6 +236,11 @@ export function WhiteboardMarker() {
         flip.down(event, true);
       }}
       onPointerMove={(event) => {
+        const intent = touchIntent.current;
+        if (intent?.id === event.pointerId && Math.hypot(event.clientX - intent.x, event.clientY - intent.y) >= 6) {
+          setTouchMoving(true);
+          clearTouchCue();
+        }
         if (faceGesture.current === event.pointerId) flip.move(event, () => {
           skipFaceClick.current = true;
           manual();
@@ -213,7 +256,12 @@ export function WhiteboardMarker() {
         {flip.side === "front" ? BOARD_ENTRIES.map((item) => (
           <button key={item.key} type="button" aria-label={`${item.name} (${item.years}) ${item.role}`}
             disabled={!!held} onClick={(event) => { if (event.detail === 0 || !skipFaceClick.current) openDetail(item.key, event.detail === 0); }}
-            className="absolute rounded-sm outline-none enabled:hover:outline enabled:hover:outline-1 enabled:hover:outline-[#45688d] focus-visible:outline-2 focus-visible:outline-[#45688d]"
+            onPointerEnter={(event) => { if (event.pointerType === "mouse" && event.buttons === 0 && !held && !flip.flipping) setHovered(item.key); }}
+            onPointerLeave={() => setHovered((key) => key === item.key ? null : key)}
+            onPointerDown={(event) => beginTouchCue(event, item.key)}
+            onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) setFocused(item.key); }}
+            onBlur={() => setFocused((key) => key === item.key ? null : key)}
+            className="absolute rounded-sm outline-none forced-colors:focus-visible:outline-2"
             style={{ left: `${item.hit.x / BOARD_ART_WIDTH * 100}%`, top: `${item.hit.y / BOARD_ART_HEIGHT * 100}%`,
               width: `${item.hit.w / BOARD_ART_WIDTH * 100}%`, height: `${item.hit.h / BOARD_ART_HEIGHT * 100}%` }} />
         )) : entry && (
@@ -223,6 +271,7 @@ export function WhiteboardMarker() {
             <ul>{entry.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul>
           </article>
         )}
+        <WhiteboardCareerCue item={touchCue ?? focused ?? hovered} enabled={!held && !touchMoving && !flip.flipping && flip.side === "front"} />
         <svg ref={ink} aria-hidden="true" data-board-ink data-cursor={held ? "marker" : undefined}
           viewBox={`0 0 ${BOARD_ART_WIDTH} ${BOARD_ART_HEIGHT}`} preserveAspectRatio="none"
           className={cn("absolute inset-0 h-full w-full overflow-hidden", held ? "touch-none cursor-none select-none" : "pointer-events-none")}
