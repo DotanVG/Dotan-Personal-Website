@@ -7,13 +7,13 @@ import { initialRubikMoves, appendRubikMove, isRubikSolved, type RubikMove } fro
 
 export type BoardPoint = readonly [number, number];
 export type BoardInk = "blue" | "black" | "red";
-export type BoardStroke = { readonly ink: BoardInk; readonly points: readonly BoardPoint[] };
+export type BoardStroke = { readonly face: string; readonly ink: BoardInk; readonly points: readonly BoardPoint[] };
 
 type RoomState = {
   boardStrokes: readonly BoardStroke[];
   boardDrawing: boolean;
   setBoardDrawing: (drawing: boolean) => void;
-  beginBoardStroke: (point: BoardPoint, ink: BoardInk) => void;
+  beginBoardStroke: (point: BoardPoint, ink: BoardInk, face?: string) => void;
   extendBoardStroke: (point: BoardPoint) => void;
   /** Objects that differ from the initial room (moved props, torn or swinging lamps). */
   changed: Record<string, true>;
@@ -48,6 +48,11 @@ type RoomState = {
   setArcade: (a: ArcadeInput) => void;
 };
 
+function keepRecentFaceStrokes(strokes: readonly BoardStroke[], face: string) {
+  let count = 0;
+  return [...strokes].reverse().filter((stroke) => stroke.face !== face || ++count < 128).reverse();
+}
+
 export const useRoom = create<RoomState>((set, get) => ({
   changed: {},
   brokenLamps: [],
@@ -67,9 +72,9 @@ export const useRoom = create<RoomState>((set, get) => ({
   boardStrokes: [],
   boardDrawing: false,
   setBoardDrawing: (boardDrawing) => set({ boardDrawing }),
-  beginBoardStroke: (point, ink) => set((state) => ({
+  beginBoardStroke: (point, ink, face = "front") => set((state) => ({
     boardDrawing: true,
-    boardStrokes: [...state.boardStrokes.slice(-127), { ink, points: [point] }],
+    boardStrokes: [...keepRecentFaceStrokes(state.boardStrokes, face), { face, ink, points: [point] }],
     changed: { ...state.changed, whiteboardInk: true },
   })),
   extendBoardStroke: (point) => {

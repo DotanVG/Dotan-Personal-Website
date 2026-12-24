@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { useRoom, type BoardInk, type BoardPoint, type BoardStroke } from "./roomStore";
+import { useWhiteboardFlip } from "./useWhiteboardFlip";
 
 const INKS = {
   blue: { name: "Blue", stroke: "#204ca0" },
@@ -27,7 +28,9 @@ function path(stroke: BoardStroke) {
   return "M" + first.join(",") + (rest.length ? "L" + rest.map((p) => p.join(",")).join(" ") : "l.01,0");
 }
 
-export function WhiteboardMarker({ children, className }: { children: ReactNode; className: string }) {
+type FaceContent = (face: "front" | "back", detail: string | null, openDetail: (key: string) => void) => ReactNode;
+
+export function WhiteboardMarker({ children, className }: { children: FaceContent; className: string }) {
   const [armed, setArmed] = useState(false);
   const [color, setColor] = useState<BoardInk>("blue");
   const pointer = useRef<number | null>(null);
@@ -35,6 +38,16 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
   const ink = useRef<SVGSVGElement>(null);
   const marker = useRef<SVGSVGElement>(null);
   const strokes = useRoom((s) => s.boardStrokes);
+  const resetAt = useRoom((s) => s.resetAt);
+  const flip = useWhiteboardFlip(resetAt);
+  const [detail, setDetail] = useState<string | null>(null);
+  const skipGripClick = useRef(false);
+  const lastWheel = useRef(-Infinity);
+  const inkFace = flip.side === "front" ? "front" : detail ? `detail:${detail}` : "blank";
+
+  useEffect(() => {
+    if (board.current) board.current.scrollTop = 0;
+  }, [flip.side, detail]);
 
   // Move only the overlay, independently of React's stroke history updates.
   function showMarker(p: BoardPoint | null) {
@@ -72,12 +85,12 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
     svg.setPointerCapture(pointerId);
     pointer.current = pointerId;
     marker.current?.setAttribute("data-writing", "");
-    useRoom.getState().beginBoardStroke(p, inkColor);
+    useRoom.getState().beginBoardStroke(p, inkColor, inkFace);
     showMarker(p);
   }
 
   function down(event: PointerEvent<SVGSVGElement>) {
-    if (!armed || pointer.current !== null || !event.isPrimary || event.button !== 0) return;
+    if (!armed || flip.flipping || pointer.current !== null || !event.isPrimary || event.button !== 0) return;
     const p = point(event, board.current);
     if (!p) return;
     event.preventDefault();
@@ -97,11 +110,25 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
     if (p) useRoom.getState().extendBoardStroke(p);
   }
 
+  function manual() {
+    stop();
+    if (flip.side === "front") setDetail(null);
+  }
+
+  function openDetail(key: string) {
+    if (flip.flipping || flip.side !== "front") return;
+    stop();
+    setDetail(key);
+    flip.turn();
+  }
+
   return (
-    <div className={cn("flex h-full w-full flex-col overflow-hidden rounded-[0.6%] bg-gradient-to-br from-[#fbfbf8] to-[#eceee9] text-[#1b1d22]", className)}>
-      <div ref={board} className={cn("room-board min-h-0 flex-1 overflow-y-auto", armed && "touch-none")} tabIndex={0} data-autofocus aria-label="Career timeline">
+    <div className={cn("relative flex h-full w-full flex-col text-[#1b1d22]", className)} data-whiteboard-face={inkFace} data-whiteboard-moving={flip.flipping}>
+      <div className="relative min-h-0 flex-1">
+        <div ref={flip.face} className="absolute inset-0 flex overflow-hidden rounded-[0.6%] border border-[#9da4a1] bg-gradient-to-br from-[#fbfbf8] to-[#eceee9] shadow-[0_0_0_2px_#d1d7d7,0_0_0_3px_#707c7c] will-change-transform" inert={flip.flipping}>
+      <div ref={board} className={cn("room-board min-h-0 flex-1 overflow-y-auto", armed && "touch-none")} tabIndex={0} data-autofocus aria-label={flip.side === "front" ? "Career timeline" : detail ? "Career detail" : "Free drawing board"}>
         <div className="relative min-h-full overflow-hidden px-[3%] py-[2.5%]">
-          {children}
+          {children(flip.side, detail, openDetail)}
           <svg
             ref={ink}
             aria-hidden="true"
@@ -117,7 +144,7 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
             onLostPointerCapture={(e) => stop(e.pointerId)}
           >
             {armed && <rect width="100%" height="100%" fill="transparent" />}
-            {strokes.map((stroke, i) => (
+            {strokes.filter((stroke) => stroke.face === inkFace).map((stroke, i) => (
               <path key={i} data-board-stroke d={path(stroke)} fill="none" stroke={INKS[stroke.ink].stroke} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
             ))}
           </svg>
@@ -141,10 +168,30 @@ export function WhiteboardMarker({ children, className }: { children: ReactNode;
           )}
         </div>
       </div>
-      <div className="relative flex shrink-0 items-center justify-between gap-1 border-t border-[#a7b0ac] bg-gradient-to-b from-[#edf0ed] to-[#c7cecc] px-2">
-        <p aria-live="polite" className="min-w-0 overflow-hidden text-[10px] leading-tight text-[#253451] sm:text-xs">
-          {armed ? "Draw on the board. Return to the tray to scroll by touch." : "Tap the marker to draw"}
-        </p>
+        </div>
+        {(["left", "right"] as const).map((edge) => (
+          <button key={edge} type="button" aria-label={flip.side === "front" ? `Flip whiteboard from ${edge} edge` : `Return to front from ${edge} edge`}
+            data-board-grip={edge}
+            className="group absolute top-0 bottom-0 z-20 flex w-6 touch-none items-center justify-center rounded-md outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
+            style={edge === "left" ? { left: -18 } : { right: -18 }}
+            onPointerDown={(e) => { skipGripClick.current = false; manual(); flip.down(e); }}
+            onPointerMove={flip.move}
+            onPointerUp={(e) => { skipGripClick.current = flip.up(e); }}
+            onPointerCancel={(e) => { skipGripClick.current = flip.up(e, true); }}
+            onClick={(e) => { e.stopPropagation(); if (!skipGripClick.current || e.detail === 0) { manual(); flip.turn(); } skipGripClick.current = false; }}
+            onWheel={(e) => {
+              e.stopPropagation();
+              const now = performance.now();
+              if (flip.flipping || now - lastWheel.current < 600 || Math.abs(e.deltaY) < 18) return;
+              lastWheel.current = now;
+              manual();
+              flip.turn();
+            }}>
+            <span aria-hidden className="h-9 w-1.5 rounded-full border border-[#647274]/75 bg-gradient-to-r from-[#9aa4a5] to-[#d4dbd9] shadow-sm group-hover:from-[#56768b] group-hover:to-[#c1d8e5]" />
+          </button>
+        ))}
+      </div>
+      <div data-board-fixed-tray className="relative z-10 mx-auto flex w-max max-w-full shrink-0 items-center justify-center gap-1 rounded-b-md border border-[#a7b0ac] bg-gradient-to-b from-[#edf0ed] to-[#aeb9b8] px-2 shadow-[0_3px_4px_#26323555]">
         <div role="group" aria-label="Marker ink" className="ms-auto flex shrink-0">
           {COLORS.map((inkColor) => (
             <button key={inkColor} type="button" aria-label={`${INKS[inkColor].name} ink`} aria-pressed={color === inkColor}

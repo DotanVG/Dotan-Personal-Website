@@ -11,6 +11,8 @@ export type Box = { c: V3; h: V3; rotY: number; surface?: ContactSurface };
 
 export const ROOM = { minX: -3.6, maxX: 3.6, minZ: -3, maxZ: 2.9, maxY: 3 };
 export const GRAVITY = 9.81;
+/** The rug is a floor material, not a raised collider. Render and contacts share its footprint. */
+export const RUG = { x: 0.25, z: -1.05, width: 3, depth: 2 } as const;
 
 export type Body = {
   p: V3;
@@ -21,12 +23,13 @@ export type Body = {
   still: number;
   grounded: boolean;
   held: boolean;
+  material: "default" | "basketball";
 };
 
 export type RestingPropSources = Set<() => Body[]>;
 
-export function body(p: V3, r: number): Body {
-  return { p: [...p], v: [0, 0, 0], r, asleep: true, still: 0, grounded: true, held: false };
+export function body(p: V3, r: number, material: Body["material"] = "default"): Body {
+  return { p: [...p], v: [0, 0, 0], r, asleep: true, still: 0, grounded: true, held: false, material };
 }
 
 const local: V3 = [0, 0, 0];
@@ -133,6 +136,15 @@ export function blockRestingProp(moving: Body, obstacle: Pick<Body, "p" | "r">, 
 }
 
 const RESTITUTION = 0.32;
+const BALL_RESTITUTION = { hard: 0.8, rug: 0.65 } as const;
+
+function restitutionFor(bd: Body, surface: ContactSurface) {
+  // Only a free basketball hitting the room floor rebounds differently.
+  // Furniture, walls and contact while dragging retain the original response.
+  if (bd.material !== "basketball" || bd.held || surface !== "floor") return RESTITUTION;
+  const onRug = Math.abs(bd.p[0] - RUG.x) <= RUG.width / 2 && Math.abs(bd.p[2] - RUG.z) <= RUG.depth / 2;
+  return onRug ? BALL_RESTITUTION.rug : BALL_RESTITUTION.hard;
+}
 const SLEEP_SPEED = 0.03;
 const SLEEP_AFTER = 0.35;
 
@@ -144,12 +156,13 @@ function collide(bd: Body, nx: number, ny: number, nz: number, depth: number, su
   if (vn < 0) {
     // Report normal impact speed before restitution; tangent/keep-out corrections are not impacts.
     if (vn < -0.60) contact?.(surface, -vn);
-    const k = (1 + RESTITUTION) * vn;
+    const restitution = restitutionFor(bd, surface);
+    const k = (1 + restitution) * vn;
     bd.v[0] -= k * nx;
     bd.v[1] -= k * ny;
     bd.v[2] -= k * nz;
     // Small bounces die instead of jittering forever.
-    if (ny > 0.6 && Math.abs(vn) < 0.6) bd.v[1] = Math.max(0, bd.v[1] - RESTITUTION * -vn);
+    if (ny > 0.6 && Math.abs(vn) < 0.6) bd.v[1] = Math.max(0, bd.v[1] - restitution * -vn);
   }
   if (ny > 0.6) bd.grounded = true;
 }

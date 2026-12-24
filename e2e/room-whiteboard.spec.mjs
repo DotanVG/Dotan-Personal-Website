@@ -221,3 +221,108 @@ test("quick swipes draw with the marker picked up and scroll only after returnin
     await browser.close();
   }
 });
+
+async function withInkBoard(context, exercise) {
+  const started = Date.now();
+  const step = (name) => context.diagnostic(`ink faces +${Date.now() - started}ms: ${name}`);
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).click();
+    await readyBoardBox(page);
+    step("board ready");
+    const board = page.locator("[data-whiteboard-face]");
+    const marker = page.getByRole("button", { name: "Whiteboard marker" });
+    const tray = page.locator("[data-board-fixed-tray]");
+    const stroke = page.locator("[data-board-stroke]");
+    const grip = page.locator('[data-board-grip="right"]');
+    const electra = page.getByRole("button", { name: /Electra Megason/ });
+    const draw = async (label) => {
+      const area = page.getByLabel(label, { exact: true });
+      await marker.click();
+      const r = await area.boundingBox();
+      assert.ok(r);
+      await drag(page, [Math.round(r.x + r.width * .38), Math.round(r.y + r.height * .48)], [48, 18], { steps: 3 });
+      await marker.click();
+      await stroke.waitFor({ state: "attached" });
+      step(`drew on ${label}`);
+      return stroke.getAttribute("d");
+    };
+    await exercise({ page, board, tray, stroke, grip, electra, draw, step });
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+}
+
+test("whiteboard keeps front and career detail ink separate across keyboard flips", { timeout: 240000 }, (context) =>
+  withInkBoard(context, async ({ page, board, tray, stroke, grip, electra, draw, step }) => {
+    const position = await tray.boundingBox();
+    const frontInk = await draw("Career timeline");
+    await electra.click();
+    await page.getByRole("heading", { name: "Electra Megason", exact: true }).waitFor();
+    assert.match(await board.getAttribute("data-whiteboard-face"), /^detail:/);
+    assert.equal(await stroke.count(), 0);
+    await draw("Career detail");
+    assert.deepEqual(await tray.boundingBox(), position, "marker tray does not flip with the board");
+    await grip.press("Enter");
+    assert.equal(await board.getAttribute("data-whiteboard-face"), "front");
+    assert.equal(await stroke.getAttribute("d"), frontInk);
+    step("front ink restored by keyboard");
+  })
+);
+
+test("whiteboard blank ink does not replace saved career detail ink", { timeout: 240000 }, (context) =>
+  withInkBoard(context, async ({ page, board, stroke, grip, electra, draw, step }) => {
+    await electra.click();
+    const entryInk = await draw("Career detail");
+    // Press both flips on the focused real control; press() re-focuses/checks the locator
+    // on each call, while the stable grip stays focused after the first flip.
+    await grip.press("Enter");
+    assert.equal(await board.getAttribute("data-whiteboard-face"), "front");
+    assert.equal(await grip.evaluate((element) => document.activeElement === element), true);
+    await page.keyboard.press("Enter");
+    assert.equal(await board.getAttribute("data-whiteboard-face"), "blank");
+    assert.equal(await stroke.count(), 0, "detail ink does not leak to the blank face");
+    step("blank face started clean");
+    await draw("Free drawing board");
+    await grip.press("Enter");
+    const kenomy = page.getByRole("button", { name: /Kenomy/ });
+    assert.ok(await kenomy.count(), "board-specific display label uses Kenomy");
+    assert.doesNotMatch(await kenomy.innerText(), /LTD/i);
+    await electra.click();
+    assert.equal(await stroke.getAttribute("d"), entryInk);
+    assert.equal(await board.getAttribute("data-whiteboard-moving"), "false", "reduced motion settles immediately");
+    step("detail ink restored after blank drawing");
+  })
+);
+
+test("whiteboard touch edge fling settles on a face with its tray upright", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "no-preference" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
+    await readyBoardBox(page);
+    const board = page.locator("[data-whiteboard-face]");
+    const grip = page.locator('[data-board-grip="right"]');
+    const tray = page.locator("[data-board-fixed-tray]");
+    const base = await tray.boundingBox();
+    const r = await grip.boundingBox();
+    assert.ok(r);
+    const t = await touchSession(page);
+    const x = Math.min(837, Math.round(r.x + r.width / 2));
+    const y = Math.round(r.y + r.height * .33);
+    await t.down(1, x, y);
+    await t.move(1, x, y + 36);
+    await t.move(1, x, y + 80);
+    await page.waitForFunction(() => document.querySelector("[data-whiteboard-face]")?.getAttribute("data-whiteboard-moving") === "true");
+    await t.up(1);
+    await page.waitForFunction(() => document.querySelector("[data-whiteboard-face]")?.getAttribute("data-whiteboard-moving") === "false");
+    assert.match(await board.getAttribute("data-whiteboard-face"), /^(front|blank)$/);
+    assert.deepEqual(await tray.boundingBox(), base);
+    assert.equal(await grip.evaluate((node) => getComputedStyle(node.parentElement.firstElementChild).transform), "none");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});

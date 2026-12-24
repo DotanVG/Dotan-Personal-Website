@@ -9,13 +9,14 @@ import type { Quality } from "./quality";
 import { ARCADE, ARCADE_SCREEN_LOCAL, WHITEBOARD, surfaceFor, type StationId, type Vec3 } from "./stations";
 import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, woodFloor } from "./textures";
 import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, BOARD_SUPPORT, CONTROL_PANEL, DESK_SUPPORT, DESK_DETAILS, deskDetailPosition, LOUNGE, LOUNGE_LEG, POSTERS } from "./layout";
-import type { RestingPropSources } from "./physics";
+import { RUG, type RestingPropSources } from "./physics";
 import { DiscoParty } from "./DiscoParty";
 import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
 import { breathe, neonLevel } from "./flicker";
 import { clickSuppressed, useRoom } from "./roomStore";
 import { spotlightStep } from "./spotlight";
 import { CoinDoor, coinDoorEnabled } from "./CoinDoor";
+import { whiteboardPose } from "./whiteboardFlip";
 
 export type Fonts = { hand: string; sans: string; mono: string };
 
@@ -298,8 +299,8 @@ function Shell({ m }: { m: Mats }) {
         <boxGeometry args={[W, 0.1, 0.02]} />
       </mesh>
       {/* Rug */}
-      <mesh rotation-x={-Math.PI / 2} position={[0.25, 0.006, -1.05]} material={m.fabric} receiveShadow>
-        <planeGeometry args={[3, 2]} />
+      <mesh rotation-x={-Math.PI / 2} position={[RUG.x, 0.006, RUG.z]} material={m.fabric} receiveShadow>
+        <planeGeometry args={[RUG.width, RUG.depth]} />
       </mesh>
     </group>
   );
@@ -547,15 +548,29 @@ function Arcade({ m, reduced, events }: { m: Mats; reduced: boolean; events: Eve
 function Whiteboard({ m, events }: { m: Mats; events: Events }) {
   const { w, h } = WHITEBOARD;
   const { x, post, foot, caster } = BOARD_SUPPORT;
+  const hinge = useRef<THREE.Group>(null);
+  useFrame(() => { if (hinge.current) hinge.current.rotation.x = whiteboardPose.angle; });
   return (
     <group name="wheel-station-whiteboard" position={WHITEBOARD.pos} rotation-y={WHITEBOARD.rotY} {...events}>
-      <mesh material={m.whiteboard}>
-        <planeGeometry args={[w, h]} />
-      </mesh>
-      <RoundedBox args={[w + 0.06, h + 0.06, 0.03]} radius={0.01} smoothness={2} position-z={-0.018} material={m.alu} castShadow />
+      <group ref={hinge} position-z={-0.018}>
+        <mesh material={m.whiteboard} position-z={0.018}>
+          <planeGeometry args={[w, h]} />
+        </mesh>
+        <mesh rotation-x={Math.PI} position-z={-0.018}>
+          <planeGeometry args={[w, h]} />
+          <meshPhysicalMaterial color="#f8f9f5" roughness={0.18} clearcoat={1} />
+        </mesh>
+        <RoundedBox args={[w + 0.06, h + 0.06, 0.03]} radius={0.01} smoothness={2} material={m.alu} castShadow />
+      </group>
       {/* Mobile stand: two posts on castered feet */}
       {[-1, 1].map((sx) => (
         <group key={sx} position-x={sx * x}>
+          <mesh position={[0, 0, -0.018]} rotation-z={Math.PI / 2} material={m.plastic} castShadow>
+            <cylinderGeometry args={[0.049, 0.049, 0.10, 24]} />
+          </mesh>
+          <mesh position={[sx * 0.055, 0, -0.018]} rotation-z={Math.PI / 2} material={m.alu}>
+            <cylinderGeometry args={[0.028, 0.028, 0.012, 20]} />
+          </mesh>
           <mesh position-y={post.y} material={m.alu} castShadow>
             <boxGeometry args={post.size} />
           </mesh>
@@ -569,14 +584,27 @@ function Whiteboard({ m, events }: { m: Mats; events: Events }) {
           ))}
         </group>
       ))}
-      <mesh position={[0, -h / 2 - 0.04, 0.04]} material={m.alu} castShadow>
+      <mesh position={[0, -h / 2 - 0.07, 0.005]} material={m.alu} castShadow>
+        <boxGeometry args={[x * 2, 0.035, 0.037]} />
+      </mesh>
+      <mesh position={[0, -h / 2 - 0.04, 0.07]} material={m.alu} castShadow>
         <boxGeometry args={[w * 0.6, 0.02, 0.08]} />
       </mesh>
       {(["#1f4fa8", "#b3262d", "#1b1d22"] as const).map((c, i) => (
-        <mesh key={c} position={[-0.2 + i * 0.14, -h / 2 - 0.022, 0.05]} rotation-z={Math.PI / 2}>
-          <cylinderGeometry args={[0.009, 0.009, 0.12, 10]} />
-          <meshStandardMaterial color={c} roughness={0.4} />
-        </mesh>
+        <group key={c} position={[-0.2 + i * 0.14, -h / 2 - 0.022, 0.07]} rotation-z={Math.PI / 2}>
+          <mesh>
+            <cylinderGeometry args={[0.009, 0.009, 0.095, 12]} />
+            <meshStandardMaterial color="#e8e8e2" roughness={0.4} />
+          </mesh>
+          <mesh position-y={0.058}>
+            <cylinderGeometry args={[0.010, 0.010, 0.030, 12]} />
+            <meshStandardMaterial color={c} roughness={0.4} />
+          </mesh>
+          <mesh position-y={-0.037}>
+            <cylinderGeometry args={[0.0091, 0.0091, 0.01, 12]} />
+            <meshStandardMaterial color={c} roughness={0.4} />
+          </mesh>
+        </group>
       ))}
     </group>
   );

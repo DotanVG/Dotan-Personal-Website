@@ -5,6 +5,7 @@ import { experience } from "@/content/experience";
 import { selectedProjectImages } from "@/content/selected-project-images";
 import { extendedRoomRosterEnabled } from "@/content/poseidon-stage";
 import { roomPickerGames, roomDeskProjects } from "./games";
+import { whiteboardCompanyLabel } from "./whiteboardFlip";
 
 function canvas(w: number, h: number) {
   const c = document.createElement("canvas");
@@ -142,7 +143,7 @@ export function whiteboard(hand: string, w: number, h: number) {
       g.fillText(row.b, x + 34, y + 42);
     });
   };
-  col("Experience", 50, experience.map((e) => ({ a: e.company, b: `${e.start} – ${e.end}` })));
+  col("Experience", 50, experience.map((e) => ({ a: whiteboardCompanyLabel(e.company), b: `${e.start} – ${e.end}` })));
   col("Education", 640, education.map((e) => ({ a: e.school, b: `${e.start === e.end ? e.start : `${e.start} – ${e.end}`}` })));
   return tex(c);
 }
