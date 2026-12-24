@@ -366,9 +366,29 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       if (playControls && useRoom.getState().arcadeGutters) useRoom.setState({ arcadeGutters: false });
     };
   }, [panel, playControls]);
+  // The projection still runs at full precision, but do not send the same
+  // layout values through CSSOM every rendered frame once the cabinet settles.
+  const arcadeStyles = useRef<{ element: HTMLElement; values: Map<string, string> } | null>(null);
   useFrame(({ camera, size }) => {
     const el = panel.current;
-    if (!el || !station) return;
+    if (!el || !station) {
+      arcadeStyles.current = null;
+      return;
+    }
+    if (station !== "arcade") arcadeStyles.current = null;
+    const writeArcade = (key: string, value: string) => {
+      if (arcadeStyles.current?.element !== el) arcadeStyles.current = { element: el, values: new Map() };
+      // The visibility effect above can clear this flag during game swaps.
+      // Read the actual property so the next rendered frame can restore it.
+      if (key === "--cabinet-play-visible") {
+        if (el.style.getPropertyValue(key) !== value) el.style.setProperty(key, value);
+        return;
+      }
+      const { values } = arcadeStyles.current;
+      if (values.get(key) === value) return;
+      values.set(key, value);
+      el.style.setProperty(key, value);
+    };
     // Keep non-computer stations on their established projection cadence.
     if (station === "computer" || station === "whiteboard") camera.updateMatrixWorld();
     const s = surfaceFor(station, size.width, size.height);
@@ -414,14 +434,14 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
     if (game) {
       // Compute both frames even while picking. CSS switches them in the same
       // commit as the iframe, rather than painting it in the old picker shell.
-      el.style.setProperty("--arcade-left", `${screen.left}px`);
-      el.style.setProperty("--arcade-layout-width", `${screen.width}px`);
-      el.style.setProperty("--arcade-game-left", `${game.left}px`);
-      el.style.setProperty("--arcade-game-width", `${game.width}px`);
-      el.style.setProperty("--arcade-picker-top", `${screen.top}px`);
-      el.style.setProperty("--arcade-picker-height", `${screen.height}px`);
-      el.style.setProperty("--arcade-game-top", `${game.top}px`);
-      el.style.setProperty("--arcade-game-height", `${game.height}px`);
+      writeArcade("--arcade-left", `${screen.left}px`);
+      writeArcade("--arcade-layout-width", `${screen.width}px`);
+      writeArcade("--arcade-game-left", `${game.left}px`);
+      writeArcade("--arcade-game-width", `${game.width}px`);
+      writeArcade("--arcade-picker-top", `${screen.top}px`);
+      writeArcade("--arcade-picker-height", `${screen.height}px`);
+      writeArcade("--arcade-game-top", `${game.top}px`);
+      writeArcade("--arcade-game-height", `${game.height}px`);
       // The cabinet glass is in front of the recessed CRT and its side trim,
       // but still behind the deck's raised joystick and buttons.
       alignScreenAperture(aperture.current, camera, size, s, rectQuad(embedded ? el.getBoundingClientRect() : screen), embedded && size.height < 500 && size.width > size.height ? 0.085 : 0.06);
@@ -440,10 +460,11 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
       // Native touch targets move with the cabinet hardware, rather than floating in the screen.
       const gutter = playControls ? cabinetGutterLayout(r, size.width, size.height) : null;
       if (useRoom.getState().arcadeGutters !== Boolean(gutter)) useRoom.setState({ arcadeGutters: Boolean(gutter) });
-      el.dataset.cabinetPlacement = gutter ? "side" : "deck";
-      el.style.setProperty("--cabinet-side-stick", gutter ? `${gutter.stick}px` : "52px");
-      el.style.setProperty("--cabinet-side-button", gutter ? `${gutter.button}px` : "44px");
-      el.style.setProperty("--cabinet-side-opacity", gutter ? "1" : "0");
+      const placement = gutter ? "side" : "deck";
+      if (el.dataset.cabinetPlacement !== placement) el.dataset.cabinetPlacement = placement;
+      writeArcade("--cabinet-side-stick", gutter ? `${gutter.stick}px` : "52px");
+      writeArcade("--cabinet-side-button", gutter ? `${gutter.button}px` : "44px");
+      writeArcade("--cabinet-side-opacity", gutter ? "1" : "0");
       let previousX = 0;
       let minGap = 44;
       for (let i = 0; i < pickerControls.length; i++) {
@@ -453,11 +474,11 @@ function PanelTracker({ station, panel, picker = false, playControls = false, em
         const y = gutter?.points[i][1] ?? (playControls ? Math.max(projectedY, r.height + (i === 0 ? 27 : 23)) : projectedY);
         if (i > 1) minGap = Math.min(minGap, Math.abs(x - previousX));
         previousX = x;
-        el.style.setProperty(`--cabinet-x-${i}`, `${x}px`);
-        el.style.setProperty(`--cabinet-y-${i}`, `${y}px`);
+        writeArcade(`--cabinet-x-${i}`, `${x}px`);
+        writeArcade(`--cabinet-y-${i}`, `${y}px`);
       }
-      el.style.setProperty("--cabinet-button-size", `${gutter?.button ?? minGap}px`);
-      el.style.setProperty(playControls ? "--cabinet-play-visible" : "--cabinet-controls-visible", "visible");
+      writeArcade("--cabinet-button-size", `${gutter?.button ?? minGap}px`);
+      writeArcade(playControls ? "--cabinet-play-visible" : "--cabinet-controls-visible", "visible");
     }
   });
   return station === "arcade" ? <ScreenAperture mesh={aperture} /> : null;
