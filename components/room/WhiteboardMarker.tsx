@@ -253,6 +253,11 @@ export function WhiteboardMarker() {
             onClick={() => pick(inkColor)}
             className="pointer-events-auto absolute z-10 size-10 -translate-x-1/2 -translate-y-1/2 rounded-full outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
             style={{ left: `var(--board-marker-${inkColor}-x)`, top: `var(--board-marker-${inkColor}-y)` }}>
+            {held === inkColor && (
+              <span aria-hidden="true" data-board-return-slot
+                className="pointer-events-none absolute left-1/2 top-1/2 block h-7 w-9 -translate-x-1/2 -translate-y-1/2 rounded-md border border-dashed border-white/75 bg-white/10"
+                style={{ outline: `1px solid ${INKS[inkColor].stroke}` }} />
+            )}
             {held === inkColor && returnCue && (
               <span aria-hidden="true" data-board-return-cue
                 className="pointer-events-none absolute left-1/2 top-1/2 block h-7 w-9 -translate-x-1/2 -translate-y-1/2 rounded-md border-2 border-white/90 bg-white/20 shadow-[0_0_9px_2px_#204ca0a6] motion-safe:animate-pulse"

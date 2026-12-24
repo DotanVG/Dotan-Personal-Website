@@ -458,9 +458,11 @@ test("native touch turns the board both ways and the brief marker cue points to 
     assert.equal(await page.locator("[data-board-stroke]").count(), 1, "with a marker held the same gesture writes instead of turning");
     await waitForBoardFace(page, "front");
     await cue.waitFor({ state: "detached" });
+    assert.ok(await blue.locator("[data-board-return-slot]").isVisible(), "a quiet return outline stays until the marker is parked");
     assert.deepEqual(await blue.boundingBox(), trayPosition);
     await blue.tap();
     assert.equal(await blue.getAttribute("aria-pressed"), "false");
+    assert.equal(await blue.locator("[data-board-return-slot]").count(), 0);
     assert.equal(await page.evaluate(() => window.scrollX), 0);
     assert.deepEqual(realErrors(logs), []);
   } finally {
