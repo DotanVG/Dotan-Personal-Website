@@ -27,7 +27,7 @@ function path(stroke: BoardStroke) {
 
 /** Semantic controls projected onto the one 3D board. No HTML face, chassis or tray. */
 export function WhiteboardMarker() {
-  const [held, setHeld] = useState<BoardInk | null>(null);
+  const [held, setHeld] = useState<BoardInk | "eraser" | null>(null);
   const [returnCue, setReturnCue] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
@@ -100,14 +100,14 @@ export function WhiteboardMarker() {
     };
   }, [stop]);
 
-  function pick(inkColor: BoardInk) {
+  function pick(inkColor: BoardInk | "eraser") {
     stop();
     clearTouchCue();
     setHovered(null);
     setFocused(null);
     const next = held === inkColor ? null : inkColor;
     whiteboardPose.marker = next;
-    setReturnCue(next !== null);
+    setReturnCue(next !== null && next !== "eraser");
     setHeld(next);
   }
 
@@ -162,7 +162,9 @@ export function WhiteboardMarker() {
     pointer.current = event.pointerId;
     lastInk.current = { point: p, face: inkFace };
     marker.current?.setAttribute("data-writing", "");
-    useRoom.getState().beginBoardStroke(p, held, inkFace);
+    const room = useRoom.getState();
+    if (held === "eraser") { room.setBoardDrawing(true); room.eraseBoardAt(p, inkFace); }
+    else room.beginBoardStroke(p, held, inkFace);
     showMarker(p);
   }
 
@@ -186,6 +188,10 @@ export function WhiteboardMarker() {
       return;
     }
     const [entry, exit] = segment;
+    if (held === "eraser") {
+      store.eraseBoardAt(exit, prior.face, entry);
+      return;
+    }
     // Each trip outside the board ends the ink path. Re-entry begins at the
     // current edge, not the far-away exit of the previous stroke.
     if (!onBoard(prior.point) || !store.boardDrawing) store.beginBoardStroke(entry, held, prior.face);
@@ -292,6 +298,16 @@ export function WhiteboardMarker() {
 
           {held && (
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 [clip-path:inset(0)]">
+            {held === "eraser" ? (
+            <svg ref={marker} aria-hidden="true" data-eraser-in-hand viewBox="0 0 70 34" width="70" height="34"
+              style={{ visibility: "hidden", transformOrigin: "0px 26px" }}
+              className="pointer-events-none absolute left-0 top-0 overflow-visible">
+              <g transform="rotate(-20 0 26)">
+                <rect x="-13" y="18" width="28" height="16" rx="4" fill="#313941" />
+                <rect x="-13" y="14" width="28" height="14" rx="4" fill="#c6ccd0" stroke="#637281" />
+              </g>
+            </svg>
+            ) : (
             <svg ref={marker} aria-hidden="true" data-marker-in-hand viewBox="0 0 70 34" width="70" height="34"
               style={{ visibility: "hidden", color: INKS[held].stroke, transformOrigin: "0px 26px" }}
               className="pointer-events-none absolute left-0 top-0 overflow-visible">
@@ -308,6 +324,7 @@ export function WhiteboardMarker() {
                 <path d="M25 29h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity=".75" />
               </g>
             </svg>
+            )}
             </div>
           )}
 
@@ -328,6 +345,14 @@ export function WhiteboardMarker() {
         </button>
       ))}
       <div data-board-fixed-tray role="group" aria-label="Physical whiteboard markers" className="pointer-events-none absolute inset-0">
+        <button type="button" aria-label="Whiteboard eraser" aria-pressed={held === "eraser"}
+          title={held === "eraser" ? "Return eraser to tray" : "Pick up eraser"}
+          data-board-eraser data-eraser-tray={held === "eraser" ? "empty" : "holding"}
+          onClick={() => pick("eraser")}
+          className="pointer-events-auto absolute z-10 size-10 -translate-x-1/2 -translate-y-1/2 rounded-md outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
+          style={{ left: "var(--board-marker-eraser-x)", top: "var(--board-marker-eraser-y)" }}>
+          {held === "eraser" && <span aria-hidden className="pointer-events-none absolute inset-2 rounded border border-dashed border-white/75" />}
+        </button>
         {BOARD_MARKERS.map(({ ink: inkColor }) => (
           <button key={inkColor} type="button"
             aria-label={held === inkColor || (!held && inkColor === "blue") ? "Whiteboard marker" : `${INKS[inkColor].name} ink`}
