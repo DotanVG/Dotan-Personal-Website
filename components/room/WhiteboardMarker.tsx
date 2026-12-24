@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { useRoom, type BoardInk, type BoardPoint, type BoardStroke } from "./roomStore";
 import { useWhiteboardFlip } from "./useWhiteboardFlip";
 import { whiteboardPose } from "./whiteboardFlip";
+import { wheelPx } from "./wheel";
 import { BOARD_ART_HEIGHT, BOARD_ART_WIDTH, BOARD_ENTRIES, BOARD_INKS as INKS, BOARD_MARKERS } from "./whiteboardContent";
 
 /** Convert from the exact projected board bounds into the mesh texture's coordinates. */
@@ -25,6 +26,9 @@ function path(stroke: BoardStroke) {
 /** Semantic controls projected onto the one 3D board. No HTML face, chassis or tray. */
 export function WhiteboardMarker() {
   const [held, setHeld] = useState<BoardInk | null>(null);
+  const [returnCue, setReturnCue] = useState(false);
+  const faceGesture = useRef<number | null>(null);
+  const skipFaceClick = useRef(false);
   const pointer = useRef<number | null>(null);
   const board = useRef<HTMLDivElement>(null);
   const detailCard = useRef<HTMLElement>(null);
@@ -79,7 +83,29 @@ export function WhiteboardMarker() {
     stop();
     const next = held === inkColor ? null : inkColor;
     whiteboardPose.marker = next;
+    setReturnCue(next !== null);
     setHeld(next);
+  }
+
+  useEffect(() => {
+    if (!held) return;
+    const hide = window.setTimeout(() => setReturnCue(false), 1800);
+    return () => window.clearTimeout(hide);
+  }, [held]);
+
+  function finishFaceGesture(event: PointerEvent<HTMLDivElement>, canceled = false) {
+    if (faceGesture.current !== event.pointerId) return;
+    faceGesture.current = null;
+    flip.up(event, canceled);
+  }
+
+  function wheelFlip(event: React.WheelEvent) {
+    event.stopPropagation();
+    const now = performance.now();
+    if (held || event.ctrlKey || event.metaKey || flip.flipping || now - lastWheel.current < 600 || Math.abs(event.deltaY) <= Math.abs(event.deltaX) || Math.abs(wheelPx(event.deltaY, event.deltaMode, innerHeight)) < 18) return;
+    lastWheel.current = now;
+    manual();
+    flip.turn(Math.sign(event.deltaY));
   }
 
   function down(event: PointerEvent<SVGSVGElement>) {
@@ -132,13 +158,30 @@ export function WhiteboardMarker() {
   }, [entry, flip.flipping]);
 
   return (
-    <div className="pointer-events-none relative h-full w-full" data-whiteboard-surface="physical" data-whiteboard-face={inkFace} data-whiteboard-moving={flip.flipping}>
-      <div ref={board} className="pointer-events-auto absolute inset-0 outline-none" tabIndex={0} data-autofocus
+    <div className="pointer-events-none relative h-full w-full" data-whiteboard-surface="physical" data-whiteboard-face={inkFace} data-whiteboard-moving={flip.flipping}
+      onPointerDown={(event) => {
+        const target = event.target;
+        if (held || flip.flipping || !event.isPrimary || event.button !== 0 || !(target instanceof Node) || !board.current?.contains(target)) return;
+        skipFaceClick.current = false;
+        faceGesture.current = event.pointerId;
+        flip.down(event, true);
+      }}
+      onPointerMove={(event) => {
+        if (faceGesture.current === event.pointerId) flip.move(event, () => {
+          skipFaceClick.current = true;
+          manual();
+        });
+      }}
+      onPointerUp={(event) => finishFaceGesture(event)}
+      onPointerCancel={(event) => finishFaceGesture(event, true)}
+      onPointerLeave={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) finishFaceGesture(event, true); }}
+      onLostPointerCapture={(event) => { if (event.target === event.currentTarget) finishFaceGesture(event, true); }}>
+      <div ref={board} className={cn("pointer-events-auto absolute inset-0 select-none touch-none outline-none", !held && "cursor-grab active:cursor-grabbing")} onWheel={wheelFlip} tabIndex={0} data-autofocus
         aria-label={flip.side === "front" ? "Career timeline" : detail ? "Career detail" : "Free drawing board"}
         inert={flip.flipping}>
         {flip.side === "front" ? BOARD_ENTRIES.map((item) => (
           <button key={item.key} type="button" aria-label={`${item.name} (${item.years}) ${item.role}`}
-            disabled={!!held} onClick={(event) => openDetail(item.key, event.detail === 0)}
+            disabled={!!held} onClick={(event) => { if (event.detail === 0 || !skipFaceClick.current) openDetail(item.key, event.detail === 0); }}
             className="absolute rounded-sm outline-none enabled:hover:outline enabled:hover:outline-1 enabled:hover:outline-[#45688d] focus-visible:outline-2 focus-visible:outline-[#45688d]"
             style={{ left: `${item.hit.x / BOARD_ART_WIDTH * 100}%`, top: `${item.hit.y / BOARD_ART_HEIGHT * 100}%`,
               width: `${item.hit.w / BOARD_ART_WIDTH * 100}%`, height: `${item.hit.h / BOARD_ART_HEIGHT * 100}%` }} />
@@ -193,18 +236,11 @@ export function WhiteboardMarker() {
           className="group pointer-events-auto absolute top-0 bottom-0 z-20 flex w-7 touch-none items-center justify-center rounded-md outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
           style={edge === "left" ? { left: "var(--board-grip-left, 0px)" } : { right: "var(--board-grip-right, 0px)" }}
           onPointerDown={(e) => { skipGripClick.current = false; manual(); flip.down(e); }}
-          onPointerMove={flip.move}
+          onPointerMove={(event) => flip.move(event)}
           onPointerUp={(e) => { skipGripClick.current = flip.up(e); }}
           onPointerCancel={(e) => { skipGripClick.current = flip.up(e, true); }}
           onClick={(e) => { e.stopPropagation(); if (!skipGripClick.current || e.detail === 0) { manual(); flip.turn(); } skipGripClick.current = false; }}
-          onWheel={(e) => {
-            e.stopPropagation();
-            const now = performance.now();
-            if (flip.flipping || now - lastWheel.current < 600 || Math.abs(e.deltaY) < 18) return;
-            lastWheel.current = now;
-            manual();
-            flip.turn();
-          }}>
+          onWheel={wheelFlip}>
           <span aria-hidden className="h-9 w-2 rounded-full bg-[#8cb0c7] opacity-0 group-hover:opacity-75 group-focus-visible:opacity-75" />
         </button>
       ))}
@@ -216,7 +252,13 @@ export function WhiteboardMarker() {
             title={held === inkColor ? `Return ${INKS[inkColor].name.toLowerCase()} marker to tray` : `Pick up ${INKS[inkColor].name.toLowerCase()} marker`}
             onClick={() => pick(inkColor)}
             className="pointer-events-auto absolute z-10 size-10 -translate-x-1/2 -translate-y-1/2 rounded-full outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
-            style={{ left: `var(--board-marker-${inkColor}-x)`, top: `var(--board-marker-${inkColor}-y)` }} />
+            style={{ left: `var(--board-marker-${inkColor}-x)`, top: `var(--board-marker-${inkColor}-y)` }}>
+            {held === inkColor && returnCue && (
+              <span aria-hidden="true" data-board-return-cue
+                className="pointer-events-none absolute left-1/2 top-1/2 block h-7 w-9 -translate-x-1/2 -translate-y-1/2 rounded-md border-2 border-white/90 bg-white/20 shadow-[0_0_9px_2px_#204ca0a6] motion-safe:animate-pulse"
+                style={{ outline: `2px solid ${INKS[inkColor].stroke}` }} />
+            )}
+          </button>
         ))}
       </div>
     </div>

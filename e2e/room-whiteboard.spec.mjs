@@ -209,11 +209,16 @@ test("quick swipes draw only with a held marker and never scroll a physical boar
     await swipe(1);
     assert.equal(await board.evaluate((node) => node.scrollTop), 0, "armed swipes never scroll the board");
     const stroke = page.locator("[data-board-stroke]");
-    assert.match(await stroke.getAttribute("d"), /^M.+L/, "a quick swipe draws a continuous stroke");
+    const frontInk = await stroke.getAttribute("d");
+    assert.match(frontInk, /^M.+L/, "a quick swipe draws a continuous stroke");
     await marker.tap();
     await swipe(2);
-    assert.equal(await board.evaluate((node) => node.scrollTop), 0, "the physical board does not scroll after the marker is parked");
-    assert.equal(await stroke.count(), 1, "a swipe with the marker parked does not add ink");
+    const rear = page.getByLabel("Free drawing board", { exact: true });
+    assert.equal(await rear.evaluate((node) => node.scrollTop), 0, "the physical board does not scroll after the marker is parked");
+    assert.equal(await stroke.count(), 0, "a swipe with the marker parked turns the board without adding ink");
+    await page.getByRole("button", { name: "Return to front from right edge" }).tap();
+    assert.equal(await stroke.count(), 1);
+    assert.equal(await stroke.getAttribute("d"), frontInk, "turning did not erase the front ink");
     assert.equal(await marker.getAttribute("data-marker-tray"), "holding");
     assert.equal(await attr(page, "station"), "whiteboard");
     assert.deepEqual(realErrors(logs), []);
@@ -287,9 +292,9 @@ test("whiteboard blank ink does not replace saved career detail ink", { timeout:
     step("blank face started clean");
     await draw("Free drawing board");
     await grip.press("Enter");
-    const kenomy = page.getByRole("button", { name: /Kenomy/ });
-    assert.ok(await kenomy.count(), "board-specific display label uses Kenomy");
-    assert.doesNotMatch(await kenomy.innerText(), /LTD/i);
+    const kanomi = page.getByRole("button", { name: /Kanomi/ });
+    assert.ok(await kanomi.count(), "board-specific display label uses Kanomi");
+    assert.doesNotMatch(await kanomi.innerText(), /LTD/i);
     await electra.click();
     assert.equal(await stroke.getAttribute("d"), entryInk);
     assert.equal(await board.getAttribute("data-whiteboard-moving"), "false", "reduced motion settles immediately");
@@ -369,6 +374,94 @@ test("whiteboard close-up keeps the same scene mesh and paints ink on that mesh"
     assert.equal((await physical()).hinge, initial.hinge);
     assert.equal(await page.evaluate(() => window.scrollX), beforeScroll, "flipping never pans the page horizontally");
     assert.deepEqual(await page.locator('button[data-physical-marker="blue"]').boundingBox(), box);
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+const waitForBoardFace = (page, face) =>
+  page.locator(`[data-whiteboard-face="${face}"][data-whiteboard-moving="false"]`).waitFor();
+
+test("mouse drags and wheel turn the same physical board; a normal entry click still opens details", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).click();
+    const r = await readyBoardBox(page);
+    const kanomi = page.getByRole("button", { name: /^Kanomi \(/ });
+    assert.doesNotMatch(await kanomi.getAttribute("aria-label"), /LTD|Kenomy/);
+    const entry = await kanomi.boundingBox();
+    assert.ok(entry);
+    const x = Math.round(entry.x + entry.width * .5);
+    const y = Math.round(entry.y + entry.height * .5);
+    const dragFace = async (start, delta) => {
+      await page.mouse.move(x, start);
+      await page.mouse.down();
+      await page.mouse.move(x, start + delta, { steps: 6 });
+      await page.mouse.up();
+    };
+
+    await dragFace(y, 22);
+    await waitForBoardFace(page, "front");
+    assert.equal(await page.getByRole("article", { name: "Kanomi" }).count(), 0, "a short drag over an entry does not open its detail");
+    await dragFace(y, 98);
+    await waitForBoardFace(page, "blank");
+    await page.waitForFunction(() => Math.abs(window.__roomWhiteboard().angle - Math.PI) < .001);
+    await dragFace(Math.round(r.y + r.height * .70), -105);
+    await waitForBoardFace(page, "front");
+    await page.waitForFunction(() => Math.abs(window.__roomWhiteboard().angle) < .001);
+
+    await page.mouse.move(Math.round(r.x + r.width * .6), Math.round(r.y + r.height * .54));
+    await page.mouse.wheel(0, -100);
+    await waitForBoardFace(page, "blank");
+    await page.waitForFunction(() => Math.abs(window.__roomWhiteboard().angle + Math.PI) < .001);
+    await page.getByRole("button", { name: "Return to front from left edge" }).click();
+    await waitForBoardFace(page, "front");
+    await kanomi.click();
+    await page.getByRole("heading", { name: "Kanomi", exact: true }).waitFor();
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("native touch turns the board both ways and the brief marker cue points to its stationary slot", { timeout: 240000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
+    const r = await readyBoardBox(page);
+    const blue = page.locator('[data-physical-marker="blue"]');
+    const trayPosition = await blue.boundingBox();
+    const t = await touchSession(page);
+    const x = Math.round(r.x + r.width * .48);
+    const top = Math.round(r.y + r.height * .20);
+    const bottom = Math.round(r.y + r.height * .80);
+    const gesture = async (id, from, to) => {
+      await t.down(id, x, from);
+      await t.move(id, x, Math.round((from + to) / 2));
+      await t.move(id, x, to);
+      await t.up(id);
+    };
+    await gesture(20, top, Math.max(top + 85, bottom));
+    await waitForBoardFace(page, "blank");
+    await page.waitForFunction(() => Math.abs(window.__roomWhiteboard().angle - Math.PI) < .001);
+    await gesture(21, bottom, Math.min(bottom - 85, top));
+    await waitForBoardFace(page, "front");
+
+    await blue.tap();
+    const cue = blue.locator("[data-board-return-cue]");
+    await cue.waitFor({ state: "visible" });
+    assert.equal(await cue.evaluate((node) => getComputedStyle(node).animationName), "none");
+    await gesture(22, top, Math.max(top + 85, bottom));
+    assert.equal(await page.locator("[data-board-stroke]").count(), 1, "with a marker held the same gesture writes instead of turning");
+    await waitForBoardFace(page, "front");
+    await cue.waitFor({ state: "detached" });
+    assert.deepEqual(await blue.boundingBox(), trayPosition);
+    await blue.tap();
+    assert.equal(await blue.getAttribute("aria-pressed"), "false");
+    assert.equal(await page.evaluate(() => window.scrollX), 0);
     assert.deepEqual(realErrors(logs), []);
   } finally {
     await browser.close();

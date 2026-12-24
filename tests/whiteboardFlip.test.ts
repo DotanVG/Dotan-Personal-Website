@@ -4,8 +4,8 @@ import { whiteboardCompanyLabel, whiteboardFace, whiteboardReadableAngle, whiteb
 
 test("whiteboard abbreviates only the two requested company labels", () => {
   assert.equal(whiteboardCompanyLabel("Electra Megason, LTD."), "Electra Megason");
-  assert.equal(whiteboardCompanyLabel("Kanomi LTD"), "Kenomy");
-  assert.equal(whiteboardCompanyLabel("Kenomy"), "Kenomy");
+  assert.equal(whiteboardCompanyLabel("Kanomi LTD"), "Kanomi");
+  assert.equal(whiteboardCompanyLabel("KANOMI, LTD."), "KANOMI");
   assert.equal(whiteboardCompanyLabel("Other LTD"), "Other LTD");
 });
 

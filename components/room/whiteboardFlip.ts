@@ -5,7 +5,7 @@ export const whiteboardPose: { angle: number; detail: string | null; marker: Boa
 
 export function whiteboardCompanyLabel(name: string) {
   // The standalone career records keep their source spelling and legal suffixes.
-  if (/^(?:kanomi|kenomy)(?:\s*[,\.]?\s*ltd\.?)?$/i.test(name.trim())) return "Kenomy";
+  if (/^kanomi(?:\s*[,\.]?\s*ltd\.?)?$/i.test(name.trim())) return name.trim().replace(/\s*[,\.]?\s*ltd\.?$/i, "");
   if (/^electra megason(?:\s*[,\.]?\s*ltd\.?)?$/i.test(name.trim())) return "Electra Megason";
   return name;
 }

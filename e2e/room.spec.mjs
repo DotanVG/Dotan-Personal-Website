@@ -72,7 +72,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     await timeline.waitFor({ state: "visible" });
     const stations = timeline.getByRole("button");
     // The words are drawn on the physical front face, but each row remains a named action.
-    for (const name of [/^Zota \(/, /^Ness Technologies \(/, /^HackerU Pro \(/, /^ORT College, Rehovot \(/, /^Kenomy \(/, /^Electra Megason \(/]) {
+    for (const name of [/^Zota \(/, /^Ness Technologies \(/, /^HackerU Pro \(/, /^ORT College, Rehovot \(/, /^Kanomi \(/, /^Electra Megason \(/]) {
       await timeline.getByRole("button", { name }).waitFor({ state: "visible" });
     }
     const labels = await stations.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
