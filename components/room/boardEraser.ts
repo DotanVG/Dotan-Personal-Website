@@ -1,13 +1,29 @@
 import type { BoardPoint, BoardStroke } from "./roomStore";
 
 export const BOARD_ERASER_RADIUS = 21;
+const boxes = new WeakMap<BoardStroke, readonly [number, number, number, number]>();
+
+function hitsBounds(stroke: BoardStroke, at: BoardPoint) {
+  let box = boxes.get(stroke);
+  if (!box) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [x,y] of stroke.points) {
+      minX = Math.min(minX, x); minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+    }
+    box = [minX, minY, maxX, maxY];
+    boxes.set(stroke, box);
+  }
+  const r = BOARD_ERASER_RADIUS, [x,y] = at;
+  return x+r >= box[0] && y+r >= box[1] && x-r <= box[2] && y-r <= box[3];
+}
 
 /** Remove only the pieces of the active face's user paths that enter the eraser. */
 export function eraseBoardInk(strokes: readonly BoardStroke[], face: string, at: BoardPoint): readonly BoardStroke[] {
   const rr = BOARD_ERASER_RADIUS ** 2;
   let changed = false;
   const result = strokes.flatMap((stroke) => {
-    if (stroke.face !== face || !stroke.points.length) return [stroke];
+    if (stroke.face !== face || !stroke.points.length || !hitsBounds(stroke, at)) return [stroke];
     const distance = (p: BoardPoint) => (p[0] - at[0]) ** 2 + (p[1] - at[1]) ** 2;
     if (stroke.points.length === 1) {
       if (distance(stroke.points[0]) >= rr) return [stroke];
