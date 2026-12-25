@@ -15,26 +15,30 @@ const [x, y, z] = HOOP.center;
 
 function makeNet() {
   const n = 12;
-  const profile = [{ y: -.018, r: .233 }, { y: -.083, r: .215 }, { y: -.15, r: .185 }, { y: -.216, r: .148 }, { y: -.265, r: .124 }];
+  const profile = [{ y: -.012, r: .243 }, { y: -.070, r: .232 }, { y: -.132, r: .205 }, { y: -.195, r: .178 }, { y: -.254, r: .149 }, { y: -.308, r: .126 }];
+  const tiers = ["#fff1d7", "#fff1d7", "#bd6960", "#b75d56", "#677f9e", "#7188a6"].map(hex => new THREE.Color(hex));
   const point = (i: number, row: number) => {
     const a = (i + row * .5) * 2 * Math.PI / n;
     return new THREE.Vector3(Math.cos(a) * profile[row].r, profile[row].y, mount + Math.sin(a) * profile[row].r);
   };
   const parts: THREE.BufferGeometry[] = [];
   const up = new THREE.Vector3(0, 1, 0);
-  function rope(start: THREE.Vector3, end: THREE.Vector3, radius: number) {
+  function rope(start: THREE.Vector3, end: THREE.Vector3, radius: number, color: THREE.Color) {
     const delta = end.clone().sub(start);
     const segment = new THREE.CylinderGeometry(radius, radius, delta.length(), 5, 1, true);
     segment.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, delta.normalize()));
     const center = start.clone().add(end).multiplyScalar(.5);
     segment.translate(center.x, center.y, center.z);
+    const colors = new Float32Array(segment.attributes.position.count * 3);
+    for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i);
+    segment.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     parts.push(segment);
   }
   for (let row = 0; row < profile.length; row++) for (let i = 0; i < n; i++) {
-    if (row === profile.length - 1) rope(point(i, row), point(i + 1, row), .0044);
+    if (row === profile.length - 1) rope(point(i, row), point(i + 1, row), .0041, tiers[row]);
     else {
-      rope(point(i, row), point(i, row + 1), .0037);
-      rope(point(i, row), point(i - 1, row + 1), .0037);
+      rope(point(i, row), point(i, row + 1), .0043, tiers[row]);
+      rope(point(i, row), point(i - 1, row + 1), .0043, tiers[row]);
     }
   }
   const geometry = mergeGeometries(parts)!;
@@ -156,7 +160,7 @@ export function BasketballHoop({ score, reduced }: { score: RefObject<HoopScore>
         <meshStandardMaterial color="#e54b26" emissive="#9e2f1a" emissiveIntensity={.18} metalness={.24} roughness={.43} />
       </mesh>
       <mesh name="basketball-hoop-net" geometry={net} raycast={inert}>
-        <meshStandardMaterial color="#eee1c8" emissive="#a2937a" emissiveIntensity={.25} roughness={.96} />
+        <meshStandardMaterial vertexColors emissive="#514541" emissiveIntensity={.22} roughness={.93} />
       </mesh>
       {/* Mount the display left of the hoop at the front of the wall bracket, angled toward the room. */}
       <group position={[-.65, .45, .37]}>
