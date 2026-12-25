@@ -415,7 +415,10 @@ test("wheel enters hovered stations and exits only from the scene, with inertia 
     const board = page.getByLabel("Career timeline", { exact: true });
     await board.hover();
     await page.mouse.wheel(0, 140);
-    assert.equal(await board.evaluate((node) => node.scrollTop), 0, "the physical board does not scroll");
+    // A deliberate wheel flips the board; assert against the new face, not the old label.
+    await page.locator('[data-whiteboard-face="blank"][data-whiteboard-moving="false"]').waitFor();
+    const reverse = page.getByLabel("Free drawing board", { exact: true });
+    assert.equal(await reverse.evaluate((node) => node.scrollTop), 0, "the physical board flips instead of scrolling");
     assert.equal(await attr(page, "station"), "whiteboard", "wheel on the board does not exit the station");
     await atScene(22, 325);
     await page.mouse.wheel(0, 150);
