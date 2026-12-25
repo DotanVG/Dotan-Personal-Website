@@ -851,7 +851,7 @@ test("basketball miss does not count; mouse can score and Reset clears the wall 
     assert.ok((await at(page, "basketball-hoop-rim"))[0] < (await at(page, "wheel-station-arcade"))[0]);
     const score = await at(page, "basketball-hoop-score");
     const rim = await at(page, "basketball-hoop-rim");
-    assert.ok(score[1] < rim[1] - 52, "wall display clears the rim and backboard");
+    assert.ok(score[0] < rim[0] - 14 && score[1] < rim[1] - 30, "wall display sits left and above the rim");
     await releaseAboveHoop(page, null, 64);
     await page.waitForFunction(() => window.__roomHoop().ball[1] < 1);
     assert.equal(await page.evaluate(() => window.__roomHoop().total), 0);
@@ -877,18 +877,31 @@ test("portrait touch reveals the wall hoop and makes a basket with a brief spark
     const before = await at(page, "basketball-hoop-rim");
     await touch.down(41, 62, 285);
     for (let i = 1; i <= 7; i++) {
-      await touch.move(41, 62 + i * 33, 285);
+      await touch.move(41, 62 + i * 38, 285);
       await sleep(36);
     }
     await touch.up(41);
     await page.waitForFunction((x) => {
       const rim = window.__roomScreenOf("basketball-hoop-rim");
       const score = window.__roomScreenOf("basketball-hoop-score");
-      return rim[0] > x + 20 && rim[0] > 24 && score[0] > 24 && score[0] < innerWidth - 24 && score[1] < rim[1] - 45;
+      return rim[0] > x + 20 && rim[0] > 24 && score[0] > 24 && score[0] < rim[0] - 14 && score[1] < rim[1] - 30;
     }, before[0], { timeout: 15000 });
     await releaseAboveHoop(page, touch, 0, 42);
     await page.waitForFunction(() => window.__roomHoop().total === 1 && window.__roomHoop().sparks > 0);
     await page.waitForFunction(() => window.__roomHoop().total === 1 && window.__roomHoop().sparks === 0);
+    // A second portrait swivel brings the board clear of the left edge.
+    const beforeExtraPan = await at(page, "basketball-hoop-score");
+    await touch.down(43, 62, 285);
+    for (let i = 1; i <= 5; i++) {
+      await touch.move(43, 62 + i * 34, 285);
+      await sleep(36);
+    }
+    await touch.up(43);
+    await page.waitForFunction((x) => {
+      const score = window.__roomScreenOf("basketball-hoop-score");
+      const rim = window.__roomScreenOf("basketball-hoop-rim");
+      return score[0] > Math.max(72, x + 28) && score[0] < rim[0] - 14;
+    }, beforeExtraPan[0], { timeout: 15000 });
     assert.equal(await attr(page, "station"), "overview");
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }

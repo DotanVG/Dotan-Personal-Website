@@ -158,7 +158,10 @@ export function overviewYawLimit(width: number, height: number, fovDeg = FOV, zo
   const edgeWorldYaw = Math.atan((OVERVIEW.w / 2) / depth);
   const frustumWorldYaw = Math.atan(Math.tan(halfFovX(fovDeg, width / height)) / (zoom * depth / d));
   const limit = edgeWorldYaw - frustumWorldYaw;
-  return limit > 1e-6 ? limit : 0;
+  if (limit <= 1e-6) return 0;
+  // Portrait phones crop the side walls; allow up to five extra degrees to inspect them.
+  const portraitAllowance = width < 600 ? Math.min(1, Math.max(0, (1 - width / height) * 2)) * Math.PI / 36 : 0;
+  return Math.min(edgeWorldYaw, limit + portraitAllowance);
 }
 
 /**

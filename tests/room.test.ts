@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dragPitch, OVERVIEW_MAX_ZOOM, overviewPitchBounds, EMBED_CHROME_PX, embedChromeRect, FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, dockSlideCancelled, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
+import { dragPitch, dragYaw, OVERVIEW_MAX_ZOOM, overviewPitchBounds, EMBED_CHROME_PX, embedChromeRect, FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, dockSlideCancelled, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
 import { cabinetGutterLayout, dockPx as compactDock } from "../components/room/stations";
 import { frameUrl, roomCabinetActions, roomCabinetWireButtons, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
@@ -116,6 +116,15 @@ test("overview pinch is proportional, bounded, and opens extra pan only when zoo
   assert.ok(overviewYawLimit(844, 390, FOV, 1.65) > 0);
 });
 
+test("portrait overview adds a modest turn to both side walls without widening desktop framing", () => {
+  const zoom = 0.72;
+  const limit = overviewYawLimit(390, 844, FOV, zoom);
+  assert.ok(limit > 0.38 && limit < 0.40, "phone receives about five more degrees from its old 0.30 radian limit");
+  assert.equal(dragYaw(0, 1000, 390, 844, FOV, zoom), limit);
+  assert.equal(dragYaw(0, -1000, 390, 844, FOV, zoom), -limit);
+  assert.equal(overviewYawLimit(1280, 800, FOV, zoom), 0);
+  assert.equal(overviewYawLimit(844, 390, FOV, zoom), 0);
+});
 test("zoomed overview permits bounded vertical tilt and widest framing recenters", () => {
   for (const [w, h] of [[390, 844], [844, 390], [1280, 800], [1920, 1080]]) {
     assert.deepEqual(overviewPitchBounds(w, h, FOV, 0.72), [0, 0]);
