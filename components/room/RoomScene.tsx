@@ -1419,12 +1419,29 @@ function DebugProbe() {
   useEffect(() => {
     if (process.env.MINI_DEBUG !== "1") return;
     const v = new THREE.Vector3();
-    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomArcade?: () => unknown; __roomWhiteboard?: () => { hinge: string; angle: number; frontVersion: number; backVersion: number } | null; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomRubikParticles?: () => { count: number; landed: number } | null; __roomRubikMotion?: () => { angle: number; velocity: number; trail: number; pull: number } | null; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
+    const w = window as unknown as { __roomScreenOf?: (name: string) => [number, number] | null; __roomScreenBounds?: (name: string) => [number, number, number, number] | null; __roomArcade?: () => unknown; __roomWhiteboard?: () => { hinge: string; angle: number; frontVersion: number; backVersion: number } | null; __roomDiscoMotion?: () => { angle: number; velocity: number; sweep: number[] } | null; __roomLighting?: (id: StationId) => unknown; __roomRubikParticles?: () => { count: number; landed: number } | null; __roomRubikMotion?: () => { angle: number; velocity: number; trail: number; pull: number } | null; __roomScreenDepth?: (id: "computer" | "arcade", placement: "front" | "back" | "home") => void };
     w.__roomScreenOf = (name) => {
       const o = scene.getObjectByName(name);
       if (!o) return null;
       o.getWorldPosition(v).project(camera);
       return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height];
+    };
+    w.__roomScreenBounds = (name) => {
+      const mesh = scene.getObjectByName(name);
+      if (!(mesh instanceof THREE.Mesh)) return null;
+      mesh.geometry.computeBoundingBox();
+      const box = mesh.geometry.boundingBox;
+      if (!box) return null;
+      mesh.updateWorldMatrix(true, false);
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+        v.set(x, y, z).applyMatrix4(mesh.matrixWorld).project(camera);
+        const px = ((v.x + 1) / 2) * size.width;
+        const py = ((1 - v.y) / 2) * size.height;
+        left = Math.min(left, px); right = Math.max(right, px);
+        top = Math.min(top, py); bottom = Math.max(bottom, py);
+      }
+      return [left, top, right, bottom];
     };
     w.__roomArcade = () => useRoom.getState().arcade;
     w.__roomWhiteboard = () => {
@@ -1484,7 +1501,7 @@ function DebugProbe() {
       return pool && { scale: pool.scale.x, opacity: pool.material.opacity, exposure: gl.toneMappingExposure, rim: rim?.visible,
         beam: beam?.visible ? beam.material.uniforms.strength.value : 0, anchor: anchor?.getWorldPosition(v).toArray(), fixture: fixture?.getWorldPosition(v).toArray() };
     };
-    return () => { delete w.__roomScreenOf; delete w.__roomArcade; delete w.__roomWhiteboard; delete w.__roomDiscoMotion; delete w.__roomRubikParticles; delete w.__roomRubikMotion; delete w.__roomLighting; delete w.__roomScreenDepth; };
+    return () => { delete w.__roomScreenOf; delete w.__roomScreenBounds; delete w.__roomArcade; delete w.__roomWhiteboard; delete w.__roomDiscoMotion; delete w.__roomRubikParticles; delete w.__roomRubikMotion; delete w.__roomLighting; delete w.__roomScreenDepth; };
   }, [camera, gl, invalidate, scene, size]);
   return null;
 }

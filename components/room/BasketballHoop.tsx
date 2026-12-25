@@ -163,10 +163,10 @@ export function BasketballHoop({ score, reduced }: { score: RefObject<HoopScore>
         <meshStandardMaterial vertexColors emissive="#514541" emissiveIntensity={.22} roughness={.93} />
       </mesh>
       {/* Mount the display left of the hoop at the front of the wall bracket, angled toward the room. */}
-      <group position={[-.65, .45, .37]}>
-        <mesh position={[0, 0, -.185]} raycast={inert}><boxGeometry args={[.09, .112, .37]} /><meshStandardMaterial color="#292029" roughness={.7} /></mesh>
-        <group rotation-y={-.62}>
-          <mesh raycast={inert}><boxGeometry args={[.62, .32, .085]} /><meshStandardMaterial color="#49352f" metalness={.25} roughness={.55} /></mesh>
+      <group position={[-1.31, .18, .20]}>
+        <mesh position={[0, 0, -.10]} raycast={inert}><boxGeometry args={[.09, .112, .20]} /><meshStandardMaterial color="#292029" roughness={.7} /></mesh>
+        <group rotation-y={-.29}>
+          <mesh name="basketball-score-housing" raycast={inert}><boxGeometry args={[.62, .32, .085]} /><meshStandardMaterial color="#49352f" metalness={.25} roughness={.55} /></mesh>
           <mesh position={[0, 0, .044]} raycast={inert}><planeGeometry args={[.59, .293]} /><meshBasicMaterial color="#3d2824" /></mesh>
           <mesh name="basketball-hoop-score" ref={scoreFace} position={[0, 0, .045]} raycast={inert}><planeGeometry args={[.558, .27]} /><meshBasicMaterial ref={display} toneMapped={false} color="#ffffff" /></mesh>
         </group>

@@ -844,6 +844,36 @@ async function releaseAboveHoop(page, touch, xOffset, id = 1) {
   }
 }
 
+async function assertHoopClearance(page, { visible = true, minGap = 4 } = {}) {
+  const layout = await page.evaluate(() => ({
+    width: innerWidth, height: innerHeight,
+    score: window.__roomScreenBounds("basketball-score-housing"),
+    components: ["basketball-backboard", "basketball-hoop-rim", "basketball-hoop-net"]
+      .map(name => window.__roomScreenBounds(name)),
+  }));
+  const { score, width, height, components } = layout;
+  assert.ok(score && components.every(Boolean));
+  if (visible) {
+    assert.ok(score[0] >= 0 && score[1] >= 0 && score[2] <= width && score[3] <= height,
+      "entire scoreboard inside the viewport: " + JSON.stringify(layout));
+  }
+  for (const shape of components) {
+    const gap = Math.max(shape[0] - score[2], shape[1] - score[3], score[1] - shape[3]);
+    assert.ok(gap >= minGap, "full scoreboard housing must clear each hoop part: " + JSON.stringify(layout));
+  }
+  return layout;
+}
+
+test("short landscape keeps the scoreboard clear of the whole hoop assembly", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    await assertHoopClearance(page);
+    await shot(page, "hoop-score-clearance-landscape");
+    assert.deepEqual(realErrors(logs), []);
+  } finally { await browser.close(); }
+});
+
 test("basketball miss does not count; mouse can score and Reset clears the wall display", { timeout: 180000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
@@ -851,7 +881,9 @@ test("basketball miss does not count; mouse can score and Reset clears the wall 
     assert.ok((await at(page, "basketball-hoop-rim"))[0] < (await at(page, "wheel-station-arcade"))[0]);
     const score = await at(page, "basketball-hoop-score");
     const rim = await at(page, "basketball-hoop-rim");
-    assert.ok(score[0] < rim[0] - 14 && score[1] < rim[1] - 30, "wall display sits left and above the rim");
+    assert.ok(score[0] < rim[0] - 14, "wall display sits to the left of the rim");
+    await assertHoopClearance(page);
+    await shot(page, "hoop-score-clearance-desktop");
     await releaseAboveHoop(page, null, 64);
     await page.waitForFunction(() => window.__roomHoop().ball[1] < 1);
     assert.equal(await page.evaluate(() => window.__roomHoop().total), 0);
@@ -875,6 +907,7 @@ test("portrait touch reveals the wall hoop and makes a basket with a brief spark
     await openRoom(page);
     const touch = await touchSession(page);
     const before = await at(page, "basketball-hoop-rim");
+    await assertHoopClearance(page, { visible: false, minGap: 1 });
     await touch.down(41, 62, 285);
     for (let i = 1; i <= 7; i++) {
       await touch.move(41, 62 + i * 38, 285);
@@ -884,7 +917,7 @@ test("portrait touch reveals the wall hoop and makes a basket with a brief spark
     await page.waitForFunction((x) => {
       const rim = window.__roomScreenOf("basketball-hoop-rim");
       const score = window.__roomScreenOf("basketball-hoop-score");
-      return rim[0] > x + 20 && rim[0] > 24 && score[0] > 24 && score[0] < rim[0] - 14 && score[1] < rim[1] - 30;
+      return rim[0] > x + 20 && rim[0] > 24 && score[0] < rim[0] - 14;
     }, before[0], { timeout: 15000 });
     await releaseAboveHoop(page, touch, 0, 42);
     await page.waitForFunction(() => window.__roomHoop().total === 1 && window.__roomHoop().sparks > 0);
@@ -900,8 +933,10 @@ test("portrait touch reveals the wall hoop and makes a basket with a brief spark
     await page.waitForFunction((x) => {
       const score = window.__roomScreenOf("basketball-hoop-score");
       const rim = window.__roomScreenOf("basketball-hoop-rim");
-      return score[0] > Math.max(72, x + 28) && score[0] < rim[0] - 14;
+      return score[0] > Math.max(35, x + 28) && score[0] < rim[0] - 14;
     }, beforeExtraPan[0], { timeout: 15000 });
+    await assertHoopClearance(page);
+    await shot(page, "hoop-score-clearance-portrait");
     assert.equal(await attr(page, "station"), "overview");
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
