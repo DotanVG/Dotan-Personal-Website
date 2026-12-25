@@ -24,12 +24,17 @@ const settled = (page, station) =>
 const focusedText = (page) => page.evaluate(() => document.activeElement?.textContent?.trim());
 
 test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; games load only when picked", { timeout: 240000 }, async () => {
+  const started = performance.now();
+  const stamp = (phase) => { console.log(`[e2e-timing room-keyboard] +${Math.round(performance.now() - started)}ms ${phase}`); };
+  stamp("browser:launch");
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {
+    stamp("room:open");
     const gameRequests = await openRoom(page);
     assert.equal(await attr(page, "station"), "overview");
 
     // A real keypress schedules a React update; the Playwright key call can finish first.
+    stamp("arcade:preview");
     await page.keyboard.press("ArrowRight");
     await room(page).and(page.locator('[data-station="arcade"][data-settled="false"]')).waitFor({ state: "attached", timeout: 5000 });
     assert.equal(await focusedText(page), "Arcade", "focus follows the station into the dock");
@@ -42,6 +47,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     assert.equal(await page.locator("iframe").count(), 0, "no iframe before a game is chosen");
     assert.deepEqual(gameRequests, [], "no game is fetched before it is chosen");
 
+    stamp("arcade:dotkemon");
     await panel.getByRole("option", { name: /Dotkemon/ }).click();
     const frame = page.locator('iframe[title^="Dotkemon"]');
     await frame.waitFor();
@@ -53,6 +59,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     assert.equal(await page.locator("iframe").count(), 0, "Esc closes the game, back to the picker");
 
     // A second game loads in the same player and keeps the fallback link.
+    stamp("arcade:count-dawn");
     await panel.getByRole("option", { name: /Count Dawn/ }).click();
     assert.equal(await page.getByRole("link", { name: /Open in new tab/ }).getAttribute("href"), "https://count-dawn.vercel.app/");
     assert.equal(await panel.locator('iframe[title^="Count Dawn"]').getAttribute("src"), "https://count-dawn.vercel.app/?cabinet=1");
@@ -62,9 +69,11 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     assert.equal(await attr(page, "open"), "false");
     assert.equal(await focusedText(page), "Overview", "Esc returns focus to the dock");
 
+    stamp("whiteboard:preview");
     await page.keyboard.press("ArrowLeft");
     await room(page).and(page.locator('[data-station="whiteboard"]')).waitFor({ state: "attached", timeout: 5000 }); // left wraps to last station
     await page.keyboard.press("Enter");
+    stamp("whiteboard:panel");
     const board = page.locator('[data-room-panel="whiteboard"]');
     await board.waitFor();
     const surface = board.locator('[data-whiteboard-surface="physical"]');
@@ -80,10 +89,12 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     assert.equal(new Set(labels).size, labels.length, "each entry is addressable on its own");
     let bulletCount = 0;
     for (const label of labels) {
+      stamp("detail:start:" + label);
       const name = label.split(" (")[0];
       await timeline.getByRole("button", { name: label, exact: true }).focus();
       await page.keyboard.press("Enter");
       await surface.and(board.locator('[data-whiteboard-face^="detail:"][data-whiteboard-moving="false"]')).waitFor();
+      stamp("detail:settled" + ":" + name);
       const card = board.getByRole("article", { name, exact: true });
       const heading = card.getByRole("heading", { name, level: 2, exact: true });
       assert.equal(await heading.textContent(), name);
@@ -96,6 +107,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
       await page.keyboard.press("Tab");
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Return to front from left edge");
       await page.keyboard.press("Enter");
+      stamp("front:return" + ":" + name);
       await surface.and(board.locator('[data-whiteboard-face="front"][data-whiteboard-moving="false"]')).waitFor();
     }
     assert.ok(bulletCount >= 20, "the detail side retains the full career bullet content");
@@ -113,14 +125,17 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     const desk = page.locator('[data-room-panel="computer"]');
     await desk.waitFor();
     assert.equal(await desk.locator("iframe").count(), 0);
+    stamp("computer:open-project");
     await desk.getByRole("button", { name: "Open project" }).click();
     const project = desk.locator('iframe[title^="URL Metadata Fetcher"]');
     assert.equal(await project.getAttribute("src"), "https://react-node-url-mdata-fetch-dotanv.netlify.app/");
     await page.getByRole("button", { name: /Close project/ }).click();
     assert.equal(await project.count(), 0);
 
+    stamp("assert:end");
     assert.deepEqual(realErrors(logs), []);
   } finally {
+    stamp("browser:close");
     await browser.close();
   }
 });
