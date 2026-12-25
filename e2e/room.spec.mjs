@@ -69,6 +69,39 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     assert.equal(await attr(page, "open"), "false");
     assert.equal(await focusedText(page), "Overview", "Esc returns focus to the dock");
 
+    // Tab onto a station button previews it without opening.
+    await page.keyboard.press("Tab");
+    await room(page).and(page.locator('[data-station="arcade"]')).waitFor({ state: "attached", timeout: 5000 });
+    assert.equal(await focusedText(page), "Arcade");
+    assert.equal(await attr(page, "open"), "false");
+    await page.keyboard.press("Tab");
+    await room(page).and(page.locator('[data-station="computer"]')).waitFor({ state: "attached", timeout: 5000 });
+    await page.keyboard.press("Enter");
+    const desk = page.locator('[data-room-panel="computer"]');
+    await desk.waitFor();
+    assert.equal(await desk.locator("iframe").count(), 0);
+    stamp("computer:open-project");
+    await desk.getByRole("button", { name: "Open project" }).click();
+    const project = desk.locator('iframe[title^="URL Metadata Fetcher"]');
+    assert.equal(await project.getAttribute("src"), "https://react-node-url-mdata-fetch-dotanv.netlify.app/");
+    await page.getByRole("button", { name: /Close project/ }).click();
+    assert.equal(await project.count(), 0);
+
+    stamp("assert:end");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    stamp("browser:close");
+    await close();
+  }
+});
+
+test("keyboard: physical whiteboard entries open, focus and return to overview", { timeout: 240000 }, async (t) => {
+  const started = performance.now();
+  const stamp = (phase) => { console.log(`[e2e-timing room-whiteboard-keyboard] +${Math.round(performance.now() - started)}ms ${phase}`); };
+  const { close, page, logs } = await launch({ width: 1280, height: 800, signal: t.signal });
+  try {
+    await openRoom(page);
+    assert.equal(await attr(page, "station"), "overview");
     stamp("whiteboard:preview");
     await page.keyboard.press("ArrowLeft");
     await room(page).and(page.locator('[data-station="whiteboard"]')).waitFor({ state: "attached", timeout: 5000 }); // left wraps to last station
@@ -114,28 +147,8 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     await page.keyboard.press("Escape");
     await settled(page, "overview");
 
-    // Tab onto a station button previews it without opening.
-    await page.keyboard.press("Tab");
-    await room(page).and(page.locator('[data-station="arcade"]')).waitFor({ state: "attached", timeout: 5000 });
-    assert.equal(await focusedText(page), "Arcade");
-    assert.equal(await attr(page, "open"), "false");
-    await page.keyboard.press("Tab");
-    await room(page).and(page.locator('[data-station="computer"]')).waitFor({ state: "attached", timeout: 5000 });
-    await page.keyboard.press("Enter");
-    const desk = page.locator('[data-room-panel="computer"]');
-    await desk.waitFor();
-    assert.equal(await desk.locator("iframe").count(), 0);
-    stamp("computer:open-project");
-    await desk.getByRole("button", { name: "Open project" }).click();
-    const project = desk.locator('iframe[title^="URL Metadata Fetcher"]');
-    assert.equal(await project.getAttribute("src"), "https://react-node-url-mdata-fetch-dotanv.netlify.app/");
-    await page.getByRole("button", { name: /Close project/ }).click();
-    assert.equal(await project.count(), 0);
-
-    stamp("assert:end");
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    stamp("browser:close");
     await close();
   }
 });
