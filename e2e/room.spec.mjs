@@ -23,11 +23,11 @@ const settled = (page, station) =>
   page.waitForSelector(`[data-room][data-station="${station}"][data-settled="true"]`, { timeout: 30000 });
 const focusedText = (page) => page.evaluate(() => document.activeElement?.textContent?.trim());
 
-test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; games load only when picked", { timeout: 240000 }, async () => {
+test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; games load only when picked", { timeout: 240000 }, async (t) => {
   const started = performance.now();
   const stamp = (phase) => { console.log(`[e2e-timing room-keyboard] +${Math.round(performance.now() - started)}ms ${phase}`); };
   stamp("browser:launch");
-  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+  const { close, page, logs } = await launch({ width: 1280, height: 800, signal: t.signal });
   try {
     stamp("room:open");
     const gameRequests = await openRoom(page);
@@ -136,7 +136,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     assert.deepEqual(realErrors(logs), []);
   } finally {
     stamp("browser:close");
-    await browser.close();
+    await close();
   }
 });
 

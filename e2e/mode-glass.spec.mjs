@@ -476,11 +476,11 @@ for (const { width, height, mobile } of [
   { width: 844, height: 390, mobile: true },
   { width: 1280, height: 800, mobile: false },
 ]) {
-  test(`shared mode header aligns and keeps its controls at ${width}x${height}`, { timeout: 120000 }, async () => {
+  test(`shared mode header aligns and keeps its controls at ${width}x${height}`, { timeout: 120000 }, async (t) => {
     const started = performance.now();
     const stamp = (phase) => { if (width === 1280) console.log(`[e2e-timing header-${width}x${height}] +${Math.round(performance.now() - started)}ms ${phase}`); };
     stamp("browser:launch");
-    const { browser, page } = await launch({ width, height, mobile, reducedMotion: "reduce" });
+    const { close, page } = await launch({ width, height, mobile, reducedMotion: "reduce", signal: t.signal });
     try {
       const loc = (s) => page.locator(s);
       const group = () => page.getByRole("group", { name: "Site mode" });
@@ -579,6 +579,6 @@ for (const { width, height, mobile } of [
       await theme.waitFor();
       stamp("clean:final-layout");
       compare(clean, await rects());
-    } finally { await browser.close(); }
+    } finally { await close(); }
   });
 }
