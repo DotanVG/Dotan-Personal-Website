@@ -14,10 +14,13 @@ import { claimPointer, clickSuppressed, releaseClaim, suppressClick, useRoom } f
 import { glowSprite } from "./textures";
 import { spotlightStep } from "./spotlight";
 import { roomAudio } from "./audioManager";
+import { setRoomCursor as setCursor } from "./roomCursor";
 import { lavaWax, stepWax } from "./lava";
 import { waxMaterial, updateWaxMaterial } from "./waxMaterial";
 import { RoomRubik, RubikRoomConfetti, RubikRoomTrail } from "./RoomRubik";
 import { addCirclePoint, circleGesture, circleSpinVelocity, type CirclePoint } from "./rubikGesture";
+import { BasketballHoop } from "./BasketballHoop";
+import { HOOP, collideRim, trackHoopPass, type HoopPass, type HoopScore } from "./basketballHoopPhysics";
 
 /** Live objects render on layer 1: lit, pickable and shadowed, but left out of the contact shadows baked once at load. */
 export const LIVE_LAYER = 1;
@@ -34,7 +37,6 @@ const v2 = new THREE.Vector3();
 const q1 = new THREE.Quaternion();
 const e1 = new THREE.Euler();
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
-const setCursor = (c: string) => (document.body.style.cursor = c);
 
 type DragHandlers = {
   /** The pointer moved past the tap threshold: this is a drag. */
@@ -194,11 +196,15 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
   const group = useRef<THREE.Group>(null);
   useLiveLayer(group);
   const refs = useRef<(THREE.Group | null)[]>([]);
+  const basketCamera = useThree((state) => state.camera);
+  const basketScore = useRef<HoopScore>({ total: 0 });
+  const basketPass = useRef<HoopPass>({ entered: false });
+  const beforeBasketStep = useRef<V3>([0, 0, 0]);
   const sims = useMemo<PropSim[]>(
     () =>
       PROPS.map((def) => {
         const home = new THREE.Quaternion().setFromAxisAngle(UP, def.yaw);
-        return { def, body: body(def.home, def.r), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], dragHeight: def.r, back: null, changed: false, hop: false, circle: [], circleFired: false, circleAt: 0, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
+        return { def, body: body(def.home, def.r, def.kind === "ball" ? "basketball" : "default"), q: home.clone(), home, spin: new THREE.Vector3(), target: [...def.home], offset: [0, 0, 0], dragHeight: def.r, back: null, changed: false, hop: false, circle: [], circleFired: false, circleAt: 0, contact: (surface, speed) => roomAudio.impact(def.id, def.kind, surface, speed) };
       }),
     [],
   );
@@ -212,6 +218,8 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
   const setDragging = useRoom((s) => s.setDragging);
 
   useOnReset(() => {
+    basketScore.current.total = 0;
+    basketPass.current.entered = false;
     for (const s of sims) {
       if (!s.changed && s.body.asleep) continue;
       s.body.held = false;
@@ -243,8 +251,17 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
         const steps = Math.ceil(dt / (1 / 240));
         for (let n = 0; n < steps; n++) {
           const before: V3 | undefined = b.held ? [...b.p] : undefined;
+          const basketball = s.def.kind === "ball";
+          const ballBefore = beforeBasketStep.current;
+          if (basketball) {
+            ballBefore[0] = b.p[0]; ballBefore[1] = b.p[1]; ballBefore[2] = b.p[2];
+          }
           stepBody(b, dt / steps, COLLIDERS, KEEP_OUT, b.held ? s.target : undefined, s.contact);
           heldContacts(b, before, looseContacts);
+          if (basketball) {
+            const hit = collideRim(b);
+            if (trackHoopPass(basketPass.current, ballBefore, b.p, b.r, b.held, hit)) basketScore.current.total++;
+          }
         }
         orient(s, dt);
       }
@@ -330,6 +347,25 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
                 s.target = onSupport
                   ? [THREE.MathUtils.clamp(x, ROOM.minX + r, ROOM.maxX - r), s.dragHeight, THREE.MathUtils.clamp(z, ROOM.minZ + r, ROOM.maxZ - r)]
                   : [x, Math.max(r, pt.y + s.offset[1]), z];
+                // A portrait pan turns the screen-facing grab plane, so the same visual
+                // aim might otherwise miss by a meter in depth. Near the basket only,
+                // keep the projected aim exactly under the cursor, but ease depth onto
+                // the backboard slice. Neither horizontal aim nor release is automated.
+                if (s.def.kind === "ball" && !onSupport) {
+                  const [hx, hy, hz] = HOOP.center;
+                  const [tx, ty, tz] = s.target;
+                  const cp = basketCamera.position;
+                  const dz = tz - cp.z;
+                  const rayDepth = Math.abs(dz) > 0.01 ? (hz - cp.z) / dz : -1;
+                  if (rayDepth > 0.25 && rayDepth < 2.5) {
+                    const shotX = cp.x + (tx - cp.x) * rayDepth;
+                    const shotY = cp.y + (ty - cp.y) * rayDepth;
+                    const weight = (1 - THREE.MathUtils.smoothstep(Math.abs(shotX - hx), 0.22, 0.53))
+                      * THREE.MathUtils.smoothstep(shotY - hy, -0.17, -0.02)
+                      * (1 - THREE.MathUtils.smoothstep(shotY - hy, 0.58, 0.95));
+                    s.target = [THREE.MathUtils.lerp(tx, shotX, weight), THREE.MathUtils.lerp(ty, shotY, weight), THREE.MathUtils.lerp(tz, hz, weight)];
+                  }
+                }
               },
               end: (tap) => {
                 const b = s.body;
@@ -362,6 +398,7 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
           <PropMesh kind={s.def.kind} m={mats} reduced={reduced} />
         </group>
       ))}
+      <BasketballHoop reduced={reduced} score={basketScore} />
       <RubikRoomTrail reduced={reduced} />
       <RubikRoomConfetti reduced={reduced} />
     </group>
@@ -398,31 +435,54 @@ function orient(s: PropSim, dt: number) {
 export type PropMats = ReturnType<typeof usePropMats>;
 export function usePropMats() {
   const mats = useMemo(() => {
-    // Basketball: seams computed per texel on the unit sphere (SphereGeometry's UV mapping), so they
-    // sit exactly on the ball: equator y=0, meridian x=0, and the two curved seams |x|=0.58.
+    // Continuous channels and pebble relief are baked in sphere space, so neither wraps visibly at the UV seam.
     const ball = document.createElement("canvas");
     ball.width = 512;
     ball.height = 256;
     const b = ball.getContext("2d")!;
     const img = b.createImageData(512, 256);
-    const meridians = Array.from({ length: 512 }, (_, px) => -Math.cos(((px + 0.5) / 512) * Math.PI * 2));
+    const relief = document.createElement("canvas");
+    relief.width = ball.width;
+    relief.height = ball.height;
+    const reliefCtx = relief.getContext("2d")!;
+    const bump = reliefCtx.createImageData(512, 256);
+    const longitude = Array.from({ length: 512 }, (_, px) => {
+      const angle = ((px + .5) / 512) * Math.PI * 2;
+      return [-Math.cos(angle), Math.sin(angle)];
+    });
+    const pebbleAxis = (n: number) => {
+      const t = n - Math.round(n);
+      return t * t;
+    };
     for (let py = 0; py < 256; py++) {
       const th = ((py + 0.5) / 256) * Math.PI;
       const sin = Math.sin(th);
       const y = Math.cos(th);
       for (let px = 0; px < 512; px++) {
-        const x = meridians[px] * sin;
-        const d = Math.min(Math.abs(y), Math.abs(x), Math.abs(Math.abs(x) - 0.58));
-        const seam = Math.min(1, Math.max(0, (0.026 - d) / 0.01));
-        const grain = 0.93 + 0.07 * ((((px * 7 + py * 13) ^ (px * py)) & 7) / 7); // pebbled leather, deterministic
+        const x = longitude[px][0] * sin, z = longitude[px][1] * sin;
+        const d = Math.min(Math.abs(y), Math.abs(x), Math.abs(Math.abs(x) - .53));
+        const seam = Math.min(1, Math.max(0, (.022 - d) / .009));
+        // Three intersecting grids give tiny rounded dimples; the bump texture keeps the leather matte and tactile.
+        const mottling = Math.sin(x * 37 + y * 31) * Math.sin(z * 49 - x * 16);
+        const pebble = Math.max(0, 1 - 2.6 * Math.min(
+          pebbleAxis(x * 49) + pebbleAxis(y * 49),
+          pebbleAxis(y * 51 + .37) + pebbleAxis(z * 51),
+          pebbleAxis(z * 53 + .17) + pebbleAxis(x * 53 + .25),
+        ));
+        const grain = .87 + .11 * pebble + .04 * mottling;
         const o = (py * 512 + px) * 4;
-        img.data[o] = (226 * grain) * (1 - seam) + 28 * seam;
-        img.data[o + 1] = (104 * grain) * (1 - seam) + 15 * seam;
-        img.data[o + 2] = (38 * grain) * (1 - seam) + 9 * seam;
+        img.data[o] = 234 * grain * (1 - seam) + 33 * seam;
+        img.data[o + 1] = 111 * grain * (1 - seam) + 22 * seam;
+        img.data[o + 2] = 45 * grain * (1 - seam) + 16 * seam;
         img.data[o + 3] = 255;
+        const height = (155 + pebble * 93) * (1 - seam) + seam * 34;
+        bump.data[o] = bump.data[o + 1] = bump.data[o + 2] = height;
+        bump.data[o + 3] = 255;
       }
     }
     b.putImageData(img, 0, 0);
+    reliefCtx.putImageData(bump, 0, 0);
+    const ballBump = new THREE.CanvasTexture(relief);
     const ballMap = new THREE.CanvasTexture(ball);
     ballMap.colorSpace = THREE.SRGBColorSpace;
     return {
@@ -430,7 +490,7 @@ export function usePropMats() {
       coffee: new THREE.MeshStandardMaterial({ color: "#2b160b", roughness: 0.2 }),
       can: new THREE.MeshStandardMaterial({ color: "#159d93", roughness: 0.3, metalness: 0.6 }),
       alu: new THREE.MeshStandardMaterial({ color: "#c9ccd1", roughness: 0.3, metalness: 1 }),
-      ball: new THREE.MeshStandardMaterial({ map: ballMap, roughness: 0.7 }),
+      ball: new THREE.MeshStandardMaterial({ map: ballMap, bumpMap: ballBump, bumpScale: .0018, roughness: .83 }),
       // Charcoal matte shell, darker controls; faint emissive keeps them legible in the dark room.
       pad: new THREE.MeshStandardMaterial({ color: "#7b879e", roughness: 0.72, emissive: "#39455d", emissiveIntensity: 0.14 }),
       padDark: new THREE.MeshStandardMaterial({ color: "#1b1d22", roughness: 0.6, emissive: "#30343c", emissiveIntensity: 0.25 }),
@@ -449,6 +509,7 @@ export function usePropMats() {
     () => () => {
       for (const m of Object.values(mats)) {
         m.map?.dispose();
+        m.bumpMap?.dispose();
         m.dispose();
       }
     },

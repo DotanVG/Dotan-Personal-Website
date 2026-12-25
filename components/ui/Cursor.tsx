@@ -11,34 +11,48 @@ export function Cursor() {
   const sx = useSpring(x, { stiffness: 600, damping: 40, mass: 0.3 });
   const sy = useSpring(y, { stiffness: 600, damping: 40, mass: 0.3 });
   const [active, setActive] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const hover = useRef(false);
 
   useEffect(() => {
     if (isMobile) return;
-    function move(e: MouseEvent) {
+    const root = document.documentElement;
+    const fine = window.matchMedia("(min-width: 768px) and (hover: hover) and (pointer: fine) and (forced-colors: none)");
+    function move(e: PointerEvent) {
+      if (!fine.matches || e.pointerType !== "mouse") return;
+      if (!root.hasAttribute("data-clean-cursor")) {
+        // Seed at the actual mouse position on re-entry rather than flying in from offscreen.
+        sx.jump(e.clientX);
+        sy.jump(e.clientY);
+        root.setAttribute("data-clean-cursor", "");
+      }
       x.set(e.clientX);
       y.set(e.clientY);
-      const t = e.target as HTMLElement | null;
+      const t = e.target instanceof Element ? e.target : null;
       const interactive = !!t?.closest("a, button, [role='button'], [data-cursor='hover']");
-      setActive(interactive);
+      if (hover.current !== interactive) {
+        hover.current = interactive;
+        setActive(interactive);
+      }
     }
-    function leave() {
-      x.set(-100);
-      y.set(-100);
-    }
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseleave", leave);
+    const leave = () => root.removeAttribute("data-clean-cursor");
+    const pointerOut = (e: PointerEvent) => { if (!e.relatedTarget) leave(); };
+    window.addEventListener("pointermove", move, { passive: true });
+    window.addEventListener("pointerout", pointerOut);
+    window.addEventListener("blur", leave);
+    fine.addEventListener("change", leave);
     return () => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseleave", leave);
+      leave();
+      fine.removeEventListener("change", leave);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerout", pointerOut);
+      window.removeEventListener("blur", leave);
     };
-  }, [isMobile, x, y]);
+  }, [isMobile, sx, sy, x, y]);
 
   if (isMobile) return null;
 
   return (
     <motion.div
-      ref={ref}
       data-site-cursor
       aria-hidden
       style={{ x: sx, y: sy }}

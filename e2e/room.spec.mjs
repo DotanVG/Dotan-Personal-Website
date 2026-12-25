@@ -67,10 +67,38 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     await page.keyboard.press("Enter");
     const board = page.locator('[data-room-panel="whiteboard"]');
     await board.waitFor();
-    for (const text of ["Zota", "Ness Technologies", "Kanomi LTD", "Electra Megason LTD", "HackerU Pro", "ORT College, Rehovot"]) {
-      assert.ok(await board.getByText(text, { exact: false }).first().isVisible(), text);
+    const surface = board.locator('[data-whiteboard-surface="physical"]');
+    const timeline = board.getByLabel("Career timeline", { exact: true });
+    await timeline.waitFor({ state: "visible" });
+    const stations = timeline.getByRole("button");
+    // The words are drawn on the physical front face, but each row remains a named action.
+    for (const name of [/^Zota \(/, /^Ness Technologies \(/, /^HackerU Pro \(/, /^ORT College, Rehovot \(/, /^Kanomi \(/, /^Electra Megason \(/]) {
+      await timeline.getByRole("button", { name }).waitFor({ state: "visible" });
     }
-    assert.ok((await board.locator("li li").count()) >= 20, "bullets are nested under each entry");
+    const labels = await stations.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
+    assert.ok(labels.length >= 6, "the physical timeline exposes the career entries");
+    assert.equal(new Set(labels).size, labels.length, "each entry is addressable on its own");
+    let bulletCount = 0;
+    for (const label of labels) {
+      const name = label.split(" (")[0];
+      await timeline.getByRole("button", { name: label, exact: true }).focus();
+      await page.keyboard.press("Enter");
+      await surface.and(board.locator('[data-whiteboard-face^="detail:"][data-whiteboard-moving="false"]')).waitFor();
+      const card = board.getByRole("article", { name, exact: true });
+      const heading = card.getByRole("heading", { name, level: 2, exact: true });
+      assert.equal(await heading.textContent(), name);
+      await page.waitForFunction(() => document.activeElement?.tagName === "ARTICLE");
+      assert.ok(await card.evaluate((el) => el === document.activeElement), "focus follows keyboard activation to accessible detail");
+      const bullets = await card.locator("ul > li").count();
+      assert.ok(bullets > 0, "entry details group their bullets under the card heading");
+      bulletCount += bullets;
+
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Return to front from left edge");
+      await page.keyboard.press("Enter");
+      await surface.and(board.locator('[data-whiteboard-face="front"][data-whiteboard-moving="false"]')).waitFor();
+    }
+    assert.ok(bulletCount >= 20, "the detail side retains the full career bullet content");
     await page.keyboard.press("Escape");
     await settled(page, "overview");
 
@@ -579,4 +607,45 @@ test("room sound unlocks on gesture, plays contact audio, and respects mute", { 
     assert.equal(await page.evaluate(() => window.__testSound.length), mutedAt);
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
+});
+
+test("Explore uses native desktop pointer and grab feedback while Clean keeps its optional decoration", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const canvas = room(page).locator("canvas").first();
+    const style = () => canvas.evaluate(el => getComputedStyle(el).cursor);
+    assert.notEqual(await style(), "none", "native cursor is not suppressed in Man Cave");
+    assert.equal(await page.locator("[data-site-cursor]").count(), 0, "no animated mouse follower can add latency in the 3D scene");
+    await page.waitForFunction(() => typeof window.__roomScreenOf === "function", null, { timeout: 15000 });
+    const at = (key) => page.evaluate(name => window.__roomScreenOf(name), key);
+    const monitor = await at("computer-monitor-face");
+    assert.ok(monitor, "uses the actual projected computer mesh");
+    await page.mouse.move(...monitor);
+    await page.waitForFunction(() => document.querySelector("[data-room] canvas").style.cursor === "pointer", null, { timeout: 15000 });
+
+    const ball = await at("ball");
+    assert.ok(ball, "uses the actual projected basketball");
+    await page.mouse.move(...ball);
+    await page.waitForFunction(() => document.querySelector("[data-room] canvas").style.cursor === "grab", null, { timeout: 15000 });
+    await page.mouse.down();
+    await page.mouse.move(ball[0] + 36, ball[1] - 12, { steps: 4 });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector("[data-room] canvas")).cursor === "grabbing", null, { timeout: 15000 });
+    assert.equal(await style(), "grabbing");
+    assert.equal(await page.locator("body").evaluate(el => el.style.cursor), "", "mesh hover or grab never changes the cursor outside the room canvas");
+    await page.mouse.up();
+
+    await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+    const decoration = page.locator("[data-site-cursor]");
+    await decoration.waitFor({ state: "attached" });
+    await page.mouse.move(720, 210);
+    await decoration.waitFor({ state: "visible" });
+    assert.equal(await page.locator("html").getAttribute("data-clean-cursor"), "");
+    await page.emulateMedia({ forcedColors: "active" });
+    await decoration.waitFor({ state: "hidden" });
+    assert.notEqual(await page.locator("main").evaluate(el => getComputedStyle(el).cursor), "none", "forced colors retain the OS cursor");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
 });
