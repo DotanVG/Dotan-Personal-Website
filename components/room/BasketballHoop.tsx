@@ -164,7 +164,7 @@ export function BasketballHoop({ score, reduced }: { score: RefObject<HoopScore>
       </mesh>
       {/* Mount the display left of the hoop at the front of the wall bracket, angled toward the room. */}
       <group position={[-.65, .45, .37]}>
-        <mesh position={[0, 0, -.185]} raycast={inert}><boxGeometry args={[.175, .112, .37]} /><meshStandardMaterial color="#292029" roughness={.7} /></mesh>
+        <mesh position={[0, 0, -.185]} raycast={inert}><boxGeometry args={[.09, .112, .37]} /><meshStandardMaterial color="#292029" roughness={.7} /></mesh>
         <group rotation-y={-.62}>
           <mesh raycast={inert}><boxGeometry args={[.62, .32, .085]} /><meshStandardMaterial color="#49352f" metalness={.25} roughness={.55} /></mesh>
           <mesh position={[0, 0, .044]} raycast={inert}><planeGeometry args={[.59, .293]} /><meshBasicMaterial color="#3d2824" /></mesh>
