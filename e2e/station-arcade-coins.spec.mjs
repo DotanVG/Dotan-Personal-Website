@@ -30,9 +30,11 @@ async function checkLens(page, press) {
 // The short cabinet apron shares screen space with picker hardware. Click a
 // point on the actual face, not the center of its box if a control is in front.
 async function cabinetPoint(button, relative = false) {
-  return button.evaluate(async (el, relative) => {
+  const result = await button.evaluate(async (el, relative) => {
     let signature = "", frames = 0;
-    const deadline = performance.now() + 8000;
+    const start = performance.now();
+    const deadline = start + 8000;
+    let samples = 0, hitSamples = 0, maxStable = 0;
     while (performance.now() < deadline) {
       await new Promise(resolve => requestAnimationFrame(resolve));
       const r = el.getBoundingClientRect();
@@ -50,11 +52,15 @@ async function cabinetPoint(button, relative = false) {
       }
       const current = point && [r.x, r.y, r.width, r.height, ...point].map(n => Math.round(n * 2)).join(",");
       frames = current ? (current === signature ? frames + 1 : 1) : 0;
-      if (frames === 4) return relative ? { x: point[0] - r.left, y: point[1] - r.top } : point;
+      samples++; hitSamples += point ? 1 : 0; maxStable = Math.max(maxStable, frames);
+      if (frames === 4) return { value: relative ? { x: point[0] - r.left, y: point[1] - r.top } : point, ms: Math.round(performance.now()-start), samples, hitSamples, maxStable, view:[innerWidth,innerHeight] };
       signature = current;
     }
-    throw new Error("Cabinet face did not reach a stable, unobstructed touch point");
+    return { ms: Math.round(performance.now()-start), samples, hitSamples, maxStable, view:[innerWidth,innerHeight], rect:el.getBoundingClientRect().toJSON() };
   }, relative);
+  console.log("[cabinet-point]", JSON.stringify(result));
+  if (!result.value) throw new Error("Cabinet face did not reach a stable, unobstructed touch point");
+  return result.value;
 }
 
 async function useCabinetFace(button, touch) {
