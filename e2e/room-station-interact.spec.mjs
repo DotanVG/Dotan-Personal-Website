@@ -1,5 +1,6 @@
 // Man Cave station, Liquid Glass, and workspace interactions. Test journeys remain intact.
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { BASE, launch, realErrors, shot, sleep, touchSession } from "./lib.mjs";
 
@@ -391,6 +392,13 @@ for (const browserName of ["chromium", "webkit"]) test(`native desk formats a re
     page.on("request", (request) => {
       if (/^https:\/\/([a-z.]+\.)?(?:github(?:usercontent)?\.com|shields\.io)\//i.test(request.url())) remote.push(request.url());
     });
+    // The Markdown is already a production snapshot. Keep exact request destinations
+    // and real image decoding, without making layout depend on three multi-MB CDN files.
+    await page.route(/^https:\/\/raw\.githubusercontent\.com\/DotanVG\/video-director-skill\/HEAD\/examples\/(?:trailer-16x9|trailer-9x16|countdown-platforms-16x9)\.gif$/, (route) => {
+      const portrait = route.request().url().endsWith("/trailer-9x16.gif");
+      const path = fileURLToPath(new URL(portrait ? "./fixtures/readme-media/portrait.gif" : "./fixtures/readme-media/landscape.gif", import.meta.url));
+      return route.fulfill({ path, contentType: "image/gif" });
+    });
     await openRoom(page);
     await page.getByRole("button", { name: /^Computer:/ }).tap();
     await page.getByRole("tab", { name: "GitHub", exact: true }).tap();
@@ -407,7 +415,7 @@ for (const browserName of ["chromium", "webkit"]) test(`native desk formats a re
     await gif.scrollIntoViewIfNeeded();
     await page.waitForFunction(() => {
       const img = document.querySelector('[data-desk-readme] img[src$="/trailer-16x9.gif"]');
-      return img && img.complete && img.naturalWidth > 0;
+      return img && img.complete && img.naturalWidth === 640;
     }, null, { timeout: 30000 });
     await readme.getByRole("heading", { name: /Video Director/i, level: 5 }).waitFor({ state: "attached" });
     const activeDesk = page.locator('[data-room-panel="computer"][data-desk-position="active"]');
