@@ -22,13 +22,13 @@ export function closeOnAbort(browser, signal) {
 }
 
 /** Launch installed Chrome with GPU enabled (headless). */
-export async function launch({ signal, width = 1440, height = 900, mobile = false, touch = mobile, reducedMotion = "no-preference", init, consent = "denied", browserName = "chromium" } = {}) {
+export async function launch({ signal, linuxAngle = "swiftshader", width = 1440, height = 900, mobile = false, touch = mobile, reducedMotion = "no-preference", init, consent = "denied", browserName = "chromium" } = {}) {
   const browser = await (browserName === "webkit" ? webkit : chromium).launch(browserName === "webkit" ? { headless: true } : {
     channel: process.env.E2E_CHANNEL ?? "chrome",
     headless: process.env.E2E_HEADED ? false : true,
     // SwiftShader keeps WebGL available on GPU-less CI runners.
     // E2E_GL=swiftshader reproduces a GPU-less CI runner on a machine with a GPU.
-    args: ["--enable-gpu", "--ignore-gpu-blocklist", `--use-angle=${process.env.E2E_GL ?? (process.platform === "linux" ? "swiftshader" : "d3d11")}`, "--enable-unsafe-swiftshader"],
+    args: ["--enable-gpu", "--ignore-gpu-blocklist", `--use-angle=${process.env.E2E_GL ?? (process.platform === "linux" ? linuxAngle : "d3d11")}`, "--enable-unsafe-swiftshader"],
   });
   const close = closeOnAbort(browser, signal);
   const context = await browser.newContext({
