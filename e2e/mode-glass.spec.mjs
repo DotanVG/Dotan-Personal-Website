@@ -542,7 +542,10 @@ for (const { width, height, mobile } of [
       assert.equal(await loc("[data-room-reset]").getAttribute("data-room-reset"), "hidden");
       const priorSound = await sound.getAttribute("aria-checked");
       await sound.click();
-      assert.notEqual(await sound.getAttribute("aria-checked"), priorSound);
+      assert.match(priorSound ?? "", /^(true|false)$/);
+      // Wait for React's DOM commit after one real click, not another click.
+      const expectedSound = priorSound === "true" ? "false" : "true";
+      await loc(`button[role="switch"][aria-label="Room sound"][aria-checked="${expectedSound}"]`).waitFor({ timeout: 3000 });
       stamp("sound:open");
       await page.getByRole("button", { name: "Room sound settings" }).click();
       const slider = page.getByRole("slider", { name: "Volume" });
