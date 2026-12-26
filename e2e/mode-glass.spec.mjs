@@ -184,9 +184,23 @@ test("desktop hover keeps the released Explore lens on the selected side", async
     await page.mouse.move(bounds.x + bounds.width / 4, center);
     await page.mouse.down();
     await page.mouse.move(bounds.x + bounds.width - 2, center, { steps: 8 });
-    await recordDeparture(group);
+    // Keep the live departing document observable until all four samples.
+    // Unlike a fixed route delay, this works on software-rendered runners.
+    const readySignal = "e2e: desktop Explore departure frames recorded";
+    let framesReady;
+    await page.route((url) => url.origin === new URL(BASE).origin && url.pathname === "/" && url.searchParams.get("mode") === "explore",
+      async (route) => {
+        if (route.request().isNavigationRequest()) await framesReady;
+        await route.continue();
+      });
+    await recordDeparture(group, readySignal);
+    framesReady = page.waitForEvent("console", {
+      predicate: (message) => message.type() === "debug" && message.text() === readySignal,
+      timeout: 8000,
+    }).then(() => true, () => false);
     await page.mouse.up();
     const { frames: samples } = await readDeparture(page, "mouse");
+    assert.ok(await framesReady, "did not observe four live departure frames");
     assert.ok(samples.every(({hovered, x, width}) => hovered && x >= width - 1),
       JSON.stringify(samples));
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
