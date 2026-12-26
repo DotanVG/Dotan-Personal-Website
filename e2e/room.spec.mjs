@@ -23,13 +23,18 @@ const settled = (page, station) =>
   page.waitForSelector(`[data-room][data-station="${station}"][data-settled="true"]`, { timeout: 30000 });
 const focusedText = (page) => page.evaluate(() => document.activeElement?.textContent?.trim());
 
-test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; games load only when picked", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; games load only when picked", { timeout: 240000 }, async (t) => {
+  const started = performance.now();
+  const stamp = (phase) => { console.log(`[e2e-timing room-keyboard] +${Math.round(performance.now() - started)}ms ${phase}`); };
+  stamp("browser:launch");
+  const { close, page, logs } = await launch({ width: 1280, height: 800, signal: t.signal });
   try {
+    stamp("room:open");
     const gameRequests = await openRoom(page);
     assert.equal(await attr(page, "station"), "overview");
 
     // A real keypress schedules a React update; the Playwright key call can finish first.
+    stamp("arcade:preview");
     await page.keyboard.press("ArrowRight");
     await room(page).and(page.locator('[data-station="arcade"][data-settled="false"]')).waitFor({ state: "attached", timeout: 5000 });
     assert.equal(await focusedText(page), "Arcade", "focus follows the station into the dock");
@@ -42,6 +47,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     assert.equal(await page.locator("iframe").count(), 0, "no iframe before a game is chosen");
     assert.deepEqual(gameRequests, [], "no game is fetched before it is chosen");
 
+    stamp("arcade:dotkemon");
     await panel.getByRole("option", { name: /Dotkemon/ }).click();
     const frame = page.locator('iframe[title^="Dotkemon"]');
     await frame.waitFor();
@@ -53,6 +59,7 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     assert.equal(await page.locator("iframe").count(), 0, "Esc closes the game, back to the picker");
 
     // A second game loads in the same player and keeps the fallback link.
+    stamp("arcade:count-dawn");
     await panel.getByRole("option", { name: /Count Dawn/ }).click();
     assert.equal(await page.getByRole("link", { name: /Open in new tab/ }).getAttribute("href"), "https://count-dawn.vercel.app/");
     assert.equal(await panel.locator('iframe[title^="Count Dawn"]').getAttribute("src"), "https://count-dawn.vercel.app/?cabinet=1");
@@ -61,18 +68,6 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     await settled(page, "overview");
     assert.equal(await attr(page, "open"), "false");
     assert.equal(await focusedText(page), "Overview", "Esc returns focus to the dock");
-
-    await page.keyboard.press("ArrowLeft");
-    await room(page).and(page.locator('[data-station="whiteboard"]')).waitFor({ state: "attached", timeout: 5000 }); // left wraps to last station
-    await page.keyboard.press("Enter");
-    const board = page.locator('[data-room-panel="whiteboard"]');
-    await board.waitFor();
-    for (const text of ["Zota", "Ness Technologies", "Kanomi LTD", "Electra Megason LTD", "HackerU Pro", "ORT College, Rehovot"]) {
-      assert.ok(await board.getByText(text, { exact: false }).first().isVisible(), text);
-    }
-    assert.ok((await board.locator("li li").count()) >= 20, "bullets are nested under each entry");
-    await page.keyboard.press("Escape");
-    await settled(page, "overview");
 
     // Tab onto a station button previews it without opening.
     await page.keyboard.press("Tab");
@@ -85,15 +80,76 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
     const desk = page.locator('[data-room-panel="computer"]');
     await desk.waitFor();
     assert.equal(await desk.locator("iframe").count(), 0);
+    stamp("computer:open-project");
     await desk.getByRole("button", { name: "Open project" }).click();
     const project = desk.locator('iframe[title^="URL Metadata Fetcher"]');
     assert.equal(await project.getAttribute("src"), "https://react-node-url-mdata-fetch-dotanv.netlify.app/");
     await page.getByRole("button", { name: /Close project/ }).click();
     assert.equal(await project.count(), 0);
 
+    stamp("assert:end");
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    stamp("browser:close");
+    await close();
+  }
+});
+
+test("keyboard: physical whiteboard entries open, focus and return to overview", { timeout: 240000 }, async (t) => {
+  const started = performance.now();
+  const stamp = (phase) => { console.log(`[e2e-timing room-whiteboard-keyboard] +${Math.round(performance.now() - started)}ms ${phase}`); };
+  const { close, page, logs } = await launch({ width: 1280, height: 800, signal: t.signal });
+  try {
+    await openRoom(page);
+    assert.equal(await attr(page, "station"), "overview");
+    stamp("whiteboard:preview");
+    await page.keyboard.press("ArrowLeft");
+    await room(page).and(page.locator('[data-station="whiteboard"]')).waitFor({ state: "attached", timeout: 5000 }); // left wraps to last station
+    await page.keyboard.press("Enter");
+    stamp("whiteboard:panel");
+    const board = page.locator('[data-room-panel="whiteboard"]');
+    await board.waitFor();
+    const surface = board.locator('[data-whiteboard-surface="physical"]');
+    const timeline = board.getByLabel("Career timeline", { exact: true });
+    await timeline.waitFor({ state: "visible" });
+    const stations = timeline.getByRole("button");
+    // The words are drawn on the physical front face, but each row remains a named action.
+    for (const name of [/^Zota \(/, /^Ness Technologies \(/, /^HackerU Pro \(/, /^ORT College, Rehovot \(/, /^Kanomi \(/, /^Electra Megason \(/]) {
+      await timeline.getByRole("button", { name }).waitFor({ state: "visible" });
+    }
+    const labels = await stations.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
+    assert.ok(labels.length >= 6, "the physical timeline exposes the career entries");
+    assert.equal(new Set(labels).size, labels.length, "each entry is addressable on its own");
+    let bulletCount = 0;
+    for (const label of labels) {
+      stamp("detail:start:" + label);
+      const name = label.split(" (")[0];
+      await timeline.getByRole("button", { name: label, exact: true }).focus();
+      await page.keyboard.press("Enter");
+      await surface.and(board.locator('[data-whiteboard-face^="detail:"][data-whiteboard-moving="false"]')).waitFor();
+      stamp("detail:settled" + ":" + name);
+      const card = board.getByRole("article", { name, exact: true });
+      const heading = card.getByRole("heading", { name, level: 2, exact: true });
+      assert.equal(await heading.textContent(), name);
+      await page.waitForFunction(() => document.activeElement?.tagName === "ARTICLE");
+      assert.ok(await card.evaluate((el) => el === document.activeElement), "focus follows keyboard activation to accessible detail");
+      const bullets = await card.locator("ul > li").count();
+      assert.ok(bullets > 0, "entry details group their bullets under the card heading");
+      bulletCount += bullets;
+
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Return to front from left edge");
+      await page.keyboard.press("Enter");
+      stamp("front:return" + ":" + name);
+      await surface.and(board.locator('[data-whiteboard-face="front"][data-whiteboard-moving="false"]')).waitFor();
+    }
+    assert.ok(bulletCount >= 20, "the detail side retains the full career bullet content");
+    await page.keyboard.press("Escape");
+    await settled(page, "overview");
+
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await close();
   }
 });
 
@@ -507,19 +563,38 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
   }
 });
 
-test("lava moves in the desktop lamp without WebGL shader errors", { timeout: 150000 }, async () => {
+test("lava moves in the desktop lamp without WebGL shader errors", { timeout: 150000 }, async (t) => {
   for (const browserName of ["chromium", "webkit"]) {
-    const { browser, page, logs } = await launch({ browserName, width: 390, height: 844, mobile: true });
+    const { close, page, logs } = await launch({ browserName, width: 390, height: 844, mobile: true, signal: t.signal });
     try {
       await openRoom(page);
       await page.waitForFunction(() => window.__roomScreenOf?.("lava-wax-0"));
-      const start = await page.evaluate(() => window.__roomScreenOf("lava-wax-0"));
-      await page.waitForFunction(([x, y]) => {
-        const point = window.__roomScreenOf?.("lava-wax-0");
-        return point && Math.hypot(point[0] - x, point[1] - y) > 2;
-      }, start, { timeout: 30000 });
+      const motion = await page.evaluate(() => new Promise(resolve => {
+        const start = window.__roomScreenOf("lava-wax-0");
+        let lastFrame = performance.now(), simulated = 0, frames = 0, max = 0, raf;
+        // stepWax advances at most 1/30s per rendered frame. Limit simulated
+        // time to detect missing motion, and still fail if frames are starved.
+        const finish = (reason) => {
+          clearTimeout(watchdog);
+          cancelAnimationFrame(raf);
+          resolve({ reason, simulated, frames, max });
+        };
+        const watchdog = setTimeout(() => finish("frame starvation"), 75000);
+        const sample = (now) => {
+          simulated += Math.min(1 / 30, Math.max(0, (now - lastFrame) / 1000));
+          lastFrame = now;
+          frames++;
+          const p = window.__roomScreenOf?.("lava-wax-0");
+          if (p) max = Math.max(max, Math.hypot(p[0] - start[0], p[1] - start[1]));
+          if (max > 2) finish("motion observed");
+          else if (simulated >= 2.5) finish("no motion");
+          else raf = requestAnimationFrame(sample);
+        };
+        raf = requestAnimationFrame(sample);
+      }));
+      assert.ok(motion.max > 2, browserName + ": " + JSON.stringify(motion));
       assert.deepEqual(realErrors(logs), [], browserName);
-    } finally { await browser.close(); }
+    } finally { await close(); }
   }
 });
 
@@ -579,4 +654,45 @@ test("room sound unlocks on gesture, plays contact audio, and respects mute", { 
     assert.equal(await page.evaluate(() => window.__testSound.length), mutedAt);
     assert.deepEqual(realErrors(logs), []);
   } finally { await browser.close(); }
+});
+
+test("Explore uses native desktop pointer and grab feedback while Clean keeps its optional decoration", { timeout: 180000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  try {
+    await openRoom(page);
+    const canvas = room(page).locator("canvas").first();
+    const style = () => canvas.evaluate(el => getComputedStyle(el).cursor);
+    assert.notEqual(await style(), "none", "native cursor is not suppressed in Man Cave");
+    assert.equal(await page.locator("[data-site-cursor]").count(), 0, "no animated mouse follower can add latency in the 3D scene");
+    await page.waitForFunction(() => typeof window.__roomScreenOf === "function", null, { timeout: 15000 });
+    const at = (key) => page.evaluate(name => window.__roomScreenOf(name), key);
+    const monitor = await at("computer-monitor-face");
+    assert.ok(monitor, "uses the actual projected computer mesh");
+    await page.mouse.move(...monitor);
+    await page.waitForFunction(() => document.querySelector("[data-room] canvas").style.cursor === "pointer", null, { timeout: 15000 });
+
+    const ball = await at("ball");
+    assert.ok(ball, "uses the actual projected basketball");
+    await page.mouse.move(...ball);
+    await page.waitForFunction(() => document.querySelector("[data-room] canvas").style.cursor === "grab", null, { timeout: 15000 });
+    await page.mouse.down();
+    await page.mouse.move(ball[0] + 36, ball[1] - 12, { steps: 4 });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector("[data-room] canvas")).cursor === "grabbing", null, { timeout: 15000 });
+    assert.equal(await style(), "grabbing");
+    assert.equal(await page.locator("body").evaluate(el => el.style.cursor), "", "mesh hover or grab never changes the cursor outside the room canvas");
+    await page.mouse.up();
+
+    await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+    const decoration = page.locator("[data-site-cursor]");
+    await decoration.waitFor({ state: "attached" });
+    await page.mouse.move(720, 210);
+    await decoration.waitFor({ state: "visible" });
+    assert.equal(await page.locator("html").getAttribute("data-clean-cursor"), "");
+    await page.emulateMedia({ forcedColors: "active" });
+    await decoration.waitFor({ state: "hidden" });
+    assert.notEqual(await page.locator("main").evaluate(el => getComputedStyle(el).cursor), "none", "forced colors retain the OS cursor");
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
 });

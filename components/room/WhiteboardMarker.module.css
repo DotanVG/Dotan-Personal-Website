@@ -1,0 +1,48 @@
+.dockFrame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2.125rem;
+  height: 1.5rem;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  border: 2px dashed #f2f6fa;
+  border-radius: 0.375rem;
+  opacity: 0.75;
+  filter: drop-shadow(0 0 1px #132137);
+}
+
+.eraserFrame {
+  width: 2.375rem;
+  height: 1.625rem;
+}
+
+.returnSlot {
+  border-color: #fff;
+  background: rgb(51 119 206 / 20%);
+  box-shadow: 0 0 0 1px #254d82, 0 0 7px #3170ba;
+  opacity: 1;
+}
+
+.returnCue {
+  position: absolute;
+  inset: -2px;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: 0 0 10px #74afff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dockFrame { animation: dock-breathe 3.8s ease-in-out infinite alternate; }
+  .returnSlot { animation: dock-return 2.2s ease-in-out infinite alternate; }
+}
+
+@keyframes dock-breathe {
+  from { opacity: 0.65; }
+  to { opacity: 0.9; }
+}
+
+@keyframes dock-return {
+  from { opacity: 0.88; }
+  to { opacity: 1; }
+}

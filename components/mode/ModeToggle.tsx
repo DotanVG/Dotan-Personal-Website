@@ -42,7 +42,7 @@ export function ModeToggle({ className }: { className?: string }) {
   }, []);
 
   function warm() {
-    if (prefetched.current) return;
+    if (mode !== "clean" || prefetched.current) return;
     prefetched.current = true;
     void import("@/components/room/RoomScene").catch(() => undefined);
   }
@@ -56,6 +56,7 @@ export function ModeToggle({ className }: { className?: string }) {
     trackEvent("mode_toggle", { to: next });
     const url = new URL(window.location.href);
     if (next === "explore") {
+      warm(); // Also covers assistive activation without pointer or focus events.
       url.searchParams.set("mode", "explore");
       const pet = document.querySelector("[data-mini-dotan] button[aria-label='Contact Dotan']:not([data-ghost])");
       const rim = pet?.querySelector<HTMLElement>("[data-mini-dotan-exit-rim]");
@@ -105,6 +106,7 @@ export function ModeToggle({ className }: { className?: string }) {
     if (!p.sliding && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 7) return;
     if (!p.sliding) {
       p.sliding = true;
+      if (e.pointerType === "mouse") warm(); // A drag starting on Clean can still head for Explore.
       // Keep tracking as the finger leaves the header and moves down the page.
       e.currentTarget.setPointerCapture(e.pointerId);
     }
@@ -135,13 +137,11 @@ export function ModeToggle({ className }: { className?: string }) {
       data-sliding={drag !== null && !pending || undefined}
       data-mode-pending={pending ?? undefined}
       aria-busy={pending !== null || undefined}
-      onPointerEnter={warm}
-      onFocus={warm}
       onPointerDown={(e) => {
         if (committing.current || !e.isPrimary || e.button !== 0) return;
         releasedDrag.current = false;
         pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, sliding: false };
-        warm();
+        if (e.pointerType !== "mouse") warm(); // Keep touch downloads off the swipe move.
       }}
       onPointerMove={move}
       onPointerUp={(e) => end(e, true)}
@@ -165,6 +165,9 @@ export function ModeToggle({ className }: { className?: string }) {
         <button
           key={opt}
           type="button"
+          onPointerEnter={opt === "explore" ? warm : undefined}
+          onPointerDown={opt === "explore" ? warm : undefined}
+          onFocus={opt === "explore" ? warm : undefined}
           onClick={(e) => {
             if (e.detail > 0 && releasedDrag.current) return;
             setTo(opt);
