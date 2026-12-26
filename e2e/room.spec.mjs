@@ -563,19 +563,38 @@ test("mobile embed actions never cover the project or game frame", { timeout: 18
   }
 });
 
-test("lava moves in the desktop lamp without WebGL shader errors", { timeout: 150000 }, async () => {
+test("lava moves in the desktop lamp without WebGL shader errors", { timeout: 150000 }, async (t) => {
   for (const browserName of ["chromium", "webkit"]) {
-    const { browser, page, logs } = await launch({ browserName, width: 390, height: 844, mobile: true });
+    const { close, page, logs } = await launch({ browserName, width: 390, height: 844, mobile: true, signal: t.signal });
     try {
       await openRoom(page);
       await page.waitForFunction(() => window.__roomScreenOf?.("lava-wax-0"));
-      const start = await page.evaluate(() => window.__roomScreenOf("lava-wax-0"));
-      await page.waitForFunction(([x, y]) => {
-        const point = window.__roomScreenOf?.("lava-wax-0");
-        return point && Math.hypot(point[0] - x, point[1] - y) > 2;
-      }, start, { timeout: 30000 });
+      const motion = await page.evaluate(() => new Promise(resolve => {
+        const start = window.__roomScreenOf("lava-wax-0");
+        let lastFrame = performance.now(), simulated = 0, frames = 0, max = 0, raf;
+        // stepWax advances at most 1/30s per rendered frame. Limit simulated
+        // time to detect missing motion, and still fail if frames are starved.
+        const finish = (reason) => {
+          clearTimeout(watchdog);
+          cancelAnimationFrame(raf);
+          resolve({ reason, simulated, frames, max });
+        };
+        const watchdog = setTimeout(() => finish("frame starvation"), 75000);
+        const sample = (now) => {
+          simulated += Math.min(1 / 30, Math.max(0, (now - lastFrame) / 1000));
+          lastFrame = now;
+          frames++;
+          const p = window.__roomScreenOf?.("lava-wax-0");
+          if (p) max = Math.max(max, Math.hypot(p[0] - start[0], p[1] - start[1]));
+          if (max > 2) finish("motion observed");
+          else if (simulated >= 2.5) finish("no motion");
+          else raf = requestAnimationFrame(sample);
+        };
+        raf = requestAnimationFrame(sample);
+      }));
+      assert.ok(motion.max > 2, browserName + ": " + JSON.stringify(motion));
       assert.deepEqual(realErrors(logs), [], browserName);
-    } finally { await browser.close(); }
+    } finally { await close(); }
   }
 });
 
