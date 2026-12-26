@@ -732,7 +732,7 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
     await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><button id="hold">Move up and press B</button><script>
-        function controls(y,buttons){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons},${parentOrigin})}
+        function controls(y,buttons,fixtureFinal=false){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons,fixtureFinal},${parentOrigin})}
         let heartbeat;
         window.wire = [];
         addEventListener("message", e => {
@@ -747,17 +747,39 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
           heartbeat = setInterval(() => controls(1,2), 100);
         });
         // Simulate a lost release: stop input packets without sending neutral.
-        hold.addEventListener("fixture:lose-release", () => clearInterval(heartbeat));
+        hold.addEventListener("fixture:lose-release", () => {
+          clearInterval(heartbeat);
+          if (heartbeat !== undefined) controls(1,2,true);
+        });
       </script>`,
     }));
     await page.getByRole("button", { name: /^Arcade:/ }).tap();
     await page.getByRole("option", { name: "Count Dawn", exact: true }).tap();
     const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
     const hold = frame.getByRole("button", {name:"Move up and press B"});
+    // Observe actual mirrored state in the messages' task, after the cabinet
+    // receiver has run. A delayed rAF poll can otherwise miss it when the
+    // first rendered frame already expires the watchdog.
+    await page.locator('[data-room-panel="arcade"] iframe').evaluate((iframe) => {
+      const origin = new URL(iframe.src).origin;
+      window.__cabinetFixture = { held: false, finalHeld: false };
+      addEventListener("message", (event) => {
+        const packet = event.data;
+        if (event.source !== iframe.contentWindow || event.origin !== origin ||
+            packet?.type !== "dv-arcade" || packet.v !== 1 || packet.kind !== "controls" ||
+            packet.y !== 1 || packet.buttons !== 2) return;
+        const actual = window.__roomArcade();
+        if (actual.y !== 1 || actual.buttons !== 2) return;
+        window.__cabinetFixture.held = true;
+        if (packet.fixtureFinal === true) window.__cabinetFixture.finalHeld = true;
+      });
+    });
     await hold.tap();
-    // A slow runner must still observe held input before testing the watchdog.
-    await page.waitForFunction(() => window.__roomArcade().y === 1 && window.__roomArcade().buttons === 2);
+    await page.waitForFunction(() => window.__cabinetFixture.held);
+    // The fixture drops the release; one final held packet identifies the
+    // transition under test without ever sending a neutral packet.
     await hold.dispatchEvent("fixture:lose-release");
+    await page.waitForFunction(() => window.__cabinetFixture.finalHeld);
     await page.waitForFunction(() => window.__roomArcade().y === 0 && window.__roomArcade().buttons === 0);
     const actions = page.locator('[data-room-panel="arcade"] [data-cabinet-connected="true"] [data-play-button]');
     await actions.last().waitFor();
