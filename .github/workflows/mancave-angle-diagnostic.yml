@@ -1,0 +1,60 @@
+name: Man Cave ANGLE diagnostic (one-off)
+on:
+  push:
+    branches: ['dotbot/mancave-183-angle-diag-1226']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      E2E_CHANNEL: chromium
+      E2E_BASE_URL: http://127.0.0.1:3300
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run build:e2e
+      - name: Compare exact focused cases on one runner
+        shell: bash
+        run: |
+          set -eu
+          node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3300 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$E2E_BASE_URL" >/dev/null
+          node -v
+          cat /etc/os-release
+          nproc
+          result=0
+          for backend in d3d11 swiftshader; do
+            export E2E_GL="$backend"
+            echo "::group::ANGLE $backend"
+            node --input-type=module <<'NODE'
+          import { launch } from './e2e/lib.mjs';
+          const { page, close } = await launch({width:1280,height:800});
+          try {
+            const gl = await page.evaluate(() => {
+              const gl = document.createElement('canvas').getContext('webgl2');
+              if (!gl) return null;
+              const info = gl.getExtension('WEBGL_debug_renderer_info');
+              return { renderer: info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL), vendor: info && gl.getParameter(info.UNMASKED_VENDOR_WEBGL), version: gl.getParameter(gl.VERSION) };
+            });
+            console.log(JSON.stringify({backend:process.env.E2E_GL, ...gl}));
+          } finally { await close(); }
+          NODE
+            if node --test --test-concurrency=1 --test-reporter=tap --test-name-pattern='header aligns and keeps its controls at 1280x800|keyboard: physical whiteboard' e2e/mode-glass.spec.mjs e2e/room.spec.mjs; then
+              echo "ANGLE $backend passed both focused tests"
+            else
+              echo "ANGLE $backend failed one or both focused tests"
+              result=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$result"
