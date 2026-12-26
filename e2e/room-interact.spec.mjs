@@ -260,7 +260,17 @@ test("a shattered lamp can be moved without blocking the basketball or breaking 
     await page.waitForFunction(([lamp, x]) => window.__roomScreenOf(lamp)?.[0] > x + 55, [id, broken[0]]);
     assert.ok(dist(ball, await at(page, "ball")) < 3, "dragging the lamp does not move the ball");
     assert.equal(await page.locator('[data-room][data-room-disco="true"]').count(), 0);
-    await drag(page, ball, [90, 45], { steps: 8, hold: 800 });
+    // The grabbed prop follows its target during rendered physics frames.
+    // Keep the pointer down until this move is visible, then verify it also after release.
+    await page.mouse.move(...ball);
+    await page.mouse.down();
+    try {
+      for (let i = 1; i <= 8; i++) {
+        await page.mouse.move(ball[0] + (90 * i) / 8, ball[1] + (45 * i) / 8);
+        await sleep(30);
+      }
+      await page.waitForFunction((x) => window.__roomScreenOf("ball")?.[0] > x + 30, ball[0], { timeout: 15000 });
+    } finally { await page.mouse.up(); }
     await page.waitForFunction((x) => window.__roomScreenOf("ball")?.[0] > x + 30, ball[0]);
     assert.equal(await attr(page, "station"), "overview");
     await reset(page).click();
