@@ -10,7 +10,7 @@ declare global {
 
 export function initAnalytics(): void {
   if (typeof window === "undefined") return;
-  if (typeof window.gtag === "function") return;
+  if ((window.top && window.top !== window) || window.location?.pathname === "/inception" || typeof window.gtag === "function") return;
   window.dataLayer = window.dataLayer || [];
   window.gtag = function () {
     // Preserve the existing gtag arguments-object queue format.

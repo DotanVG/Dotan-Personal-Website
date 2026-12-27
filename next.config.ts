@@ -7,7 +7,7 @@ const buildEnvironment = process.env.VERCEL_ENV ?? "development";
 
 const roomParent = extendedRoomParent(buildEnvironment, process.env.VERCEL_GIT_COMMIT_REF, process.env.ROOM_POSEIDON_STAGING);
 
-const contentSecurityPolicy = (allowPoseidon = false) => [
+const contentSecurityPolicy = (allowPoseidon = false, frameMode: "normal" | "host" | "inception" = "normal") => [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://cdn.provesrc.com",
   "connect-src 'self' https://formspree.io https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://*.provesrc.com",
@@ -17,8 +17,8 @@ const contentSecurityPolicy = (allowPoseidon = false) => [
   "base-uri 'self'",
   "form-action 'self' https://formspree.io",
   // Restrict iframes to the room projects and their exact Preview overrides.
-  "frame-src " + roomFrameOrigins(buildEnvironment, allowPoseidon).join(" "),
-  "frame-ancestors 'none'",
+  frameMode === "inception" ? "frame-src 'none'" : "frame-src " + roomFrameOrigins(buildEnvironment, allowPoseidon).join(" ") + (frameMode === "host" ? " 'self'" : ""),
+  frameMode === "inception" ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
   "object-src 'none'",
 ].join("; ");
 
@@ -70,10 +70,18 @@ const nextConfig: NextConfig = {
           { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
         ],
       },
+      { source: "/", headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy(false, "host") }] },
+      {
+        source: "/inception",
+        headers: [
+          { key: "Content-Security-Policy", value: contentSecurityPolicy(false, "inception") },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        ],
+      },
       ...(roomParent ? [{
         source: "/",
         has: [{ type: "host" as const, value: new URL(roomParent).hostname.split(".").join("[.]") }],
-        headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy(true) }],
+        headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy(true, "host") }],
       }] : []),
     ];
   },
