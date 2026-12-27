@@ -707,23 +707,23 @@ test("desk tab and scroll survive a trip; an unbridged arcade game unloads on Ba
     const arcade = page.getByRole("button", { name: /^Arcade:/ });
     const back = page.getByRole("button", { name: "Back", exact: true });
     await desk.click();
-    const github = page.getByRole("tab", { name: "GitHub", exact: true });
-    await github.click();
-    const contents = page.getByRole("tabpanel", { name: "GitHub", exact: true });
+    const projects = page.getByRole("tab", { name: "Projects", exact: true });
+    await projects.click();
+    const contents = page.getByRole("tabpanel", { name: "Projects", exact: true });
     await contents.hover();
     await page.mouse.wheel(0, 100);
-    await page.waitForFunction(() => document.getElementById("desk-panel-github")?.scrollTop > 0);
+    await page.waitForFunction(() => document.getElementById("desk-panel-projects")?.scrollTop > 0);
     const scrollTop = await contents.evaluate((node) => node.scrollTop);
     await back.click();
     await page.getByRole("button", { name: "Overview", exact: true }).waitFor();
     const preview = page.locator("[data-desk-presentation=preview][data-desk-position=preview]");
     await preview.waitFor({ state: "visible" });
-    assert.equal(await preview.locator("#desk-tab-github").getAttribute("aria-selected"), "true");
-    assert.equal(await preview.locator("#desk-panel-github").evaluate((node) => node.scrollTop), scrollTop);
-    assert.equal(await page.getByRole("tab", { name: "GitHub", exact: true }).count(), 0, "preview is not an interactive browser");
+    assert.equal(await preview.locator("#desk-tab-projects").getAttribute("aria-selected"), "true");
+    assert.equal(await preview.locator("#desk-panel-projects").evaluate((node) => node.scrollTop), scrollTop);
+    assert.equal(await page.getByRole("tab", { name: "Projects", exact: true }).count(), 0, "preview is not an interactive browser");
     await desk.click();
     await contents.waitFor();
-    assert.equal(await github.getAttribute("aria-selected"), "true");
+    assert.equal(await projects.getAttribute("aria-selected"), "true");
     assert.equal(await contents.evaluate((node) => node.scrollTop), scrollTop);
     await back.click();
     await arcade.click();
@@ -948,6 +948,21 @@ test("portrait touch reveals the wall hoop and makes a basket with a brief spark
       const rim = window.__roomScreenOf("basketball-hoop-rim");
       return score[0] > Math.max(35, x + 28) && score[0] < rim[0] - 14;
     }, beforeExtraPan[0], { timeout: 15000 });
+    // The threshold above only proves the pan revealed the scoreboard. The camera can
+    // still be easing. Wait for a small, time-bounded span of projected motion; the
+    // overview intentionally keeps a slow breathing drift after the swivel settles.
+    await page.evaluate(() => { window.__hoopPanSamples = []; });
+    await page.waitForFunction(() => {
+      const score = window.__roomScreenOf("basketball-hoop-score");
+      const now = performance.now();
+      const samples = window.__hoopPanSamples;
+      samples.push({ now, x: score[0], y: score[1] });
+      while (samples.length > 2 && samples[1].now <= now - 300) samples.shift();
+      const x = samples.map(p => p.x);
+      const y = samples.map(p => p.y);
+      return samples.length >= 3 && now - samples[0].now >= 300 &&
+        Math.max(...x) - Math.min(...x) <= .5 && Math.max(...y) - Math.min(...y) <= .5;
+    }, undefined, { timeout: 15000 });
     await assertHoopClearance(page);
     await shot(page, "hoop-score-clearance-portrait");
     assert.equal(await attr(page, "station"), "overview");
