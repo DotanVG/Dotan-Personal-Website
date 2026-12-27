@@ -631,9 +631,10 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
   }, []);
   const [deskProject, setDeskProject] = useState<Game | null>(null);
   const [inceptionOpen, setInceptionOpen] = useState(false);
+  const restoreInceptionFocus = useRef(false);
   const closeInception = useCallback(() => {
+    restoreInceptionFocus.current = true;
     setInceptionOpen(false);
-    requestAnimationFrame(() => deskPanel.current?.querySelector<HTMLButtonElement>("[data-inception-launch]")?.focus());
   }, []);
   const [deskUnlocked, setDeskUnlocked] = useState(false);
   const game = open ? (station === "arcade" ? arcadeGame : station === "computer" ? deskProject : null) : null;
@@ -655,6 +656,13 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
   const roomRoot = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const deskPanel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (inceptionOpen || !restoreInceptionFocus.current) return;
+    restoreInceptionFocus.current = false;
+    // The iframe is now unmounted and the computer panel is no longer inert.
+    const opener = deskPanel.current?.querySelector<HTMLButtonElement>("[data-inception-launch]");
+    opener?.focus({ preventScroll: true });
+  }, [inceptionOpen]);
   const modeControl = useRef<HTMLDivElement>(null);
   const arcadePanel = useRef<HTMLDivElement>(null);
   const wheelScene = useRef<{ canvas: HTMLCanvasElement; pick: (x: number, y: number) => StationId | null } | null>(null);
