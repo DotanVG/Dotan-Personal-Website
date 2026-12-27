@@ -1,15 +1,23 @@
 // Public game embeds are the default in every environment. Protected deployment previews
 // cannot be framed reliably; an explicitly enabled Preview build can use vetted alternatives.
-import { POSEIDON_STAGE_PLAYER, WHACK_GODOT_PLAYER } from "./poseidon-stage";
+import { POSEIDON_STAGE_PARENT, POSEIDON_STAGE_PLAYER, WHACK_GODOT_PLAYER } from "./poseidon-stage";
 
 const DOTKEMON = "https://dotkemon.vercel.app/";
 const DOTKEMON_STAGING = "https://dotkemon-git-staging-dotanvgs-projects.vercel.app/";
+export function dotkemonStagingParent(environment?: string, branch?: string): string {
+  return environment === "preview" && branch === "staging" ? POSEIDON_STAGE_PARENT : "";
+}
+const dotkemonCabinetLaunch = (base: string): string | undefined => {
+  // Deploy the dedicated route on the matched staging pair before switching production.
+  if (base === DOTKEMON_STAGING) return base + "?mode=arcade";
+  if (base === DOTKEMON) return base + "?arcade=1";
+  return undefined;
+};
 const teamSuffix = "-dotanvgs-projects.vercel.app";
 const overrides = () => ({
   "count-dawn": process.env.NEXT_PUBLIC_ROOM_COUNT_DAWN,
   "beat-em-pie": process.env.NEXT_PUBLIC_ROOM_BEAT_EM_PIE,
   "orbital-breach": process.env.NEXT_PUBLIC_ROOM_ORBITAL_BREACH,
-  "dotkemon": process.env.NEXT_PUBLIC_ROOM_DOTKEMON,
 });
 
 export function frameUrl(publicUrl: string, buildEnvironment = process.env.NEXT_PUBLIC_VERCEL_ENV): string {
@@ -37,7 +45,7 @@ const cabinetLabels = new Map<string, readonly [string, string, string, string]>
 
 export function roomCabinetActions(publicUrl: string, playerUrl?: string) {
   if (publicUrl === DOTKEMON && playerUrl !== undefined &&
-      playerUrl !== DOTKEMON + "?arcade=1" && playerUrl !== DOTKEMON_STAGING + "?arcade=1") return undefined;
+      playerUrl !== dotkemonCabinetLaunch(DOTKEMON) && playerUrl !== dotkemonCabinetLaunch(DOTKEMON_STAGING)) return undefined;
   return cabinetLabels.get(publicUrl);
 }
 
@@ -48,10 +56,15 @@ export function roomCabinetWireButtons(publicUrl: string, physical: number): num
 }
 
 /** Only the cabinet launches supported arcade modes; normal links stay canonical. */
-export function roomPlayerUrl(publicUrl: string, buildEnvironment?: string): string {
+export function roomPlayerUrl(publicUrl: string, buildEnvironment = process.env.NEXT_PUBLIC_VERCEL_ENV,
+  parentOrigin = typeof window === "undefined" ? "" : window.location.origin,
+  stagingParent = process.env.NEXT_PUBLIC_DOTKEMON_STAGING_PARENT ?? ""): string {
   if (publicUrl === POSEIDON_STAGE_PLAYER) return publicUrl;
   const src = frameUrl(publicUrl, buildEnvironment);
-  if (publicUrl === DOTKEMON) return src === DOTKEMON || src === DOTKEMON_STAGING ? src + "?arcade=1" : src;
+  if (publicUrl === DOTKEMON) {
+    const matched = buildEnvironment === "preview" && stagingParent === POSEIDON_STAGE_PARENT && parentOrigin === stagingParent;
+    return dotkemonCabinetLaunch(matched ? DOTKEMON_STAGING : DOTKEMON) ?? DOTKEMON;
+  }
   const cabinet = roomCabinetActions(publicUrl);
   if (!cabinet && publicUrl !== "https://orbital-breach.vercel.app/") return src;
   const launch = new URL(src);
@@ -68,7 +81,8 @@ export const roomPublicUrls = [
   "https://react-node-url-mdata-fetch-dotanv.netlify.app/",
 ] as const;
 
-export const roomFrameOrigins = (buildEnvironment?: string, extendedRoster = false) => [...new Set([
+export const roomFrameOrigins = (buildEnvironment?: string, extendedRoster = false, dotkemonStage = false) => [...new Set([
   ...roomPublicUrls.flatMap((url) => [new URL(url).origin, new URL(frameUrl(url, buildEnvironment)).origin]),
+  ...(buildEnvironment === "preview" && dotkemonStage ? [new URL(DOTKEMON_STAGING).origin] : []),
   ...(extendedRoster ? [new URL(POSEIDON_STAGE_PLAYER).origin, new URL(WHACK_GODOT_PLAYER).origin] : []),
 ])];
