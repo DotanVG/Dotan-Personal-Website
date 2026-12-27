@@ -10,7 +10,7 @@ const roomParent = extendedRoomParent(buildEnvironment, process.env.VERCEL_GIT_C
 const dotkemonParent = dotkemonStagingParent(buildEnvironment, process.env.VERCEL_GIT_COMMIT_REF);
 const arcadeParents = [...new Set([roomParent, dotkemonParent].filter(Boolean))];
 
-const contentSecurityPolicy = (allowPoseidon = false, allowDotkemonStage = false) => [
+const contentSecurityPolicy = (allowPoseidon = false, allowDotkemonStage = false, frameMode: "normal" | "host" | "inception" = "normal") => [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://cdn.provesrc.com",
   "connect-src 'self' https://formspree.io https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://*.provesrc.com",
@@ -20,8 +20,8 @@ const contentSecurityPolicy = (allowPoseidon = false, allowDotkemonStage = false
   "base-uri 'self'",
   "form-action 'self' https://formspree.io",
   // Restrict iframes to the room projects and their exact Preview overrides.
-  "frame-src " + roomFrameOrigins(buildEnvironment, allowPoseidon, allowDotkemonStage).join(" "),
-  "frame-ancestors 'none'",
+  frameMode === "inception" ? "frame-src 'none'" : "frame-src " + roomFrameOrigins(buildEnvironment, allowPoseidon, allowDotkemonStage).join(" ") + (frameMode === "host" ? " 'self'" : ""),
+  frameMode === "inception" ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
   "object-src 'none'",
 ].join("; ");
 
@@ -74,10 +74,18 @@ const nextConfig: NextConfig = {
           { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
         ],
       },
+      { source: "/", headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy(false, false, "host") }] },
+      {
+        source: "/inception",
+        headers: [
+          { key: "Content-Security-Policy", value: contentSecurityPolicy(false, false, "inception") },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        ],
+      },
       ...arcadeParents.map((parent) => ({
         source: "/",
         has: [{ type: "host" as const, value: new URL(parent).hostname.split(".").join("[.]") }],
-        headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy(parent === roomParent, parent === dotkemonParent) }],
+        headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy(parent === roomParent, parent === dotkemonParent, "host") }],
       })),
     ];
   },

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
 import { motion, useReducedMotion } from "framer-motion";
 import { useApp } from "@/lib/store";
@@ -17,6 +18,7 @@ const RoomScene = dynamic(
 );
 
 export function ModeRouter({ cleanContent }: { cleanContent: ReactNode }) {
+  const inception = usePathname() === "/inception";
   const mode = useApp((s) => s.mode);
   const setMode = useApp((s) => s.setMode);
   const [hydrated, setHydrated] = useState(false);
@@ -39,6 +41,19 @@ export function ModeRouter({ cleanContent }: { cleanContent: ReactNode }) {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [setMode]);
+
+  useEffect(() => {
+    if (!inception || window.parent === window) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      window.setTimeout(() => {
+        if (!event.defaultPrevented) window.parent.postMessage("man-cave-inception:close", window.location.origin);
+      }, 0);
+    };
+    // Room-level handlers get first refusal, so Escape can close Pong or return to the inner overview.
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [inception]);
 
   // Enter fades only: an exit animation under AnimatePresence "wait" never completed
   // (nested presence in the clean tree), which stranded in-page mode switches.
@@ -63,7 +78,7 @@ export function ModeRouter({ cleanContent }: { cleanContent: ReactNode }) {
       animate={{ opacity: 1 }}
       transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
     >
-      <RoomScene />
+      <RoomScene inception={inception} />
     </motion.div>
   );
 }
