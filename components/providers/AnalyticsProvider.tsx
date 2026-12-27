@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
@@ -11,10 +12,13 @@ function redactUrl<T extends { url: string }>(event: T): T {
 }
 
 export function AnalyticsProvider() {
+  const inception = usePathname() === "/inception";
+  const enabled = !inception && (typeof window === "undefined" || window.top === window);
   // Queues consent-default + config only. public/consent.js loads gtag.js and ProveSource after Accept.
   useEffect(() => {
-    initAnalytics();
-  }, []);
+    if (enabled) initAnalytics();
+  }, [enabled]);
+  if (!enabled) return null;
   return (
     <>
       <Analytics beforeSend={redactUrl} />
