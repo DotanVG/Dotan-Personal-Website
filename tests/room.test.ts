@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dragPitch, dragYaw, OVERVIEW_MAX_ZOOM, overviewPitchBounds, EMBED_CHROME_PX, embedChromeRect, FOV, GAME_ASPECT, STATIONS, SURFACES, TOP_PX, cycleStation, dockPx, dockSlideCancelled, fitDistance, fitGameFrame, overviewYawLimit, pinchZoom, poseFor, computerPanelRect, surfaceFor } from "@/components/room/stations";
 import { cabinetGutterLayout, dockPx as compactDock } from "../components/room/stations";
-import { frameUrl, roomCabinetActions, roomCabinetWireButtons, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
+import { dotkemonStagingParent, frameUrl, roomCabinetActions, roomCabinetWireButtons, roomFrameOrigins, roomPlayerUrl } from "@/content/room-embed";
 import { deskProjects, games } from "@/components/room/games";
 import { selectedProjects } from "@/content/selected-projects";
 import { deskRimPose } from "@/components/room/stations";
@@ -338,12 +338,51 @@ test("supported games get cabinet launch modes, without broadening allowed origi
   assert.equal(frameUrl(dotkemon, "production"), dotkemon);
   assert.deepEqual([0, 1, 2, 4, 8, 12, 15].map((mask) => roomCabinetWireButtons(dotkemon, mask)), [0, 1, 2, 4, 8, 12, 15]);
   assert.deepEqual(roomCabinetActions(dotkemon, dotkemon + "?arcade=1"), ["Attack / confirm", "Special / cancel", "Jump / confirm", "Shield / start"]);
-  assert.deepEqual(roomCabinetActions(dotkemon, "https://dotkemon-git-staging-dotanvgs-projects.vercel.app/?arcade=1"), roomCabinetActions(dotkemon));
+  assert.deepEqual(roomCabinetActions(dotkemon, "https://dotkemon-git-staging-dotanvgs-projects.vercel.app/?mode=arcade"), roomCabinetActions(dotkemon));
   for (const untrusted of [dotkemon, "https://dotkemon-pr47-dotanvgs-projects.vercel.app/?arcade=1", "https://dotkemon.vercel.app.example.net/?arcade=1"]) {
     assert.equal(roomCabinetActions(dotkemon, untrusted), undefined);
   }
   for (const item of [...games, ...deskProjects].filter(({ url }) => ![orbital, countDawn, beatEmPie, dotkemon].includes(url))) {
     assert.equal(roomPlayerUrl(item.url, "production"), item.url);
+  }
+});
+
+test("only the exact staging parent and preview staging build use the dedicated Dotkemon cabinet", (t) => {
+  const publicGame = "https://dotkemon.vercel.app/";
+  const host = "https://dotanv-git-staging-dotanvgs-projects.vercel.app";
+  const stage = "https://dotkemon-git-staging-dotanvgs-projects.vercel.app/";
+  const oldFlag = process.env.NEXT_PUBLIC_ROOM_USE_PREVIEW_GAMES;
+  const oldOverride = process.env.NEXT_PUBLIC_ROOM_DOTKEMON;
+  t.after(() => {
+    if (oldFlag === undefined) delete process.env.NEXT_PUBLIC_ROOM_USE_PREVIEW_GAMES;
+    else process.env.NEXT_PUBLIC_ROOM_USE_PREVIEW_GAMES = oldFlag;
+    if (oldOverride === undefined) delete process.env.NEXT_PUBLIC_ROOM_DOTKEMON;
+    else process.env.NEXT_PUBLIC_ROOM_DOTKEMON = oldOverride;
+  });
+  process.env.NEXT_PUBLIC_ROOM_USE_PREVIEW_GAMES = "1";
+  process.env.NEXT_PUBLIC_ROOM_DOTKEMON = stage;
+  const buildParent = dotkemonStagingParent("preview", "staging");
+  assert.equal(buildParent, host);
+  assert.equal(dotkemonStagingParent("production", "staging"), "");
+  assert.equal(dotkemonStagingParent("preview", "other"), "");
+  assert.equal(dotkemonStagingParent("preview"), "");
+  assert.equal(roomPlayerUrl(publicGame, "production", host, buildParent), publicGame + "?arcade=1");
+  for (const other of ["", "https://dotanv.vercel.app", "https://custom.example", host + ".example", host.replace("https:", "http:")]) {
+    assert.equal(roomPlayerUrl(publicGame, "preview", other, buildParent), publicGame + "?arcade=1");
+  }
+  assert.equal(roomPlayerUrl(publicGame, "preview", host, ""), publicGame + "?arcade=1");
+  const launch = roomPlayerUrl(publicGame, "preview", host, buildParent);
+  assert.equal(launch, stage + "?mode=arcade");
+  assert.equal(frameUrl(publicGame, "preview"), publicGame);
+  assert.deepEqual(roomCabinetActions(publicGame, launch), roomCabinetActions(publicGame));
+  assert.ok(roomFrameOrigins("preview", false, true).includes(new URL(stage).origin));
+  assert.ok(!roomFrameOrigins("preview").includes(new URL(stage).origin));
+  assert.ok(!roomFrameOrigins("production", false, true).includes(new URL(stage).origin));
+  for (const unexpected of [
+    stage, stage + "?arcade=1", stage + "?mode=arcade&join=abc",
+    publicGame + "?mode=arcade", "https://dotkemon-pr47-dotanvgs-projects.vercel.app/?mode=arcade",
+  ]) {
+    assert.equal(roomCabinetActions(publicGame, unexpected), undefined);
   }
 });
 
