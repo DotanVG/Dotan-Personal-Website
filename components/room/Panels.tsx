@@ -212,7 +212,7 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
 type Tab = "projects" | "github" | "linkedin";
 const TABS: [Tab, string][] = [["projects", "Projects"], ["github", "GitHub"], ["linkedin", "LinkedIn"]];
 
-export function ComputerPanel({ onPick }: { onPick: (project: ReturnType<typeof roomDeskProjects>[number]) => void }) {
+export function ComputerPanel({ onPick, onInception }: { onPick: (project: ReturnType<typeof roomDeskProjects>[number]) => void; onInception: () => void }) {
   const [tab, setTab] = useState<Tab>("projects");
   const [projectDetail, setProjectDetail] = useState<(typeof deskLinks)[number] | null>(null);
   const [repoDetail, setRepoDetail] = useState<(typeof githubProfile.repos)[number] | null>(null);
@@ -281,6 +281,7 @@ export function ComputerPanel({ onPick }: { onPick: (project: ReturnType<typeof 
         )}
         <span className="min-w-0 flex-1 truncate rounded-md border border-white/15 bg-black/25 px-2 py-2 font-mono text-[11px] text-white/80"
           aria-label={`Current address: ${address}`} title={address}>{address}</span>
+        <button type="button" onClick={onInception} aria-label="Open personal site (Inception)" data-inception-launch className="min-h-9 shrink-0 rounded-md border border-cyan-200/30 bg-cyan-400/15 px-2 text-xs font-semibold text-cyan-50 hover:bg-cyan-300/25 focus-visible:outline focus-visible:outline-2">Inception ↗</button>
       </div>
       <div role="tabpanel" id={`desk-panel-${tab}`} aria-labelledby={`desk-tab-${tab}`} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-[3%]">
         {tab === "projects" && (projectDetail
