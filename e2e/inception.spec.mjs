@@ -115,3 +115,42 @@ for (const mobile of [false, true]) {
     }
   });
 }
+
+
+// This covers the quick, real touch after a horizontal swipe that previously
+// lost its click when the touched graph was replaced at pointerup.
+test("Inception: immediate compact tab tap works after a native horizontal swipe", { timeout: 120000 }, async () => {
+  const { browser, page, logs } = await launch({ width: 320, height: 568, mobile: true, reducedMotion: "reduce" });
+  try {
+    await page.goto(BASE + "/?mode=explore");
+    await page.locator("[data-room][data-ready=true]").waitFor();
+    await page.getByRole("button", { name: /^Computer/ }).tap();
+    await page.locator('button[data-desk-source="https://github.com/DotanVG/video-director-skill"]').tap();
+    const readme = page.locator('[data-desk-readme="video-director-skill"]');
+    await readme.getByRole("heading", { name: "README", exact: true }).waitFor();
+    assert.ok(await readme.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await page.getByRole("button", { name: "Back to list", exact: true }).tap();
+    const projects = page.getByRole("tabpanel", { name: "Projects" });
+    const chartImage = projects.getByRole("img", { name: /Contribution calendar/ });
+    await chartImage.scrollIntoViewIfNeeded();
+    const chart = await chartImage.boundingBox();
+    assert.ok(chart);
+    const touch = await touchSession(page);
+    const y = chart.y + chart.height / 2;
+    await touch.down(1, chart.x + chart.width * .8, y);
+    await touch.move(1, chart.x + chart.width * .13, y);
+    await touch.up(1);
+    await page.getByRole("tabpanel", { name: "LinkedIn" }).waitFor();
+    await page.getByRole("tab", { name: "Inception", exact: true }).tap();
+    const launchSite = page.getByRole("button", { name: "Open personal site (Inception)" });
+    await launchSite.waitFor();
+    assert.equal(await page.locator("iframe").count(), 0, "only the explicit launch mounts a frame");
+    await launchSite.tap();
+    const child = page.locator('iframe[src^="/inception"]').contentFrame();
+    await child.locator("#projects").waitFor();
+    assert.ok(await child.locator("body").evaluate((el) => el.scrollWidth <= document.documentElement.clientWidth + 1));
+    assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});

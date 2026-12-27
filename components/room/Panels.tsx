@@ -226,6 +226,7 @@ export function ComputerPanel({ onPick, onInception }: { onPick: (project: Retur
   const nextFocus = useRef<string | null>(null);
   const touchStart = useRef<{ id: number; x: number; y: number } | null>(null);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const tabTap = useRef<{ id: number; x: number; y: number; tab: Tab } | null>(null);
   useEffect(() => {
     const target = nextFocus.current;
     if (!target) return;
@@ -266,6 +267,20 @@ export function ComputerPanel({ onPick, onInception }: { onPick: (project: Retur
               aria-controls={"desk-panel-" + id}
               tabIndex={tab === id ? 0 : -1}
               data-autofocus={id === tab || undefined}
+              onPointerDown={(e) => {
+                tabTap.current = e.isPrimary && e.pointerType === "touch"
+                  ? { id: e.pointerId, x: e.clientX, y: e.clientY, tab: id } : null;
+              }}
+              onPointerCancel={() => { tabTap.current = null; }}
+              onPointerUp={(e) => {
+                const tap = tabTap.current;
+                tabTap.current = null;
+                // The first compatibility click immediately after a mobile
+                // swipe can be dropped even though its real tap is delivered.
+                if (tap?.id !== e.pointerId || tap.tab !== id || Math.hypot(tap.x - e.clientX, tap.y - e.clientY) > 12) return;
+                const hit = e.currentTarget.ownerDocument.elementFromPoint(e.clientX, e.clientY);
+                if (hit && e.currentTarget.contains(hit)) setTab(id);
+              }}
               onClick={() => setTab(id)}
               onKeyDown={(e) => onTabArrow(e, i)}
               className={cn(
