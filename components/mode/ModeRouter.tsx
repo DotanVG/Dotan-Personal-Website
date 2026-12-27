@@ -50,7 +50,7 @@ export function ModeRouter({ cleanContent }: { cleanContent: ReactNode }) {
         if (!event.defaultPrevented) window.parent.postMessage("man-cave-inception:close", window.location.origin);
       }, 0);
     };
-    // Room-level handlers get first refusal, so Escape can close Pong or return to the inner overview.
+    // Room-level handlers get first refusal, so Escape can close a game or return to the inner overview.
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [inception]);

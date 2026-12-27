@@ -209,28 +209,35 @@ export function EmbedPlayer({ item, isGame, onClose, onFrameLoad }: { item: Pick
   );
 }
 
-type Tab = "projects" | "github" | "linkedin";
-const TABS: [Tab, string][] = [["projects", "Projects"], ["github", "GitHub"], ["linkedin", "LinkedIn"]];
+type Tab = "projects" | "linkedin" | "inception";
+type Project = (typeof deskLinks)[number] | ReturnType<typeof roomDeskProjects>[number];
+type Repo = (typeof githubProfile.repos)[number];
+type DeskEntry = { kind: "project"; value: Project } | { kind: "repo"; value: Repo };
+const TABS: [Tab, string][] = [["projects", "Projects"], ["linkedin", "LinkedIn"], ["inception", "Inception"]];
+const repoKey = (url?: string) => /^https:\/\/github\.com\/DotanVG\/([\w.-]+)\/?$/i.exec(url ?? "")?.[1].toLowerCase();
 
 export function ComputerPanel({ onPick, onInception }: { onPick: (project: ReturnType<typeof roomDeskProjects>[number]) => void; onInception: () => void }) {
   const [tab, setTab] = useState<Tab>("projects");
-  const [projectDetail, setProjectDetail] = useState<(typeof deskLinks)[number] | null>(null);
-  const [repoDetail, setRepoDetail] = useState<(typeof githubProfile.repos)[number] | null>(null);
-  const address = tab === "github"
-    ? repoDetail?.url ?? site.social.github
-    : tab === "linkedin" ? site.social.linkedin : projectDetail?.url ?? "desk://projects";
-  const currentDetail = tab === "github" ? repoDetail : tab === "projects" ? projectDetail : null;
+  const [entry, setEntry] = useState<DeskEntry | null>(null);
+  const current = tab === "projects" ? entry : null;
+  const address = tab === "linkedin" ? site.social.linkedin
+    : tab === "inception" ? site.url : current?.value.url ?? site.social.github;
   const browserPanel = useRef<HTMLDivElement>(null);
   const nextFocus = useRef<string | null>(null);
+  const touchStart = useRef<{ id: number; x: number; y: number } | null>(null);
+  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => {
     const target = nextFocus.current;
     if (!target) return;
     nextFocus.current = null;
-    const selector = target === "heading" ? "[data-desk-detail] h3" : `[data-desk-source="${CSS.escape(target)}"]`;
-    browserPanel.current?.querySelector<HTMLElement>(selector)?.focus();
-  }, [currentDetail]);
-  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
-  // Tabs pattern: arrows move between tabs, Tab goes into the content.
+    const selector = target === "heading" ? "[data-desk-detail] h3" : '[data-desk-source="' + CSS.escape(target) + '"]';
+    const button = browserPanel.current?.querySelector<HTMLElement>(selector);
+    if (button) button.focus();
+  }, [current]);
+  const browse = (value: DeskEntry) => {
+    nextFocus.current = "heading";
+    setEntry(value);
+  };
   const onTabArrow = (e: React.KeyboardEvent, i: number) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (!step) return;
@@ -239,31 +246,30 @@ export function ComputerPanel({ onPick, onInception }: { onPick: (project: Retur
     setTab(TABS[next][0]);
     tabs.current[next]?.focus();
   };
+
   return (
     <div ref={browserPanel} className="flex h-full w-full flex-col overflow-hidden rounded-[1.2%] bg-gradient-to-br from-[#1b2a4a] via-[#3a2a55] to-[#7a3b4b] font-sans text-white">
-      <div className="flex items-center gap-2 bg-white/10 px-3 py-1.5 text-xs text-white/80">
-        <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-[#ff5f57]" />
-        <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-[#febc2e]" />
-        <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-[#28c840]" />
+      <div className="flex shrink-0 items-center gap-1.5 bg-white/10 px-2 py-1.5 text-xs text-white/80">
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-[#ff5f57]" />
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-[#febc2e]" />
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-[#28c840]" />
         <h2 className="sr-only">Desk computer</h2>
-        <div role="tablist" aria-label="Desk computer" className="ml-2 flex min-w-0 gap-1 overflow-x-auto">
+        <div role="tablist" aria-label="Desk computer" className="ml-1 flex min-w-0 gap-1">
           {TABS.map(([id, label], i) => (
             <button
               key={id}
-              ref={(el) => {
-                tabs.current[i] = el;
-              }}
+              ref={(el) => { tabs.current[i] = el; }}
               type="button"
               role="tab"
-              id={`desk-tab-${id}`}
+              id={"desk-tab-" + id}
               aria-selected={tab === id}
-              aria-controls={`desk-panel-${id}`}
+              aria-controls={"desk-panel-" + id}
               tabIndex={tab === id ? 0 : -1}
               data-autofocus={id === tab || undefined}
               onClick={() => setTab(id)}
               onKeyDown={(e) => onTabArrow(e, i)}
               className={cn(
-                "min-h-8 whitespace-nowrap rounded-md px-3 font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-white/70",
+                "min-h-9 whitespace-nowrap rounded-md px-2 font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-white/70",
                 tab === id ? "bg-white/20 text-white" : "text-white/70 hover:bg-white/10 hover:text-white",
               )}
             >
@@ -273,38 +279,58 @@ export function ComputerPanel({ onPick, onInception }: { onPick: (project: Retur
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2 border-b border-white/10 bg-black/20 px-2 py-1">
-        {currentDetail && (
-          <button type="button" onClick={() => { nextFocus.current = currentDetail.url; if (tab === "github") setRepoDetail(null); else setProjectDetail(null); }}
+        {current && (
+          <button type="button" onClick={() => { nextFocus.current = current.value.url; setEntry(null); }}
             className="min-h-11 shrink-0 rounded-md border border-white/20 px-2 text-xs hover:bg-white/15 focus-visible:outline focus-visible:outline-2">
             Back to list
           </button>
         )}
         <span className="min-w-0 flex-1 truncate rounded-md border border-white/15 bg-black/25 px-2 py-2 font-mono text-[11px] text-white/80"
-          aria-label={`Current address: ${address}`} title={address}>{address}</span>
-        <button type="button" onClick={onInception} aria-label="Open personal site (Inception)" data-inception-launch className="min-h-9 shrink-0 rounded-md border border-cyan-200/30 bg-cyan-400/15 px-2 text-xs font-semibold text-cyan-50 hover:bg-cyan-300/25 focus-visible:outline focus-visible:outline-2">Inception ↗</button>
+          aria-label={"Current address: " + address} title={address}>{address}</span>
       </div>
-      <div role="tabpanel" id={`desk-panel-${tab}`} aria-labelledby={`desk-tab-${tab}`} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-[3%]">
-        {tab === "projects" && (projectDetail
-          ? <>
-              <DeskDetail title={projectDetail.title} description={projectDetail.description} url={projectDetail.url}
-                metadata={projectDetail.tags.join(" · ")} sourceUrl={projectDetail.sourceUrl} />
-              {projectDetail.sourceUrl && <RepoReadme repoUrl={projectDetail.sourceUrl} />}
-            </>
-          : <ProjectsApp onPick={onPick} onBrowse={(p) => { nextFocus.current = "heading"; setProjectDetail(p); }} />)}
-        {tab === "github" && (repoDetail
-          ? <>
-              <DeskDetail title={repoDetail.name} description={repoDetail.description} url={repoDetail.url}
-                metadata={[repoDetail.language, `${repoDetail.stars} stars`, `Updated ${repoDetail.pushedAt}`].filter(Boolean).join(" · ")}
-                note={`Public GitHub data, refreshed at site build (${githubProfile.fetchedAt}).`} />
-              <RepoReadme repoUrl={repoDetail.url} />
-            </>
-          : <GitHubApp onBrowse={(r) => { nextFocus.current = "heading"; setRepoDetail(r); }} />)}
+      <div key={tab} role="tabpanel" id={"desk-panel-" + tab} aria-labelledby={"desk-tab-" + tab}
+        className="min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto p-[3%]"
+        onPointerDown={(e) => {
+          const target = e.target as Element;
+          touchStart.current = e.isPrimary && e.pointerType === "touch" && !target.closest("a,button,input,[data-desk-readme]")
+            ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+        }}
+        onPointerCancel={() => { touchStart.current = null; }}
+        onPointerUp={(e) => {
+          const start = touchStart.current;
+          touchStart.current = null;
+          if (!start || start.id !== e.pointerId) return;
+          const dx = e.clientX - start.x, dy = Math.abs(e.clientY - start.y);
+          if (Math.abs(dx) < 55 || Math.abs(dx) < dy * 1.5) return;
+          const next = TABS[TABS.findIndex(([id]) => id === tab) + (dx < 0 ? 1 : -1)];
+          if (next) setTab(next[0]);
+        }}>
+        {tab === "projects" && (!current
+          ? <ProjectsApp onPick={onPick} onBrowse={(value) => browse({ kind: "project", value })} onRepo={(value) => browse({ kind: "repo", value })} />
+          : current.kind === "project" ? <>
+              <DeskDetail title={current.value.title} description={current.value.description} url={current.value.url}
+                metadata={current.value.tags.join(" · ")} sourceUrl={current.value.sourceUrl} />
+              {current.value.sourceUrl && <RepoReadme repoUrl={current.value.sourceUrl} />}
+            </> : <>
+              <DeskDetail title={current.value.name} description={current.value.description} url={current.value.url}
+                metadata={[current.value.language, current.value.stars + " stars", "Updated " + current.value.pushedAt].filter(Boolean).join(" · ")}
+                note={"Public GitHub data, refreshed at site build (" + githubProfile.fetchedAt + ")."} />
+              <RepoReadme repoUrl={current.value.url} />
+            </>)}
         {tab === "linkedin" && <LinkedInApp />}
+        {tab === "inception" && (
+          <section className="grid min-h-full place-content-center justify-items-center gap-3 rounded-xl border border-cyan-200/15 bg-black/25 p-4 text-center">
+            <h3 className="text-lg font-semibold">Inception</h3>
+            <button type="button" onClick={onInception} aria-label="Open personal site (Inception)" data-inception-launch
+              className="min-h-11 rounded-md border border-cyan-200/30 bg-cyan-400/15 px-3 text-sm font-semibold text-cyan-50 hover:bg-cyan-300/25 focus-visible:outline focus-visible:outline-2">
+              Open personal site
+            </button>
+          </section>
+        )}
       </div>
     </div>
   );
 }
-
 const pill = "inline-flex min-h-9 items-center rounded-full px-4 text-xs font-semibold";
 
 function DeskDetail({ title, description, url, metadata, note, sourceUrl }: {
@@ -331,35 +357,45 @@ function DeskDetail({ title, description, url, metadata, note, sourceUrl }: {
   );
 }
 
-function ProjectsApp({ onPick, onBrowse }: {
+function ProjectsApp({ onPick, onBrowse, onRepo }: {
   onPick: (project: ReturnType<typeof roomDeskProjects>[number]) => void;
-  onBrowse: (project: (typeof deskLinks)[number]) => void;
+  onBrowse: (project: Project) => void;
+  onRepo: (repo: Repo) => void;
 }) {
   const [extendedRoster] = useState(extendedRoomRosterEnabled);
+  const playable = roomDeskProjects(extendedRoster);
+  const featured = deskLinks.filter((p) => !extendedRoster || (p.url !== POSEIDON_ITCH_PAGE && p.url !== WHACK_UNITY_PAGE));
+  const listed = new Set([...playable, ...featured].map((p) => repoKey(p.sourceUrl) ?? repoKey(p.url)).filter(Boolean));
+  const repos = githubProfile.repos.filter((r) => !listed.has(repoKey(r.url)));
   return (
-    <ul className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))]">
-      {roomDeskProjects(extendedRoster).map((p) => (
-        <ProjectCard key={p.url} title={p.title} description={p.description} tags={p.tags} url={p.url} note={p.role}>
-          <button type="button" onClick={() => onPick(p)} className={cn(pill, "bg-white text-black")}>
-            Open project
-          </button>
-          {p.sourceUrl && <a href={p.sourceUrl} target="_blank" rel="noopener" className={cn(pill, "border border-white/25")}>Source ↗</a>}
-        </ProjectCard>
-      ))}
-      {deskLinks.filter((p) => !extendedRoster || (p.url !== POSEIDON_ITCH_PAGE && p.url !== WHACK_UNITY_PAGE)).map((p) => (
-        <ProjectCard key={p.url} title={p.title} description={p.description} tags={p.tags} url={p.url}>
-          <button type="button" data-desk-source={p.url} onClick={() => onBrowse(p)} className={cn(pill, "bg-white text-black")}>View project</button>
-          {p.sourceUrl && p.sourceUrl !== p.url && (
-            <a href={p.sourceUrl} target="_blank" rel="noopener" className={cn(pill, "border border-white/25")}>
-              Source ↗
-            </a>
-          )}
-        </ProjectCard>
-      ))}
-    </ul>
+    <div className="space-y-4">
+      <GitHubOverview />
+      <section aria-label="Featured projects">
+        <h3 className="mb-2 text-sm font-semibold">Featured projects</h3>
+        <ul className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))]">
+          {playable.map((p) => (
+            <ProjectCard key={p.url} title={p.title} description={p.description} tags={p.tags} url={p.url} note={p.role}>
+              <button type="button" onClick={() => onPick(p)} className={cn(pill, "bg-white text-black")}>Open project</button>
+              {p.sourceUrl && <>
+                <button type="button" data-desk-source={p.url} onClick={() => onBrowse(p)} className={cn(pill, "border border-white/25")}>View project</button>
+                <a href={p.sourceUrl} target="_blank" rel="noopener" className={cn(pill, "border border-white/25")}>Source ↗</a>
+              </>}
+            </ProjectCard>
+          ))}
+          {featured.map((p) => (
+            <ProjectCard key={p.url} title={p.title} description={p.description} tags={p.tags} url={p.url}>
+              <button type="button" data-desk-source={p.url} onClick={() => onBrowse(p)} className={cn(pill, "bg-white text-black")}>View project</button>
+              {p.sourceUrl && p.sourceUrl !== p.url && (
+                <a href={p.sourceUrl} target="_blank" rel="noopener" className={cn(pill, "border border-white/25")}>Source ↗</a>
+              )}
+            </ProjectCard>
+          ))}
+        </ul>
+      </section>
+      {repos.length > 0 && <RepositoryList repos={repos} onBrowse={onRepo} />}
+    </div>
   );
 }
-
 function ProjectCard({ title, description, tags, url, note, children }: { title: string; description: string; tags: string[]; url: string; note?: string; children: React.ReactNode }) {
   const img = selectedProjectImages[url === WHACK_GODOT_PLAYER ? WHACK_UNITY_PAGE : url];
   return (
@@ -389,7 +425,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const LANG: Record<string, string> = { TypeScript: "#3178c6", JavaScript: "#f1e05a", "C#": "#178600", Python: "#3572A5", GDScript: "#355570" };
 
 /** GitHub, rendered natively from the build-time snapshot (github.com refuses iframes). */
-function GitHubApp({ onBrowse }: { onBrowse: (repo: (typeof githubProfile.repos)[number]) => void }) {
+function GitHubOverview() {
   const g = githubProfile;
   const { start, levels, total } = g.calendar;
   const day0 = Date.parse(start + "T00:00:00Z");
@@ -401,6 +437,19 @@ function GitHubApp({ onBrowse }: { onBrowse: (repo: (typeof githubProfile.repos)
   }
   return (
     <div className="space-y-4">
+      <section className="rounded-xl border border-white/10 bg-black/55 p-4 backdrop-blur" aria-label="Contributions">
+        <h3 className="text-sm font-semibold">{total.toLocaleString("en")} contributions in the last year</h3>
+        <svg viewBox={`-2 -12 ${weeks * 12 + 2} ${7 * 12 + 14}`} className="mt-2 w-full" role="img" aria-label={`Contribution calendar: ${total} contributions in the last year`}>
+          {months.map((m) => (
+            <text key={m.x} x={m.x * 12} y={-3} fontSize={8} fill="rgba(255,255,255,0.6)">
+              {m.label}
+            </text>
+          ))}
+          {levels.map((lv, i) => (
+            <rect key={i} x={Math.floor(i / 7) * 12} y={(i % 7) * 12} width={10} height={10} rx={2} fill={LEVEL[lv] ?? LEVEL[0]} />
+          ))}
+        </svg>
+      </section>
       <header className={cn(githubCard.card, "rounded-xl border border-white/10 bg-black/55 p-4 backdrop-blur")} data-github-profile>
         <Image src="/images/avatar.jpg" alt="" width={64} height={64} className={cn(githubCard.avatar, "rounded-full border border-white/20 object-cover")} data-github-avatar />
         <div className={githubCard.identity} data-github-identity>
@@ -416,23 +465,17 @@ function GitHubApp({ onBrowse }: { onBrowse: (repo: (typeof githubProfile.repos)
           Open on GitHub ↗
         </a>
       </header>
-      <section className="rounded-xl border border-white/10 bg-black/55 p-4 backdrop-blur" aria-label="Contributions">
-        <h3 className="text-sm font-semibold">{total.toLocaleString("en")} contributions in the last year</h3>
-        <svg viewBox={`-2 -12 ${weeks * 12 + 2} ${7 * 12 + 14}`} className="mt-2 w-full" role="img" aria-label={`Contribution calendar: ${total} contributions in the last year`}>
-          {months.map((m) => (
-            <text key={m.x} x={m.x * 12} y={-3} fontSize={8} fill="rgba(255,255,255,0.6)">
-              {m.label}
-            </text>
-          ))}
-          {levels.map((lv, i) => (
-            <rect key={i} x={Math.floor(i / 7) * 12} y={(i % 7) * 12} width={10} height={10} rx={2} fill={LEVEL[lv] ?? LEVEL[0]} />
-          ))}
-        </svg>
-      </section>
+    </div>
+  );
+}
+
+function RepositoryList({ repos, onBrowse }: { repos: Repo[]; onBrowse: (value: Repo) => void }) {
+  return (
+    <div className="space-y-2">
       <section aria-label="Top repositories">
         <h3 className="mb-2 text-sm font-semibold">Top repositories</h3>
         <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))]">
-          {g.repos.map((r) => (
+          {repos.map((r) => (
             <li key={r.name} className="flex flex-col rounded-xl border border-white/10 bg-black/55 p-3 backdrop-blur">
               <button type="button" data-desk-source={r.url} onClick={() => onBrowse(r)} className="min-h-11 break-words text-left font-semibold text-[#7fb2ff] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2">{r.name}</button>
               <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-white/75">{r.description || "No description."}</p>
@@ -450,7 +493,7 @@ function GitHubApp({ onBrowse }: { onBrowse: (repo: (typeof githubProfile.repos)
           ))}
         </ul>
       </section>
-      <p className="text-[11px] text-white/50">Public GitHub data, refreshed at each site build ({g.fetchedAt}).</p>
+      <p className="text-[11px] text-white/50">Public GitHub data, refreshed at each site build ({githubProfile.fetchedAt}).</p>
     </div>
   );
 }

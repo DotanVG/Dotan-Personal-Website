@@ -44,7 +44,6 @@ const ArcadePanel = dynamic(() => loadPanels().then((m) => m.ArcadePanel), { ssr
 const ComputerPanel = dynamic(() => loadPanels().then((m) => m.ComputerPanel), { ssr: false });
 const EmbedPlayer = dynamic(() => loadPanels().then((m) => m.EmbedPlayer), { ssr: false });
 const InceptionBrowser = dynamic(() => import("./InceptionBrowser"), { ssr: false });
-const InceptionPong = dynamic(() => import("./InceptionPong"), { ssr: false });
 const WhiteboardMarker = dynamic(() => import("./WhiteboardMarker").then((m) => m.WhiteboardMarker), { ssr: false });
 const RubikOverlay = dynamic(() => import("./RubikOverlay").then((m) => m.RubikOverlay), { ssr: false });
 
@@ -632,7 +631,6 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
   }, []);
   const [deskProject, setDeskProject] = useState<Game | null>(null);
   const [inceptionOpen, setInceptionOpen] = useState(false);
-  const [pongOpen, setPongOpen] = useState(false);
   const closeInception = useCallback(() => {
     setInceptionOpen(false);
     requestAnimationFrame(() => deskPanel.current?.querySelector<HTMLButtonElement>("[data-inception-launch]")?.focus());
@@ -686,7 +684,6 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
   const go = useCallback((s: StationId | null, opened: boolean) => {
     const commit = () => {
       if (s !== "computer" || !opened) setInceptionOpen(false);
-      if (s === "whiteboard" || !opened) setPongOpen(false);
       moveRoom({ type: "go", target: s, open: opened });
     };
     if (pendingArcadeExit.current) {
@@ -717,12 +714,11 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
   const openStation = useCallback(
     (s: StationId) => {
       if (useRoom.getState().rubikOpen) return;
-      if (s === "computer" && !inception) setDeskUnlocked(true);
-      if (inception && (s === "computer" || s === "arcade")) setPongOpen(true);
+      if (s === "computer") setDeskUnlocked(true);
       go(s, true);
       trackEvent("room_station", { station: s });
     },
-    [go, inception],
+    [go],
   );
 
   const overview = useCallback(() => {
@@ -1009,10 +1005,9 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
       const inPanel = !!target?.closest("[data-room-panel]");
       if (e.key === "Escape") {
         if (document.fullscreenElement) return; // the browser leaves fullscreen first
-        if (inception && !pongOpen && !station) return;
+        if (inception && !station) return;
         e.preventDefault();
-        if (pongOpen) overview();
-        else if (inceptionOpen) closeInception();
+        if (inceptionOpen) closeInception();
         else if (lower) moveCabinet(false);
         else if (game) closeGame();
         else if (station) overview();
@@ -1033,12 +1028,12 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [game, station, open, overview, preview, openStation, closeGame, lower, moveCabinet, inception, inceptionOpen, pongOpen, closeInception]);
+  }, [game, station, open, overview, preview, openStation, closeGame, lower, moveCabinet, inception, inceptionOpen, closeInception]);
 
   // Opening a station (or a game) moves focus into its panel once the camera arrives.
   const showPanel = open && station !== null && settled;
   const deskActive = showPanel && station === "computer";
-  const arcadeActive = !inception && showPanel && station === "arcade" && !lower;
+  const arcadeActive = showPanel && station === "arcade" && !lower;
   const cabinetActions = arcadeGame && cabinetReady ? roomCabinetActions(arcadeGame.url) : undefined;
   const bindArcade = useCallback((frame: HTMLIFrameElement) => {
     // A paused iframe navigating off-screen no longer has its trusted pause state.
@@ -1077,7 +1072,7 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
   }, [arcadeActive, arcadeSuspended, stopArcade]);
   useEffect(() => {
     const root = station === "computer" ? deskPanel.current : station === "arcade" ? arcadePanel.current : panel.current;
-    if (!showPanel || lower || !root || (inception && station !== "whiteboard")) return;
+    if (!showPanel || lower || !root) return;
     const focusTarget = () => {
       const view = root.querySelector("[data-desk-view]:not([hidden])") ?? root;
       const el = view.querySelector<HTMLElement>("[data-cabinet-selected]") ?? view.querySelector<HTMLElement>("[data-autofocus]");
@@ -1092,7 +1087,7 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
     });
     mo.observe(root, { childList: true, subtree: true });
     return () => mo.disconnect();
-  }, [showPanel, station, game, lower, inception]); // also after a game opens or closes
+  }, [showPanel, station, game, lower]); // also after a game opens or closes
 
   const retry = useCallback(() => {
     setLost(false);
@@ -1146,10 +1141,10 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
   }, [ready]);
 
   const scrubStation = slide === null ? null : STATIONS[slide];
-  const deskInteractive = !inception && deskActive && !scrubStation;
+  const deskInteractive = deskActive && !scrubStation;
   const depthInputActive = deskInteractive || (arcadeActive && !scrubStation);
   const depthInput = useRef<HTMLDivElement>(null);
-  const paused = ((!!game || inceptionOpen || (pongOpen && settled)) && !scrubStation) || hidden;
+  const paused = ((!!game || inceptionOpen) && !scrubStation) || hidden;
   const dragging = useRoom((s) => s.dragging);
   const discoActive = useRoom((s) => s.brokenLamps.length === LAMPS.length);
   // Outline glow on hover or keyboard focus, but not around a station that is already open.
@@ -1254,10 +1249,10 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
         </div>
       )}
 
-      {!inception && coinDoorEnabled && open && station === "arcade" && !arcadeGame && (
+      {coinDoorEnabled && open && station === "arcade" && !arcadeGame && (
         <CoinControls active={showPanel && !scrubStation} lower={lower} move={moveCabinet} exit={overview} target={coinTarget} cabinetBottom={cabinetBottom} background={depthInput} wheelActivity={lastWheelActivity} />
       )}
-      {!inception && (arcadeActive || arcadeGame || (station === "arcade" && open && travel.lower !== undefined)) && (
+      {(arcadeActive || arcadeGame || (station === "arcade" && open && travel.lower !== undefined)) && (
         <div ref={arcadePanel} data-room-panel={arcadeActive ? "arcade" : undefined} data-arcade-view={arcadeGame ? "game" : "picker"}
           role="region" aria-label={STATION_LABEL.arcade} tabIndex={-1}
           hidden={!arcadeActive} inert={!arcadeActive || !!scrubStation}
@@ -1288,7 +1283,7 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
         className={cn("absolute left-0 top-0 z-[5] origin-top-left overflow-hidden outline-none", !deskInteractive && "pointer-events-none")}
         style={{ width: 0, height: 0 }}
       >
-        {inception ? null : deskUnlocked ? (
+        {deskUnlocked ? (
           <div data-desk-view hidden={!!deskProject || inceptionOpen} inert={!!deskProject || inceptionOpen} className="h-full w-full">
             <ComputerPanel onPick={setDeskProject} onInception={() => setInceptionOpen(true)} />
           </div>
@@ -1296,19 +1291,13 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
           <DeskWelcome />
         )}
         {/* The user-opened frame is also the physical monitor preview; never mount a second copy. */}
-        {!inception && inceptionOpen && deskInteractive && <InceptionBrowser onClose={closeInception} />}
+        {inceptionOpen && deskInteractive && <InceptionBrowser onClose={closeInception} />}
         {deskProject && (
           <div data-desk-view className="h-full w-full">
             <EmbedPlayer item={deskProject} isGame={false} onClose={closeGame} />
           </div>
         )}
       </div>
-
-      {inception && pongOpen && showPanel && (station === "arcade" || station === "computer") && (
-        <div className="absolute inset-x-0 top-0 bottom-[84px] z-40 grid place-items-center bg-black/75 p-2 [@media(max-height:499px)]:bottom-[60px]">
-          <InceptionPong onClose={overview} />
-        </div>
-      )}
 
       {/* Keep the top inset measurement stable while a station owns the screen. */}
       <header

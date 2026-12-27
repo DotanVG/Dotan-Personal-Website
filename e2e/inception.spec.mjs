@@ -1,56 +1,114 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BASE, launch, touchSession } from "./lib.mjs";
+import { BASE, launch, realErrors, touchSession } from "./lib.mjs";
 
 for (const mobile of [false, true]) {
-  test(`Inception: a single nested room with Pong (${mobile ? "touch" : "keyboard"})`, { timeout: 120000 }, async () => {
-    const { browser, page } = await launch({ width: mobile ? 390 : 1440, height: mobile ? 844 : 900, mobile, reducedMotion: "reduce" });
+  test(`Inception: three explicit nested rooms with real Projects and Arcade (${mobile ? "touch" : "keyboard"})`, { timeout: 240000 }, async () => {
+    const { browser, page, logs } = await launch({ width: mobile ? 390 : 1440, height: mobile ? 844 : 900, mobile, reducedMotion: "reduce", consent: "granted", init: () => {
+      if (window.top === window) localStorage.setItem("dv-consent", JSON.stringify({ v: 2, analytics: "granted", at: "2026-12-05T00:00:00.000Z" }));
+    } });
+    const nestedAnalytics = [];
+    page.on("request", (request) => {
+      if (!/googletagmanager|google-analytics|provesrc|\/_vercel\//.test(request.url())) return;
+      try { if (request.frame().parentFrame()) nestedAnalytics.push(request.url()); } catch { /* no document */ }
+    });
+    const press = (target) => mobile ? target.tap() : target.press("Enter");
     try {
       const embedHeaders = (await page.request.get(BASE + "/inception")).headers();
       assert.equal(embedHeaders["x-frame-options"], "SAMEORIGIN");
-      assert.match(embedHeaders["content-security-policy"], /frame-src 'none'; frame-ancestors 'self'/);
-      assert.equal((await page.request.head(BASE + "/")).headers()["x-frame-options"], "DENY");
+      assert.match(embedHeaders["content-security-policy"], /frame-src [^;]*'self'; frame-ancestors 'self'/);
+      for (const path of ["/", "/privacy"]) assert.equal((await page.request.head(BASE + path)).headers()["x-frame-options"], "DENY");
+      await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
+        contentType: "text/html", body: "<!doctype html><h1>Inner arcade fixture</h1>",
+      }));
       await page.goto(BASE + "/?mode=explore");
       await page.locator("[data-room][data-ready=true]").waitFor();
-      await page.getByRole("button", { name: /^Computer/ }).click();
-      const launcher = page.getByRole("button", { name: "Open personal site (Inception)" });
-      await launcher.click();
-      const frameHost = page.locator("iframe[src^='/inception']");
-      const frame = frameHost.contentFrame();
-      await frame.locator("#projects").waitFor();
-      assert.equal(await frame.locator("body").evaluate((el) => el.scrollWidth <= document.documentElement.clientWidth + 1), true);
-      assert.equal(await frame.locator("script[src*='_vercel']").count(), 0);
-      await page.getByRole("button", { name: /Man Cave/ }).click();
-      await frame.locator("[data-room][data-ready=true]").waitFor();
-      await frame.getByRole("button", { name: /^Computer/ }).click();
-      const pong = frame.locator("[data-inception-pong]");
-      await pong.waitFor();
-      assert.equal(await frame.locator("iframe").count(), 0);
-      assert.equal(await frame.locator("[data-inception-launch]").count(), 0);
-      await pong.getByRole("button", { name: "Play", exact: true }).click();
-      const paddle = pong.locator("[data-pong-paddle]");
-      if (mobile) {
-        const court = await pong.locator("[data-pong-court]").boundingBox();
-        assert.ok(court);
-        const touch = await touchSession(page);
-        await touch.down(1, court.x + 20, court.y + court.height * 0.25);
-        await touch.move(1, court.x + 20, court.y + court.height * 0.1);
-        await touch.up(1);
-      } else {
-        await page.keyboard.down("ArrowUp");
-        try { await page.waitForTimeout(220); } finally { await page.keyboard.up("ArrowUp"); }
+      const parents = [];
+      let room = page;
+      for (let depth = 0; depth < 3; depth++) {
+        await press(room.getByRole("button", { name: /^Computer/ }));
+        await room.getByRole("tab", { name: "Projects", exact: true }).waitFor();
+        const tabs = room.getByRole("tab");
+        assert.deepEqual(await tabs.allTextContents(), ["Projects", "LinkedIn", "Inception"]);
+        const projects = room.getByRole("tab", { name: "Projects", exact: true });
+        assert.equal(await projects.getAttribute("aria-selected"), "true");
+        const panel = room.getByRole("tabpanel", { name: "Projects" });
+        assert.equal(await panel.locator(":scope > div > div > section").first().getAttribute("aria-label"), "Contributions");
+        assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+        assert.equal(await room.locator("iframe").count(), 0, "no automatic child");
+        if (depth === 0) {
+          const githubSource = room.locator('button[data-desk-source="https://github.com/DotanVG/video-director-skill"]');
+          assert.equal(await githubSource.count(), 1);
+          await press(githubSource);
+          const readme = room.locator('[data-desk-readme="video-director-skill"]');
+          await readme.getByRole("heading", { name: "README", exact: true }).waitFor();
+          assert.ok(await readme.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+          await press(room.getByRole("button", { name: "Back to list", exact: true }));
+          await projects.focus();
+          if (mobile) {
+            const chartImage = panel.getByRole("img", { name: /Contribution calendar/ });
+            await chartImage.scrollIntoViewIfNeeded();
+            const chart = await chartImage.boundingBox();
+            assert.ok(chart);
+            const touch = await touchSession(page);
+            const y = chart.y + chart.height / 2;
+            await touch.down(1, chart.x + chart.width * .8, y);
+            await touch.move(1, chart.x + chart.width * .13, y);
+            await touch.up(1);
+          } else await projects.press("ArrowRight");
+          await room.getByRole("tabpanel", { name: "LinkedIn" }).waitFor();
+        }
+        await press(room.getByRole("tab", { name: "Inception", exact: true }));
+        const launcher = room.getByRole("button", { name: "Open personal site (Inception)" });
+        await launcher.waitFor();
+        assert.equal(await room.locator("iframe").count(), 0, "tab navigation does not mount child");
+        await press(launcher);
+        const frameHost = room.locator("iframe[src^='/inception']");
+        assert.equal(await room.locator("[data-inception-pong]").count(), 0);
+        const next = frameHost.contentFrame();
+        await next.locator("#projects").waitFor();
+        assert.equal(await next.locator("script[src*='_vercel']").count(), 0);
+        assert.equal(await next.locator("body").evaluate((el) => el.scrollWidth <= document.documentElement.clientWidth + 1), true);
+        await press(room.getByRole("button", { name: /Man Cave/ }));
+        await next.locator("[data-room][data-ready=true]").waitFor();
+        parents.push({ room, frameHost, launcher, next });
+        room = next;
       }
-      assert.ok(Number(await paddle.getAttribute("y")) < 75);
-      await pong.getByRole("button", { name: /Room/ }).click();
-      await pong.waitFor({ state: "detached" });
-      await frame.getByRole("button", { name: /^Arcade/ }).click();
-      await pong.waitFor();
-      assert.equal(await frame.locator("iframe").count(), 0);
-      await page.getByRole("region", { name: "Inception browser" }).getByRole("button", { name: /Computer/ }).click();
-      await frameHost.waitFor({ state: "detached" });
-      await launcher.waitFor();
-      await page.waitForFunction(() => document.activeElement?.hasAttribute("data-inception-launch"));
-      await page.getByRole("button", { name: /^Arcade/ }).click();
+      await press(room.getByRole("button", { name: /^Arcade/ }));
+      await room.locator("[data-arcade-view=picker]:visible").waitFor();
+      const countDawn = room.getByRole("option", { name: "Count Dawn", exact: true });
+      await countDawn.waitFor();
+      assert.ok(await room.getByRole("option").count() > 1);
+      await press(countDawn);
+      await room.locator('iframe[title*="Count Dawn"]').contentFrame().getByRole("heading", { name: "Inner arcade fixture" }).waitFor();
+      assert.equal(await room.locator("[data-inception-pong]").count(), 0);
+      await press(room.getByRole("button", { name: "Back", exact: true }));
+      await room.locator('[data-room][data-station="overview"][data-settled="true"]').waitFor();
+      for (const { room: parent, frameHost, launcher, next } of parents.reverse()) {
+        if (mobile) await press(parent.getByRole("region", { name: "Inception browser" }).getByRole("button", { name: /Computer/ }));
+        else {
+          const overview = next.locator('[data-room][data-station="overview"][data-settled="true"]');
+          if (!(await overview.isVisible())) {
+            await next.locator("body").press("Escape");
+            await overview.waitFor();
+            assert.equal(await frameHost.count(), 1, "first Escape closes the current station, not its parent frame");
+          }
+          await next.locator("body").press("Escape");
+        }
+        await frameHost.waitFor({ state: "detached" });
+        await launcher.waitFor();
+        await launcher.evaluate((el) => {
+          if (el.ownerDocument.activeElement === el) return;
+          return new Promise((done, fail) => {
+            const end = performance.now() + 2000;
+            const check = () => el.ownerDocument.activeElement === el ? done() : performance.now() > end ? fail(new Error("Missing focus restore")) : requestAnimationFrame(check);
+            check();
+          });
+        });
+      }
+      assert.deepEqual(nestedAnalytics, []);
+      assert.deepEqual(realErrors(logs), []);
+      await press(page.getByRole("button", { name: /^Arcade/ }));
       await page.locator("[data-arcade-view=picker]:visible").waitFor();
     } finally {
       await browser.close();
