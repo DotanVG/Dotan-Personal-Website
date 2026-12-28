@@ -43,7 +43,6 @@ const loadPanels = () => import("./Panels");
 const ArcadePanel = dynamic(() => loadPanels().then((m) => m.ArcadePanel), { ssr: false });
 const ComputerPanel = dynamic(() => loadPanels().then((m) => m.ComputerPanel), { ssr: false });
 const EmbedPlayer = dynamic(() => loadPanels().then((m) => m.EmbedPlayer), { ssr: false });
-const InceptionBrowser = dynamic(() => import("./InceptionBrowser"), { ssr: false });
 const WhiteboardMarker = dynamic(() => import("./WhiteboardMarker").then((m) => m.WhiteboardMarker), { ssr: false });
 const RubikOverlay = dynamic(() => import("./RubikOverlay").then((m) => m.RubikOverlay), { ssr: false });
 
@@ -659,8 +658,8 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
   useLayoutEffect(() => {
     if (inceptionOpen || !restoreInceptionFocus.current) return;
     restoreInceptionFocus.current = false;
-    // The iframe is now unmounted and the computer panel is no longer inert.
-    const opener = deskPanel.current?.querySelector<HTMLButtonElement>("[data-inception-launch]");
+    // Restore focus to the visible computer tab after an Escape from the iframe.
+    const opener = deskPanel.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
     opener?.focus({ preventScroll: true });
   }, [inceptionOpen]);
   const modeControl = useRef<HTMLDivElement>(null);
@@ -1292,14 +1291,12 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
         style={{ width: 0, height: 0 }}
       >
         {deskUnlocked ? (
-          <div data-desk-view hidden={!!deskProject || inceptionOpen} inert={!!deskProject || inceptionOpen} className="h-full w-full">
-            <ComputerPanel onPick={setDeskProject} onInception={() => setInceptionOpen(true)} />
+          <div data-desk-view hidden={!!deskProject} inert={!!deskProject} className="h-full w-full">
+            <ComputerPanel onPick={setDeskProject} inceptionOpen={inceptionOpen} inceptionInteractive={deskInteractive} onInceptionChange={setInceptionOpen} onInceptionClose={closeInception} />
           </div>
         ) : (
           <DeskWelcome />
         )}
-        {/* The user-opened frame is also the physical monitor preview; never mount a second copy. */}
-        {inceptionOpen && deskInteractive && <InceptionBrowser onClose={closeInception} />}
         {deskProject && (
           <div data-desk-view className="h-full w-full">
             <EmbedPlayer item={deskProject} isGame={false} onClose={closeGame} />

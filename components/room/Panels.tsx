@@ -1,5 +1,6 @@
 "use client";
 
+import InceptionBrowser from "./InceptionBrowser";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import dynamic from "next/dynamic";
@@ -216,8 +217,13 @@ type DeskEntry = { kind: "project"; value: Project } | { kind: "repo"; value: Re
 const TABS: [Tab, string][] = [["projects", "Projects"], ["linkedin", "LinkedIn"], ["inception", "Inception"]];
 const repoKey = (url?: string) => /^https:\/\/github\.com\/DotanVG\/([\w.-]+)\/?$/i.exec(url ?? "")?.[1].toLowerCase();
 
-export function ComputerPanel({ onPick, onInception }: { onPick: (project: ReturnType<typeof roomDeskProjects>[number]) => void; onInception: () => void }) {
-  const [tab, setTab] = useState<Tab>("projects");
+export function ComputerPanel({ onPick, inceptionOpen, inceptionInteractive, onInceptionChange, onInceptionClose }: { onPick: (project: ReturnType<typeof roomDeskProjects>[number]) => void; inceptionOpen: boolean; inceptionInteractive: boolean; onInceptionChange: (open: boolean) => void; onInceptionClose: () => void }) {
+  const [deskTab, setDeskTab] = useState<Exclude<Tab, "inception">>("projects");
+  const tab: Tab = inceptionOpen ? "inception" : deskTab;
+  function setTab(next: Tab) {
+    if (next !== "inception") setDeskTab(next);
+    onInceptionChange(next === "inception");
+  }
   const [entry, setEntry] = useState<DeskEntry | null>(null);
   const current = tab === "projects" ? entry : null;
   const address = tab === "linkedin" ? site.social.linkedin
@@ -249,13 +255,13 @@ export function ComputerPanel({ onPick, onInception }: { onPick: (project: Retur
   };
 
   return (
-    <div ref={browserPanel} className="flex h-full w-full flex-col overflow-hidden rounded-[1.2%] bg-gradient-to-br from-[#1b2a4a] via-[#3a2a55] to-[#7a3b4b] font-sans text-white">
-      <div className="flex shrink-0 items-center gap-1.5 bg-white/10 px-2 py-1.5 text-xs text-white/80">
+    <div ref={browserPanel} className="flex h-full w-full flex-col overflow-clip rounded-[1.2%] bg-gradient-to-br from-[#1b2a4a] via-[#3a2a55] to-[#7a3b4b] font-sans text-white">
+      <div className="flex shrink-0 items-center gap-1 bg-white/10 px-2 py-1.5 text-xs text-white/80">
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-[#ff5f57]" />
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-[#febc2e]" />
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-[#28c840]" />
         <h2 className="sr-only">Desk computer</h2>
-        <div role="tablist" aria-label="Desk computer" className="ml-1 flex min-w-0 gap-1">
+        <div role="tablist" aria-label="Desk computer" className="ml-1 flex min-w-0 gap-0.5">
           {TABS.map(([id, label], i) => (
             <button
               key={id}
@@ -284,7 +290,7 @@ export function ComputerPanel({ onPick, onInception }: { onPick: (project: Retur
               onClick={() => setTab(id)}
               onKeyDown={(e) => onTabArrow(e, i)}
               className={cn(
-                "min-h-9 whitespace-nowrap rounded-md px-2 font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-white/70",
+                "min-h-9 whitespace-nowrap rounded-md px-1 font-semibold sm:px-2 outline-none transition focus-visible:ring-2 focus-visible:ring-white/70",
                 tab === id ? "bg-white/20 text-white" : "text-white/70 hover:bg-white/10 hover:text-white",
               )}
             >
@@ -293,7 +299,7 @@ export function ComputerPanel({ onPick, onInception }: { onPick: (project: Retur
           ))}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2 border-b border-white/10 bg-black/20 px-2 py-1">
+      {tab !== "inception" && <div className="flex shrink-0 items-center gap-2 border-b border-white/10 bg-black/20 px-2 py-1">
         {current && (
           <button type="button" onClick={() => { nextFocus.current = current.value.url; setEntry(null); }}
             className="min-h-11 shrink-0 rounded-md border border-white/20 px-2 text-xs hover:bg-white/15 focus-visible:outline focus-visible:outline-2">
@@ -302,9 +308,9 @@ export function ComputerPanel({ onPick, onInception }: { onPick: (project: Retur
         )}
         <span className="min-w-0 flex-1 truncate rounded-md border border-white/15 bg-black/25 px-2 py-2 font-mono text-[11px] text-white/80"
           aria-label={"Current address: " + address} title={address}>{address}</span>
-      </div>
+      </div>}
       <div key={tab} role="tabpanel" id={"desk-panel-" + tab} aria-labelledby={"desk-tab-" + tab}
-        className="min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto p-[3%]"
+        className={cn("min-h-0 min-w-0 flex-1", tab === "inception" ? "overflow-clip" : "touch-pan-y overflow-x-hidden overflow-y-auto p-[3%]")}
         onPointerDown={(e) => {
           const target = e.target as Element;
           touchStart.current = e.isPrimary && e.pointerType === "touch" && !target.closest("a,button,input,[data-desk-readme]")
@@ -333,15 +339,7 @@ export function ComputerPanel({ onPick, onInception }: { onPick: (project: Retur
               <RepoReadme repoUrl={current.value.url} />
             </>)}
         {tab === "linkedin" && <LinkedInApp />}
-        {tab === "inception" && (
-          <section className="grid min-h-full place-content-center justify-items-center gap-3 rounded-xl border border-cyan-200/15 bg-black/25 p-4 text-center">
-            <h3 className="text-lg font-semibold">Inception</h3>
-            <button type="button" onClick={onInception} aria-label="Open personal site (Inception)" data-inception-launch
-              className="min-h-11 rounded-md border border-cyan-200/30 bg-cyan-400/15 px-3 text-sm font-semibold text-cyan-50 hover:bg-cyan-300/25 focus-visible:outline focus-visible:outline-2">
-              Open personal site
-            </button>
-          </section>
-        )}
+        {tab === "inception" && inceptionInteractive && <InceptionBrowser onClose={onInceptionClose} />}
       </div>
     </div>
   );
@@ -452,19 +450,6 @@ function GitHubOverview() {
   }
   return (
     <div className="space-y-4">
-      <section className="rounded-xl border border-white/10 bg-black/55 p-4 backdrop-blur" aria-label="Contributions">
-        <h3 className="text-sm font-semibold">{total.toLocaleString("en")} contributions in the last year</h3>
-        <svg viewBox={`-2 -12 ${weeks * 12 + 2} ${7 * 12 + 14}`} className="mt-2 w-full" role="img" aria-label={`Contribution calendar: ${total} contributions in the last year`}>
-          {months.map((m) => (
-            <text key={m.x} x={m.x * 12} y={-3} fontSize={8} fill="rgba(255,255,255,0.6)">
-              {m.label}
-            </text>
-          ))}
-          {levels.map((lv, i) => (
-            <rect key={i} x={Math.floor(i / 7) * 12} y={(i % 7) * 12} width={10} height={10} rx={2} fill={LEVEL[lv] ?? LEVEL[0]} />
-          ))}
-        </svg>
-      </section>
       <header className={cn(githubCard.card, "rounded-xl border border-white/10 bg-black/55 p-4 backdrop-blur")} data-github-profile>
         <Image src="/images/avatar.jpg" alt="" width={64} height={64} className={cn(githubCard.avatar, "rounded-full border border-white/20 object-cover")} data-github-avatar />
         <div className={githubCard.identity} data-github-identity>
@@ -480,6 +465,19 @@ function GitHubOverview() {
           Open on GitHub ↗
         </a>
       </header>
+      <section className="rounded-xl border border-white/10 bg-black/55 p-4 backdrop-blur" aria-label="Contributions">
+        <h3 className="text-sm font-semibold">{total.toLocaleString("en")} contributions in the last year</h3>
+        <svg viewBox={`-2 -12 ${weeks * 12 + 2} ${7 * 12 + 14}`} className="mt-2 w-full" role="img" aria-label={`Contribution calendar: ${total} contributions in the last year`}>
+          {months.map((m) => (
+            <text key={m.x} x={m.x * 12} y={-3} fontSize={8} fill="rgba(255,255,255,0.6)">
+              {m.label}
+            </text>
+          ))}
+          {levels.map((lv, i) => (
+            <rect key={i} x={Math.floor(i / 7) * 12} y={(i % 7) * 12} width={10} height={10} rx={2} fill={LEVEL[lv] ?? LEVEL[0]} />
+          ))}
+        </svg>
+      </section>
     </div>
   );
 }
