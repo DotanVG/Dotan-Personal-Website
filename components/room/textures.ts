@@ -179,7 +179,11 @@ function drawWhiteboardBase(c: HTMLCanvasElement, g: CanvasRenderingContext2D, h
     items.forEach((entry, i) => {
       const y = 160 + i * 116;
       g.fillStyle = "#1b1d22";
-      fitText(g, `• ${entry.name}`, x, y, 520, "700", 40, hand);
+      // Different roles at the same employer must be distinguishable on the physical front face.
+      const label = items.some((other) => other.key !== entry.key && other.name === entry.name)
+        ? `${entry.name} · ${entry.role}`
+        : entry.name;
+      fitText(g, `• ${label}`, x, y, 520, "700", 40, hand);
       g.fillStyle = "#b3262d";
       g.font = `500 32px ${hand}`;
       g.fillText(entry.years, x + 34, y + 42);
