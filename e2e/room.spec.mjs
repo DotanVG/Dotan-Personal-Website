@@ -114,7 +114,10 @@ test("keyboard: physical whiteboard entries open, focus and return to overview",
     await timeline.waitFor({ state: "visible" });
     const stations = timeline.getByRole("button");
     // The words are drawn on the physical front face, but each row remains a named action.
-    for (const name of [/^Zota \(/, /^Ness Technologies \(/, /^HackerU Pro \(/, /^ORT College, Rehovot \(/, /^Kanomi \(/, /^Electra Megason \(/]) {
+    for (const name of ["Zota (2026 - Present) AI Ops Specialist", "Zota (2025 - 2026) Integration QA Specialist"]) {
+      await timeline.getByRole("button", { name, exact: true }).waitFor({ state: "visible" });
+    }
+    for (const name of [ /^Ness Technologies \(/, /^HackerU Pro \(/, /^ORT College, Rehovot \(/, /^Kanomi \(/, /^Electra Megason \(/]) {
       await timeline.getByRole("button", { name }).waitFor({ state: "visible" });
     }
     const labels = await stations.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
@@ -131,6 +134,10 @@ test("keyboard: physical whiteboard entries open, focus and return to overview",
       const card = board.getByRole("article", { name, exact: true });
       const heading = card.getByRole("heading", { name, level: 2, exact: true });
       assert.equal(await heading.textContent(), name);
+      if (name === "Zota") {
+        const [, years, role] = /^Zota \(([^)]+)\) (.+)$/.exec(label);
+        assert.equal(await card.locator("p").textContent(), `${role} (${years})`);
+      }
       await page.waitForFunction(() => document.activeElement?.tagName === "ARTICLE");
       assert.ok(await card.evaluate((el) => el === document.activeElement), "focus follows keyboard activation to accessible detail");
       const bullets = await card.locator("ul > li").count();
