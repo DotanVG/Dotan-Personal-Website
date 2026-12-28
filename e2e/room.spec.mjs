@@ -98,7 +98,16 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
 test("keyboard: physical whiteboard entries open, focus and return to overview", { timeout: 240000 }, async (t) => {
   const started = performance.now();
   const stamp = (phase) => { console.log(`[e2e-timing room-whiteboard-keyboard] +${Math.round(performance.now() - started)}ms ${phase}`); };
-  const { close, page, logs } = await launch({ width: 1280, height: 800, signal: t.signal });
+  const { close, page, logs } = await launch({ width: 1280, height: 800, signal: t.signal, init: () => {
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    window.__boardFrontDraws = [];
+    CanvasRenderingContext2D.prototype.fillText = function (message, x, y, ...rest) {
+      if (this.canvas.width === 1200 && this.canvas.height === 686 && /^• Zota/.test(message)) {
+        window.__boardFrontDraws.push({ message, x, y, width: this.measureText(message).width });
+      }
+      return fillText.call(this, message, x, y, ...rest);
+    };
+  } });
   try {
     await openRoom(page);
     assert.equal(await attr(page, "station"), "overview");
@@ -112,6 +121,12 @@ test("keyboard: physical whiteboard entries open, focus and return to overview",
     const surface = board.locator('[data-whiteboard-surface="physical"]');
     const timeline = board.getByLabel("Career timeline", { exact: true });
     await timeline.waitFor({ state: "visible" });
+    assert.equal(await surface.getAttribute("data-whiteboard-face"), "front");
+    const frontDraws = await page.evaluate(() => window.__boardFrontDraws);
+    for (const [role, baseline] of [["AI Ops Specialist", 160], ["Integration QA Specialist", 276]]) {
+      const draw = frontDraws.find(({ message, y }) => message === `• Zota · ${role}` && y === baseline);
+      assert.ok(draw && draw.x === 50 && draw.x + draw.width <= 570, `front board paints ${role} inside its own column`);
+    }
     const stations = timeline.getByRole("button");
     // The words are drawn on the physical front face, but each row remains a named action.
     for (const name of ["Zota (2026 - Present) AI Ops Specialist", "Zota (2025 - 2026) Integration QA Specialist"]) {
