@@ -106,7 +106,6 @@ export function glowSprite() {
   return tex(c);
 }
 
-/** What the whiteboard shows from across the room: companies, schools, years. */
 /** Shrinks the font until the text fits the column. */
 function fitText(g: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, weight: string, px: number, family: string) {
   do g.font = `${weight} ${px}px ${family}`;
@@ -177,12 +176,13 @@ function drawWhiteboardBase(c: HTMLCanvasElement, g: CanvasRenderingContext2D, h
     g.fillText(title, x, 78);
     g.fillRect(x, 92, title.length * 22, 4);
     items.forEach((entry, i) => {
-      const y = 160 + i * 116;
+      const y = 146 + i * 116;
       g.fillStyle = "#1b1d22";
-      fitText(g, `• ${entry.name}`, x, y, 520, "700", 40, hand);
+      fitText(g, `• ${entry.name}`, x, y, 520, "700", 39, hand);
+      if (entry.frontDetail) fitText(g, entry.frontDetail, x + 34, y + 31, 486, "600", 30, hand);
       g.fillStyle = "#b3262d";
-      g.font = `500 32px ${hand}`;
-      g.fillText(entry.years, x + 34, y + 42);
+      g.font = `500 27px ${hand}`;
+      g.fillText(entry.years, x + 34, y + (entry.frontDetail ? 57 : 31));
     });
   }
 }
