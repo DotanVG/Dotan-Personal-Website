@@ -33,7 +33,7 @@ for (const mobile of [false, true]) {
         const projects = room.getByRole("tab", { name: "Projects", exact: true });
         assert.equal(await projects.getAttribute("aria-selected"), "true");
         const panel = room.getByRole("tabpanel", { name: "Projects" });
-        assert.equal(await panel.locator(":scope > div > div > section").first().getAttribute("aria-label"), "Contributions");
+        assert.equal(await panel.locator("[data-github-profile] + section").getAttribute("aria-label"), "Contributions");
         assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
         assert.equal(await room.locator("iframe").count(), 0, "no automatic child");
         if (depth === 0) {
@@ -59,19 +59,20 @@ for (const mobile of [false, true]) {
           await room.getByRole("tabpanel", { name: "LinkedIn" }).waitFor();
         }
         await press(room.getByRole("tab", { name: "Inception", exact: true }));
-        const launcher = room.getByRole("button", { name: "Open personal site (Inception)" });
-        await launcher.waitFor();
-        assert.equal(await room.locator("iframe").count(), 0, "tab navigation does not mount child");
-        await press(launcher);
-        const frameHost = room.locator("iframe[src^='/inception']");
-        assert.equal(await room.locator("[data-inception-pong]").count(), 0);
+        const frameHost = room.getByRole("tabpanel", { name: "Inception" }).locator("iframe");
         const next = frameHost.contentFrame();
-        await next.locator("#projects").waitFor();
+        assert.ok(await frameHost.evaluate((frame) => {
+          const screen = frame.closest("[data-desk-view]").getBoundingClientRect();
+          const view = frame.getBoundingClientRect();
+          return view.left >= screen.left - 1 && view.right <= screen.right + 1;
+        }), "focus never scrolls the iframe outside the monitor");
+        await next.locator("[data-room][data-ready=true]").waitFor();
+        assert.equal(await room.getByRole("button", { name: /Open personal site/ }).count(), 0);
+        assert.deepEqual(await room.getByRole("tab").allTextContents(), ["Projects", "LinkedIn", "Inception"]);
+        assert.equal(await room.locator("[data-inception-pong]").count(), 0);
         assert.equal(await next.locator("script[src*='_vercel']").count(), 0);
         assert.equal(await next.locator("body").evaluate((el) => el.scrollWidth <= document.documentElement.clientWidth + 1), true);
-        await press(room.getByRole("button", { name: /Man Cave/ }));
-        await next.locator("[data-room][data-ready=true]").waitFor();
-        parents.push({ room, frameHost, launcher, next });
+        parents.push({ room, frameHost, next });
         room = next;
       }
       await press(room.getByRole("button", { name: /^Arcade/ }));
@@ -84,8 +85,8 @@ for (const mobile of [false, true]) {
       assert.equal(await room.locator("[data-inception-pong]").count(), 0);
       await press(room.getByRole("button", { name: "Back", exact: true }));
       await room.locator('[data-room][data-station="overview"][data-settled="true"]').waitFor();
-      for (const { room: parent, frameHost, launcher, next } of parents.reverse()) {
-        if (mobile) await press(parent.getByRole("region", { name: "Inception browser" }).getByRole("button", { name: /Computer/ }));
+      for (const { room: parent, frameHost, next } of parents.reverse()) {
+        if (mobile) await press(parent.getByRole("tab", { name: "Projects", exact: true }));
         else {
           const overview = next.locator('[data-room][data-station="overview"][data-settled="true"]');
           if (!(await overview.isVisible())) {
@@ -96,6 +97,7 @@ for (const mobile of [false, true]) {
           await next.locator("body").press("Escape");
         }
         await frameHost.waitFor({ state: "detached" });
+        const launcher = parent.getByRole("tab", { selected: true });
         await launcher.waitFor();
         await launcher.evaluate((el) => {
           if (el.ownerDocument.activeElement === el) return;
@@ -142,14 +144,34 @@ test("Inception: immediate compact tab tap works after a native horizontal swipe
     await touch.up(1);
     await page.getByRole("tabpanel", { name: "LinkedIn" }).waitFor();
     await page.getByRole("tab", { name: "Inception", exact: true }).tap();
-    const launchSite = page.getByRole("button", { name: "Open personal site (Inception)" });
-    await launchSite.waitFor();
-    assert.equal(await page.locator("iframe").count(), 0, "only the explicit launch mounts a frame");
-    await launchSite.tap();
-    const child = page.locator('iframe[src^="/inception"]').contentFrame();
-    await child.locator("#projects").waitFor();
+    const child = page.getByRole("tabpanel", { name: "Inception" }).locator("iframe").contentFrame();
+    await child.locator("[data-room][data-ready=true]").waitFor();
+    assert.equal(await page.getByRole("button", { name: /Open personal site/ }).count(), 0);
     assert.ok(await child.locator("body").evaluate((el) => el.scrollWidth <= document.documentElement.clientWidth + 1));
     assert.deepEqual(realErrors(logs), []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Inception: Safari-engine portrait mounts Explore and its native Clean control works", { timeout: 120000 }, async (t) => {
+  // Separate from the Chromium/CDP gesture tests; opt in where WebKit is installed.
+  if (!process.env.E2E_INCEPTION_WEBKIT) return t.skip("WebKit opt-in required");
+  const { browser, page } = await launch({ width: 390, height: 844, mobile: true, browserName: "webkit", reducedMotion: "reduce" });
+  try {
+    await page.goto(BASE + "/?mode=explore");
+    await page.locator("[data-room][data-ready=true]").waitFor();
+    await page.getByRole("button", { name: /^Computer/ }).tap();
+    assert.equal(await page.locator("iframe").count(), 0);
+    await page.getByRole("tab", { name: "Inception", exact: true }).tap();
+    const host = page.getByRole("tabpanel", { name: "Inception" }).locator("iframe");
+    const next = host.contentFrame();
+    await next.locator("[data-room][data-ready=true]").waitFor();
+    await next.getByRole("group", { name: "Site mode" }).getByRole("button", { name: /^clean$/i }).tap();
+    await next.locator("#projects").waitFor();
+    assert.equal(await page.getByRole("tab", { name: "Inception", selected: true }).count(), 1);
+    await page.getByRole("tab", { name: "Projects", exact: true }).tap();
+    await host.waitFor({ state: "detached" });
   } finally {
     await browser.close();
   }
