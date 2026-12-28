@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "rea
 import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { blockRestingProp, body, dragSupportHeight, nudge, ROOM, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type RestingPropSources, type Rope, type V3 } from "./physics";
-import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, PROPS, type PropDef } from "./layout";
+import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, MUG_COASTER, MUG_BODY, MUG_HANDLE, PROPS, type PropDef } from "./layout";
 import { ARCADE, SURFACES, WHITEBOARD, deskRimPose, type StationId } from "./stations";
 import { claimPointer, clickSuppressed, releaseClaim, suppressClick, useRoom } from "./roomStore";
 import { glowSprite } from "./textures";
@@ -558,6 +558,71 @@ function LavaLamp({ m, reduced }: { m: PropMats; reduced: boolean }) {
   );
 }
 
+/** A shallow vinyl coaster stays put while the mug can still be grabbed. */
+export function MugCoaster() {
+  const grooves = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#151518";
+    ctx.fillRect(0, 0, 128, 128);
+    for (let r = 44; r < 63; r += 2) {
+      ctx.beginPath();
+      ctx.arc(64, 64, r, 0, Math.PI * 2);
+      ctx.strokeStyle = r % 6 ? "#35353b" : "#474750";
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(64, 64, 42, 0, Math.PI * 2);
+    ctx.fillStyle = "#365779";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(64, 64, 3, 0, Math.PI * 2);
+    ctx.fillStyle = "#151518";
+    ctx.fill();
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    return map;
+  }, []);
+  useEffect(() => () => grooves.dispose(), [grooves]);
+  const { position: [x, y, z], radius, height } = MUG_COASTER;
+  return (
+    <group name="mug-vinyl-coaster" position={[x, y, z]}>
+      <mesh position-y={height / 2} receiveShadow>
+        <cylinderGeometry args={[radius, radius, height, 32, 1]} />
+        <meshStandardMaterial color="#151518" roughness={0.56} />
+      </mesh>
+      <mesh position-y={height + 0.0002} rotation-x={-Math.PI / 2} receiveShadow>
+        <circleGeometry args={[radius, 32]} />
+        <meshStandardMaterial map={grooves} roughness={0.52} />
+      </mesh>
+    </group>
+  );
+}
+
+function MugWordmark() {
+  const material = useRef<THREE.MeshStandardMaterial>(null);
+  useEffect(() => {
+    const loader = new THREE.TextureLoader();
+    let mounted = true;
+    const map = loader.load("/images/experience/zota-mug-print.png", (texture) => {
+      if (!mounted || !material.current) return;
+      material.current.map = texture;
+      material.current.needsUpdate = true;
+      material.current.visible = true;
+    });
+    map.colorSpace = THREE.SRGBColorSpace;
+    return () => { mounted = false; map.dispose(); };
+  }, []);
+  return (
+    <mesh name="mug-zota-wordmark" raycast={() => null}>
+      {/* Narrow cylinder decal follows the same taper as the ceramic. */}
+      <cylinderGeometry args={[0.04079, 0.03985, 0.0235, 24, 1, true, -1.05, 2.1]} />
+      <meshStandardMaterial ref={material} visible={false} alphaTest={0.45} roughness={0.45} />
+    </mesh>
+  );
+}
+
 /** Procedural props: centred on their collision sphere, base at -r. */
 function PropMesh({ kind, m, reduced }: { kind: PropDef["kind"]; m: PropMats; reduced: boolean }) {
   switch (kind) {
@@ -567,17 +632,21 @@ function PropMesh({ kind, m, reduced }: { kind: PropDef["kind"]; m: PropMats; re
       return (
         <group>
           <mesh material={m.ceramic} castShadow>
-            <cylinderGeometry args={[0.042, 0.038, 0.1, 24, 1, true]} />
+            <cylinderGeometry args={[MUG_BODY.top, MUG_BODY.bottom, MUG_BODY.height, 32, 1, true]} />
           </mesh>
-          <mesh position-y={-0.049} material={m.ceramic}>
+          <mesh position-y={0.05} rotation-x={-Math.PI / 2} material={m.ceramic}>
+            <torusGeometry args={[0.0408, 0.0018, 8, 32]} />
+          </mesh>
+          <mesh position-y={-0.048} material={m.ceramic}>
             <cylinderGeometry args={[0.038, 0.038, 0.004, 24]} />
           </mesh>
           <mesh position-y={0.03} material={m.coffee}>
             <cylinderGeometry args={[0.04, 0.04, 0.004, 24]} />
           </mesh>
-          <mesh position={[0.048, 0.002, 0]} material={m.ceramic} castShadow>
-            <torusGeometry args={[0.026, 0.007, 8, 16, Math.PI * 1.2]} />
+          <mesh name="mug-ceramic-handle" position={MUG_HANDLE.center} rotation-z={-MUG_HANDLE.halfSweep} material={m.ceramic} castShadow>
+            <torusGeometry args={[MUG_HANDLE.radius, MUG_HANDLE.tube, 10, 24, MUG_HANDLE.halfSweep * 2]} />
           </mesh>
+          <MugWordmark />
         </group>
       );
     case "can":
