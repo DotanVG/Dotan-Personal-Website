@@ -11,7 +11,7 @@ export const experience: Experience[] = [
     current: true,
     logo: "/images/experience/zota.png",
     blurb:
-      "Building AI tools that reduce manual work for internal teams and help customers get answers and reach support when they need it.",
+      "Building AI tools that simplify everyday work for teams and make it easier for customers to find answers and solve problems.",
     bullets: [
       "Build knowledge bases and document AI tools for day-to-day use.",
       "Create reusable AI skills that automate recurring team workflows.",
