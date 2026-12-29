@@ -22,8 +22,8 @@ export const BOARD_COLUMNS = [
   })) },
   { title: "Education", x: 640, items: education.map((item) => ({
     key: `education:${item.slug}`, name: item.school, role: item.degree,
-    // A course topic or alternate school name is not a credential.
-    frontDetail: item.slug === "ort" ? item.degree : item.slug === "naval" ? "Bagrut & Technological Bagrut" : undefined,
+    // Show the existing course title as a subtitle, not a credential.
+    frontDetail: item.slug === "naval" ? "Bagrut & Technological Bagrut" : item.degree,
     years: item.start === item.end ? item.start : `${item.start} - ${item.end}`, bullets: item.bullets,
   })) },
 ];
