@@ -32,10 +32,28 @@ async function openRoom(page) {
   await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]', { timeout: 60000 });
 }
 
-test("room cube tap opens an isolated floating cube; mouse orbits and turns it, and Escape preserves state", { timeout: 120000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+test("room cube tap opens an isolated floating cube; mouse orbits and turns it, and Escape preserves state", { timeout: 120000 }, async (t) => {
+  const { close, page, logs } = await launch({ width: 1280, height: 800, signal: t.signal, init: () => {
+    // Capture the first actual animation before the overlay is opened. The 520 ms
+    // fill-none sweep can already be over by the next driver round-trip.
+    const animate = Element.prototype.animate;
+    window.rubikCloseSweepObserved = false;
+    Element.prototype.animate = function (...args) {
+      const animation = animate.apply(this, args);
+      if (this.matches("[data-rubik-close-shine]") && animation.effect?.getTiming().duration === 520) {
+        animation.ready.then(() => {
+          if (animation.playState !== "idle") window.rubikCloseSweepObserved = true;
+        }, () => {});
+      }
+      return animation;
+    };
+  } });
+  const started = performance.now();
+  const phase = name => console.log("[e2e-timing rubik-desktop] +" + Math.round(performance.now() - started) + "ms " + name);
   try {
+    phase("open-room");
     await openRoom(page);
+    phase("open-overlay");
     const [x, y] = await roomCube(page);
     await page.mouse.click(x + 2, y, {delay:90});
     const overlay = page.locator(overlaySelector);
@@ -43,11 +61,13 @@ test("room cube tap opens an isolated floating cube; mouse orbits and turns it, 
     assert.equal(await overlay.getAttribute("role"), "dialog");
     assert.equal(await page.locator("[data-room]").getAttribute("data-station"),"overview","default cube click cannot open Computer behind it");
     assert.equal(await overlay.locator("[data-rubik-face]").count(), 54);
+    phase("close-sweep");
     const closeSweep = overlay.locator("[data-rubik-close-shine]");
     await closeSweep.waitFor({ state: "attached" });
-    await page.waitForFunction(() => document.querySelector("[data-rubik-close-shine]")?.getAnimations()
-      .some(animation => animation.effect?.getTiming().duration === 520));
+    await page.waitForFunction(() => window.rubikCloseSweepObserved, undefined, { polling: 50 });
+    phase("screenshot");
     await shot(page,"rubik-overlay-desktop");
+    phase("orbit");
     const state0 = await signature(page);
     const orbit = overlay.locator("[data-rubik-orbit]");
     const originalOrbit = await orbit.getAttribute("data-rubik-orbit");
@@ -55,6 +75,7 @@ test("room cube tap opens an isolated floating cube; mouse orbits and turns it, 
     await page.mouse.move(205, 380, { steps: 5 }); await page.mouse.up();
     assert.notEqual(await orbit.getAttribute("data-rubik-orbit"), originalOrbit);
     assert.equal(await signature(page), state0, "orbit does not modify stickers");
+    phase("turn");
     const [tx, ty] = await visibleTile(page);
     const count = await overlay.getAttribute("data-rubik-moves");
     await page.mouse.move(tx, ty); await page.mouse.down();
@@ -62,16 +83,18 @@ test("room cube tap opens an isolated floating cube; mouse orbits and turns it, 
     await page.waitForFunction(old => document.querySelector("[data-rubik-overlay]")?.getAttribute("data-rubik-moves") !== old, count);
     const state1 = await signature(page);
     assert.notEqual(state1, state0, "swiping a real sticker turns a legal layer");
+    phase("reopen");
     await page.keyboard.press("Escape");
     await overlay.waitFor({ state: "detached" });
     await page.mouse.click(...await roomCube(page));
     await overlay.waitFor({ state: "visible" });
     assert.equal(await signature(page), state1, "closing and reopening preserves cube state");
+    phase("close-button");
     await overlay.getByRole("button", { name: "Close puzzle cube" }).click();
     await overlay.waitFor({ state: "detached" });
     assert.equal(await page.locator('[data-room-reset="shown"]').count(), 1, "mouse Close does not reset the changed room");
     assert.deepEqual(realErrors(logs), []);
-  } finally { await browser.close(); }
+  } finally { await close(); }
 });
 
 test("portrait touch turns and orbits the cube with reduced motion", { timeout: 120000 }, async () => {
