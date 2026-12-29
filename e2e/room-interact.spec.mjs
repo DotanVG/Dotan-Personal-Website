@@ -234,6 +234,43 @@ test("lamps: a swing never tears; a strong held pull does, and reset hangs the l
   }
 });
 
+function installBallDragObservation() {
+  const snapshot = () => ({
+    ball: window.__roomScreenOf?.("ball") ?? null,
+    lamp: window.__roomScreenOf?.("lamp-left") ?? null,
+    dragging: document.querySelector("[data-room]")?.hasAttribute("data-room-dragging") ?? false,
+  });
+  const initial = snapshot();
+  const samples = [];
+  const types = ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"];
+  const observe = (event) => {
+    if (samples.length >= 24) return;
+    samples.push({ type: event.type, pointerId: event.pointerId,
+      x: event.clientX, y: event.clientY, buttons: event.buttons,
+      target: event.target?.tagName ?? null, t: Math.round(performance.now()), ...snapshot() });
+  };
+  for (const type of types) window.addEventListener(type, observe, { capture: true, passive: true });
+  window.__e2eBallDragObservation = { snapshot, initial, samples };
+}
+
+async function reportBallDragTimeout(page, original, expectedX) {
+  if (original?.name !== "TimeoutError") return;
+  let timer;
+  try {
+    const report = await Promise.race([
+      page.evaluate(() => {
+        const probe = window.__e2eBallDragObservation;
+        return probe ? { initial: probe.initial, samples: probe.samples, final: probe.snapshot() } : null;
+      }),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), 750); }),
+    ]);
+    console.error("[lamp-ball-diagnostic]", JSON.stringify({ expectedX, report }));
+  } catch {
+    // Diagnostics must not mask the original timeout.
+  } finally { clearTimeout(timer); }
+}
+
+
 test("a shattered lamp can be moved without blocking the basketball or breaking Reset", { timeout: 180000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
@@ -262,6 +299,7 @@ test("a shattered lamp can be moved without blocking the basketball or breaking 
     assert.equal(await page.locator('[data-room][data-room-disco="true"]').count(), 0);
     // The grabbed prop follows its target during rendered physics frames.
     // Keep the pointer down until this move is visible, then verify it also after release.
+    try { await page.evaluate(installBallDragObservation); } catch { /* optional observer */ }
     await page.mouse.move(...ball);
     await page.mouse.down();
     try {
@@ -269,7 +307,12 @@ test("a shattered lamp can be moved without blocking the basketball or breaking 
         await page.mouse.move(ball[0] + (90 * i) / 8, ball[1] + (45 * i) / 8);
         await sleep(30);
       }
-      await page.waitForFunction((x) => window.__roomScreenOf("ball")?.[0] > x + 30, ball[0], { timeout: 15000 });
+      try {
+        await page.waitForFunction((x) => window.__roomScreenOf("ball")?.[0] > x + 30, ball[0], { timeout: 15000 });
+      } catch (error) {
+        await reportBallDragTimeout(page, error, ball[0] + 30);
+        throw error;
+      }
     } finally { await page.mouse.up(); }
     await page.waitForFunction((x) => window.__roomScreenOf("ball")?.[0] > x + 30, ball[0]);
     assert.equal(await attr(page, "station"), "overview");
