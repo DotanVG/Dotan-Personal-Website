@@ -195,7 +195,7 @@ function drawWhiteboardBase(c: HTMLCanvasElement, g: CanvasRenderingContext2D, h
     items.forEach((entry, i) => {
       const top = 108 + i * 116;
       g.fillStyle = "#1b1d22";
-      drawBoardLine(g, "\u0007 " + entry.name, x + 2, x + 518, top + 1, top + 44, top + 38, "700", 39, hand);
+      drawBoardLine(g, "\u2022 " + entry.name, x + 2, x + 518, top + 1, top + 44, top + 38, "700", 39, hand);
       if (entry.frontDetail) {
         drawBoardLine(g, entry.frontDetail, x + 34, x + 518, top + 46, top + 75, top + 69, "600", 30, hand);
       }
