@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BOARD_SUPPORT, BOARD_SUPPORT_COLLIDERS, COLLIDERS, DESK_SUPPORT, DESK_SUPPORT_COLLIDERS, DESK_DETAIL_COLLIDERS, LOUNGE, LOUNGE_LEG_COLLIDERS } from "@/components/room/layout";
+import { BOARD_SUPPORT, BOARD_SUPPORT_COLLIDERS, COLLIDERS, DESK_SUPPORT, DESK_SUPPORT_COLLIDERS, DESK_DETAIL_COLLIDERS, MUG_BODY, MUG_COASTER, MUG_HANDLE, PROPS, LOUNGE, LOUNGE_LEG_COLLIDERS } from "@/components/room/layout";
 import { body, overlaps, stepBody, type V3 } from "@/components/room/physics";
 import { SURFACES, WHITEBOARD } from "@/components/room/stations";
 
@@ -53,5 +53,23 @@ test("small loose objects land on the keyboard and mouse instead of sinking thro
     }
     assert.ok(object.p[1] - radius >= y + part.h[1] - .001, 'rests on the rendered surface');
     assert.ok(overlaps(withoutPart.p, radius, part), 'prior desk-only floor visibly intersects the accessory');
+  }
+});
+
+test("the mug sits on its vinyl at viewer-left and both handle ends meet the ceramic", () => {
+  const mug = PROPS.find((item) => item.id === "mug")!;
+  const [x, y, z] = mug.home;
+  const [cx, cy, cz] = MUG_COASTER.position;
+  assert.deepEqual([x, z], [cx, cz]);
+  assert.ok(x + MUG_COASTER.radius < SURFACES.computer.center[0] - SURFACES.computer.w / 2);
+  assert.ok(Math.abs(y - mug.r - cy - MUG_COASTER.height) < 1e-6);
+  assert.ok(MUG_COASTER.radius >= MUG_BODY.top + 0.015);
+  assert.ok(!DESK_DETAIL_COLLIDERS.some((part) => overlaps(mug.home, mug.r, part)));
+  for (const angle of [-MUG_HANDLE.halfSweep, MUG_HANDLE.halfSweep]) {
+    const endX = MUG_HANDLE.center[0] + MUG_HANDLE.radius * Math.cos(angle);
+    const endY = MUG_HANDLE.center[1] + MUG_HANDLE.radius * Math.sin(angle);
+    const ceramicX = MUG_BODY.bottom + (MUG_BODY.top - MUG_BODY.bottom) * (0.5 + endY / MUG_BODY.height);
+    assert.ok(Math.abs(endY) + MUG_HANDLE.tube < MUG_BODY.height / 2);
+    assert.ok(Math.abs(endX - ceramicX) < MUG_HANDLE.tube, "the tube intersects the side wall");
   }
 });
