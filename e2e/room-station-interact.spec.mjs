@@ -385,6 +385,18 @@ test("computer opens a public GitHub repo and external project inside its screen
   }
 });
 
+async function scrollReadmeText(activeDeskOrientation, textLocator) {
+  try {
+    await textLocator().scrollIntoViewIfNeeded();
+  } catch (error) {
+    // Live README refresh can replace a node after Playwright resolved its locator.
+    // Reacquire once in the same active orientation; all other errors still fail.
+    if (!(error instanceof Error) || !error.message.includes("scrollIntoViewIfNeeded: Element is not attached to the DOM")) throw error;
+    await activeDeskOrientation.waitFor();
+    await textLocator().scrollIntoViewIfNeeded();
+  }
+}
+
 for (const browserName of ["chromium", "webkit"]) test(`native desk formats a real GitHub README with confined media (${browserName})`, { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce", browserName });
   try {
@@ -423,9 +435,10 @@ for (const browserName of ["chromium", "webkit"]) test(`native desk formats a re
       if (width !== 390) await page.setViewportSize({ width, height });
       // The DOM is intentionally retained during orientation changes. Wait for the
       // projected desktop to catch up, not just for the README nodes to still exist.
-      await activeDesk.and(page.locator(`[data-desk-orientation="${orientation}"]`)).waitFor();
-      const text = readme.getByText(/HyperFrames/i).first();
-      await text.scrollIntoViewIfNeeded();
+      const deskInOrientation = activeDesk.and(page.locator(`[data-desk-orientation="${orientation}"]`));
+      await deskInOrientation.waitFor();
+      await scrollReadmeText(deskInOrientation, () => deskInOrientation
+        .locator('[data-desk-readme="video-director-skill"]').getByText(/HyperFrames/i).first());
       await page.waitForFunction(() => {
         const desk = document.querySelector('[data-room-panel="computer"][data-desk-position="active"]');
         const article = desk?.querySelector('[data-desk-readme]');
