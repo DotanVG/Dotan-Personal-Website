@@ -1,5 +1,6 @@
 // The 3D room (Explore mode): keyboard station navigation, game iframes created only on demand,
 // reduced motion, mode switching both ways, and the no-WebGL fallback.
+import { observeNavigation } from "./navigation-diagnostic.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BASE, launch, realErrors, shot, sleep, touchSession } from "./lib.mjs";
@@ -362,7 +363,7 @@ test("reduced motion: camera moves are instant cuts", { timeout: 90000 }, async 
 test("mode toggle: clean -> room -> clean keeps other query params", { timeout: 90000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800 });
   try {
-    await page.goto(BASE + "/?ref=test", { waitUntil: "load" });
+    await observeNavigation(page, BASE, "preserve-other-query-params", () => page.goto(BASE + "/?ref=test", { waitUntil: "load" }));
     await page.locator("[data-mini-dotan]").waitFor();
     await page.getByRole("button", { name: /^explore$/i }).click();
     await page.waitForURL(/mode=explore/);
