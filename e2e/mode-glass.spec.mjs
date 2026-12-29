@@ -184,9 +184,23 @@ test("desktop hover keeps the released Explore lens on the selected side", async
     await page.mouse.move(bounds.x + bounds.width / 4, center);
     await page.mouse.down();
     await page.mouse.move(bounds.x + bounds.width - 2, center, { steps: 8 });
-    await recordDeparture(group);
+    // Keep the live departing document observable until all four samples.
+    // Unlike a fixed route delay, this works on software-rendered runners.
+    const readySignal = "e2e: desktop Explore departure frames recorded";
+    let framesReady;
+    await page.route((url) => url.origin === new URL(BASE).origin && url.pathname === "/" && url.searchParams.get("mode") === "explore",
+      async (route) => {
+        if (route.request().isNavigationRequest()) await framesReady;
+        await route.continue();
+      });
+    await recordDeparture(group, readySignal);
+    framesReady = page.waitForEvent("console", {
+      predicate: (message) => message.type() === "debug" && message.text() === readySignal,
+      timeout: 8000,
+    }).then(() => true, () => false);
     await page.mouse.up();
     const { frames: samples } = await readDeparture(page, "mouse");
+    assert.ok(await framesReady, "did not observe four live departure frames");
     assert.ok(samples.every(({hovered, x, width}) => hovered && x >= width - 1),
       JSON.stringify(samples));
     await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
@@ -476,8 +490,11 @@ for (const { width, height, mobile } of [
   { width: 844, height: 390, mobile: true },
   { width: 1280, height: 800, mobile: false },
 ]) {
-  test(`shared mode header aligns and keeps its controls at ${width}x${height}`, { timeout: 120000 }, async () => {
-    const { browser, page } = await launch({ width, height, mobile, reducedMotion: "reduce" });
+  test(`shared mode header aligns and keeps its controls at ${width}x${height}`, { timeout: 120000 }, async (t) => {
+    const started = performance.now();
+    const stamp = (phase) => { if (width === 1280) console.log(`[e2e-timing header-${width}x${height}] +${Math.round(performance.now() - started)}ms ${phase}`); };
+    stamp("browser:launch");
+    const { close, page } = await launch({ width, height, mobile, reducedMotion: "reduce", signal: t.signal });
     try {
       const loc = (s) => page.locator(s);
       const group = () => page.getByRole("group", { name: "Site mode" });
@@ -506,6 +523,7 @@ for (const { width, height, mobile } of [
             `slot ${i} ${key}: ${before[i][key]} versus ${after[i][key]}`);
         }
       }
+      stamp("clean:navigate");
       await page.goto(BASE);
       await group().waitFor();
       const theme = page.getByRole("switch", { name: "Dark mode" });
@@ -521,9 +539,12 @@ for (const { width, height, mobile } of [
         await page.keyboard.press("Escape");
         assert.equal(await menu.getAttribute("aria-expanded"), "false");
       }
+      stamp("explore:click");
       await clickMode("Explore");
       await page.waitForURL((u) => u.searchParams.get("mode") === "explore");
+      stamp("explore:ready-wait");
       await loc('[data-room][data-ready="true"][data-settled="true"]').waitFor({ timeout: 45000 });
+      stamp("explore:ready");
       const sound = page.getByRole("switch", { name: "Room sound", exact: true });
       await sound.waitFor();
       const room = await rects();
@@ -535,7 +556,11 @@ for (const { width, height, mobile } of [
       assert.equal(await loc("[data-room-reset]").getAttribute("data-room-reset"), "hidden");
       const priorSound = await sound.getAttribute("aria-checked");
       await sound.click();
-      assert.notEqual(await sound.getAttribute("aria-checked"), priorSound);
+      assert.match(priorSound ?? "", /^(true|false)$/);
+      // Wait for React's DOM commit after one real click, not another click.
+      const expectedSound = priorSound === "true" ? "false" : "true";
+      await loc(`button[role="switch"][aria-label="Room sound"][aria-checked="${expectedSound}"]`).waitFor({ timeout: 3000 });
+      stamp("sound:open");
       await page.getByRole("button", { name: "Room sound settings" }).click();
       const slider = page.getByRole("slider", { name: "Volume" });
       const priorVolume = Number(await slider.inputValue());
@@ -543,6 +568,7 @@ for (const { width, height, mobile } of [
       assert.equal(Number(await slider.inputValue()), priorVolume + 1);
       await page.keyboard.press("Escape");
       await slider.waitFor({ state: "hidden" });
+      stamp("drag:locate");
       const [x, y] = await page.evaluate(() => window.__roomScreenOf("ball"));
       assert.ok(x >= 0 && x <= width && y >= 0 && y <= height, "ball starts on-screen");
       const dx = x < width / 2 ? 65 : -65;
@@ -557,15 +583,19 @@ for (const { width, height, mobile } of [
         await page.mouse.move(x+dx,y-24,{steps:8});
         await page.mouse.up();
       }
+      stamp("drag:reset-visible");
       await loc('[data-room-reset="shown"]').waitFor({ timeout: 15000 });
       compare(room, await rects());
+      stamp("reset:click");
       await page.getByRole("button", { name: "Reset room", exact: true }).click();
       await loc('[data-room-reset="hidden"]').waitFor({ timeout: 15000 });
       compare(room, await rects());
+      stamp("clean:click");
       await clickMode("Clean");
       await page.waitForURL((u) => !u.searchParams.has("mode"));
       await theme.waitFor();
+      stamp("clean:final-layout");
       compare(clean, await rects());
-    } finally { await browser.close(); }
+    } finally { await close(); }
   });
 }

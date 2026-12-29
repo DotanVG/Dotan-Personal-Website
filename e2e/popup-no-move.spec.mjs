@@ -175,11 +175,13 @@ for (const mode of modes) {
     } finally { await browser.close(); }
   });
 
-  test(`${label}: spontaneous speech is stationary and non-modal; a pet tap swaps it to contact`, { timeout: 120000 }, async () => {
-    const { browser, page } = await launch(mode);
-    try {
-      await page.clock.install();
-      for (const spot of [null, [48, 120], [mode.width - 48, 120], [48, mode.height - 48], [mode.width - 48, mode.height - 48]]) {
+  test(`${label}: spontaneous speech is stationary and non-modal; a pet tap swaps it to contact`, { timeout: 120000 }, async (t) => {
+    // These positions model independent visits. A fresh renderer and clock
+    // avoid carrying a succession of clock-instrumented reloads between them.
+    for (const spot of [null, [48, 120], [mode.width - 48, 120], [48, mode.height - 48], [mode.width - 48, mode.height - 48]]) {
+      const { close, page } = await launch({ ...mode, signal: t.signal });
+      try {
+        await page.clock.install();
         await page.goto(BASE, { waitUntil: "domcontentloaded" });
         await page.locator(PET).waitFor();
         await settle(page);
@@ -209,8 +211,8 @@ for (const mode of modes) {
         }
         await settle(page);
         unmoved(before, await rect(page), "speech close");
-      }
-    } finally { await browser.close(); }
+      } finally { await close(); }
+    }
   });
 
   test(`${label}: contact bubbles adapt to keyboard and orientation without shifting the pet on open or close`, { timeout: 90000 }, async () => {

@@ -2,13 +2,30 @@ import type { Experience } from "@/types";
 
 export const experience: Experience[] = [
   {
+    slug: "zota-ai-ops",
+    role: "AI Ops Specialist",
+    company: "Zota",
+    companyUrl: "https://zota.com/",
+    start: "2026",
+    end: "Present",
+    current: true,
+    logo: "/images/experience/zota.png",
+    blurb:
+      "Building AI tools that simplify everyday work for teams and make it easier for customers to find answers and solve problems.",
+    bullets: [
+      "Build knowledge bases and document AI tools for day-to-day use.",
+      "Create reusable AI skills that automate recurring team workflows.",
+      "Help develop customer-facing AI agents that answer questions and create support tickets when needed.",
+      "Work with vendors on AI solutions and help set up testing and monitoring for agent responses.",
+    ],
+  },
+  {
     slug: "zota",
     role: "Integration QA Specialist",
     company: "Zota",
     companyUrl: "https://zota.com/",
     start: "2025",
-    end: "Present",
-    current: true,
+    end: "2026",
     logo: "/images/experience/zota.png",
     blurb:
       "Building and hardening payment-gateway integrations for a global fintech, working across security, scale, and compliance.",

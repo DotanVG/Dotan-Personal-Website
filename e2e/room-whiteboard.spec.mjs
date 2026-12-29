@@ -29,7 +29,7 @@ function markerAt(page, x, y) {
 test("whiteboard marker stays visible while drawing, keeps three ink colors, and clears on Reset", { timeout: 330000 }, async (context) => {
   const started = performance.now();
   const phase = (label) => context.diagnostic(`whiteboard +${Math.round(performance.now() - started)}ms: ${label}`);
-  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  const { close, page, logs } = await launch({ signal: context.signal, width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await openRoom(page);
     phase("room settled");
@@ -104,12 +104,12 @@ test("whiteboard marker stays visible while drawing, keeps three ink colors, and
     phase("Reset cleared ink");
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
-test("whiteboard ink keeps its size and place when the board resizes", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+test("whiteboard ink keeps its size and place when the board resizes", { timeout: 240000 }, async (context) => {
+  const { close, page, logs } = await launch({ signal: context.signal, width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).click();
@@ -132,12 +132,12 @@ test("whiteboard ink keeps its size and place when the board resizes", { timeout
     for (const [k, axis] of [["w", "boardW"], ["h", "boardH"], ["x", "boardW"], ["y", "boardH"]]) assert.ok(Math.abs(after[k] / after[axis] - before[k] / before[axis]) < .01, k + " stays put on the physical board");
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
-test("whiteboard marker draws without a hold and wiggles only behind the tip", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "no-preference" });
+test("whiteboard marker draws without a hold and wiggles only behind the tip", { timeout: 240000 }, async (context) => {
+  const { close, page, logs } = await launch({ signal: context.signal, width: 390, height: 844, mobile: true, reducedMotion: "no-preference" });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
@@ -180,12 +180,12 @@ test("whiteboard marker draws without a hold and wiggles only behind the tip", {
     await page.waitForSelector('[data-room-reset="shown"]');
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
-test("quick swipes draw only with a held marker and never scroll a physical board", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+test("quick swipes draw only with a held marker and never scroll a physical board", { timeout: 240000 }, async (context) => {
+  const { close, page, logs } = await launch({ signal: context.signal, width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
@@ -223,14 +223,14 @@ test("quick swipes draw only with a held marker and never scroll a physical boar
     assert.equal(await attr(page, "station"), "whiteboard");
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
 async function withInkBoard(context, exercise) {
   const started = Date.now();
   const step = (name) => context.diagnostic(`ink faces +${Date.now() - started}ms: ${name}`);
-  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+  const { close, page, logs } = await launch({ signal: context.signal, width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).click();
@@ -256,7 +256,7 @@ async function withInkBoard(context, exercise) {
     await exercise({ page, board, tray, stroke, grip, electra, draw, step });
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 }
 
@@ -302,8 +302,8 @@ test("whiteboard blank ink does not replace saved career detail ink", { timeout:
   })
 );
 
-test("whiteboard touch edge fling settles on a face with its tray upright", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 844, height: 390, mobile: true, reducedMotion: "no-preference" });
+test("whiteboard touch edge fling settles on a face with its tray upright", { timeout: 240000 }, async (context) => {
+  const { close, page, logs } = await launch({ signal: context.signal, width: 844, height: 390, mobile: true, reducedMotion: "no-preference" });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
@@ -328,12 +328,12 @@ test("whiteboard touch edge fling settles on a face with its tray upright", { ti
     assert.equal(await grip.evaluate((node) => getComputedStyle(node.parentElement.firstElementChild).transform), "none");
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
-test("whiteboard close-up keeps the same scene mesh and paints ink on that mesh", { timeout: 180000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+test("whiteboard close-up keeps the same scene mesh and paints ink on that mesh", { timeout: 180000 }, async (context) => {
+  const { close, page, logs } = await launch({ signal: context.signal, width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
     await openRoom(page);
     await page.waitForFunction(() => window.__roomWhiteboard?.());
@@ -376,15 +376,15 @@ test("whiteboard close-up keeps the same scene mesh and paints ink on that mesh"
     assert.deepEqual(await page.locator('button[data-physical-marker="blue"]').boundingBox(), box);
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
 const waitForBoardFace = (page, face) =>
   page.locator(`[data-whiteboard-face="${face}"][data-whiteboard-moving="false"]`).waitFor();
 
-test("mouse drags and wheel turn the same physical board; a normal entry click still opens details", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+test("mouse drags and wheel turn the same physical board; a normal entry click still opens details", { timeout: 240000 }, async (context) => {
+  const { close, page, logs } = await launch({ signal: context.signal, width: 1280, height: 800 });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).click();
@@ -422,12 +422,12 @@ test("mouse drags and wheel turn the same physical board; a normal entry click s
     await page.getByRole("heading", { name: "Kanomi", exact: true }).waitFor();
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
-test("native touch turns the board both ways and the brief marker cue points to its stationary slot", { timeout: 240000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
+test("native touch turns the board both ways and the brief marker cue points to its stationary slot", { timeout: 240000 }, async (context) => {
+  const { close, page, logs } = await launch({ signal: context.signal, width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
@@ -466,12 +466,12 @@ test("native touch turns the board both ways and the brief marker cue points to 
     assert.equal(await page.evaluate(() => window.scrollX), 0);
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
-test("whiteboard snaps out of interrupted edge and face drags; wheel still turns after a lost capture", { timeout: 180000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 1280, height: 800 });
+test("whiteboard snaps out of interrupted edge and face drags; wheel still turns after a lost capture", { timeout: 180000 }, async (context) => {
+  const { close, page, logs } = await launch({ signal: context.signal, width: 1280, height: 800 });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).click();
@@ -517,12 +517,12 @@ test("whiteboard snaps out of interrupted edge and face drags; wheel still turns
     await settled();
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
-test("whiteboard clips ink at the edge, starts fresh on re-entry, and removes the active marker on face change", { timeout: 180000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
+test("whiteboard clips ink at the edge, starts fresh on re-entry, and removes the active marker on face change", { timeout: 180000 }, async (context) => {
+  const { close, page, logs } = await launch({ signal: context.signal, width: 1280, height: 800, reducedMotion: "reduce" });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).click();
@@ -560,12 +560,12 @@ test("whiteboard clips ink at the edge, starts fresh on re-entry, and removes th
     assert.deepEqual(await strokes.evaluateAll(nodes => nodes.map(n => n.getAttribute("d"))), ink);
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
-test("whiteboard mobile touch cancellation at the corner unlocks the board and preserves the fixed tray", { timeout: 180000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 390, height: 844, mobile: true });
+test("whiteboard mobile touch cancellation at the corner unlocks the board and preserves the fixed tray", { timeout: 180000 }, async (context) => {
+  const { close, page, logs } = await launch({ signal: context.signal, width: 390, height: 844, mobile: true });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
@@ -598,12 +598,12 @@ test("whiteboard mobile touch cancellation at the corner unlocks the board and p
     assert.equal(await page.locator("[data-board-stroke]").count(), 0);
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
-test("career cue traces a marker oval on hover, erases between rows and leaves ink untouched", { timeout: 180000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 1280, height: 800, init: () => {
+test("career cue traces a marker oval on hover, erases between rows and leaves ink untouched", { timeout: 180000 }, async (context) => {
+  const { close, page, logs } = await launch({ signal: context.signal, width: 1280, height: 800, init: () => {
     window.careerCueAnimations = [];
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (frames, options) {
@@ -638,12 +638,12 @@ test("career cue traces a marker oval on hover, erases between rows and leaves i
     assert.equal(await ring.getAttribute("d"), null);
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
-test("career cue works on keyboard and stationary touch, not during swipe or when a marker is held", { timeout: 180000 }, async () => {
-  const { browser, page, logs } = await launch({ width: 412, height: 850, mobile: true, reducedMotion: "reduce" });
+test("career cue works on keyboard and stationary touch, not during swipe or when a marker is held", { timeout: 180000 }, async (context) => {
+  const { close, page, logs } = await launch({ signal: context.signal, width: 412, height: 850, mobile: true, reducedMotion: "reduce" });
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Whiteboard:/ }).tap();
@@ -675,12 +675,12 @@ test("career cue works on keyboard and stationary touch, not during swipe or whe
     await page.getByLabel("Career detail", { exact: true }).waitFor();
     assert.deepEqual(realErrors(logs), []);
   } finally {
-    await browser.close();
+    await close();
   }
 });
 
-for (const mobile of [false, true]) test(`real shelf eraser removes only user ink (${mobile?"touch":"mouse"})`, {timeout: 130000}, async () => {
-  const {page,browser,logs}=await launch({width:mobile?390:1280,height:mobile?844:800,mobile,reducedMotion:"reduce"});
+for (const mobile of [false, true]) test(`real shelf eraser removes only user ink (${mobile?"touch":"mouse"})`, {timeout: 130000}, async (context) => {
+  const {page,close,logs}=await launch({ signal: context.signal, width:mobile?390:1280,height:mobile?844:800,mobile,reducedMotion:"reduce"});
   try {
     await openRoom(page);
     const station=page.getByRole("button",{name:/^Whiteboard:/});
@@ -727,5 +727,5 @@ for (const mobile of [false, true]) test(`real shelf eraser removes only user in
     }
     assert.ok(await board.getByRole("button").first().isEnabled());
     assert.deepEqual(realErrors(logs),[]);
-  } finally { await browser.close(); }
+  } finally { await close(); }
 });

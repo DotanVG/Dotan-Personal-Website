@@ -20,7 +20,7 @@ const contentSecurityPolicy = (allowPoseidon = false, allowDotkemonStage = false
   "base-uri 'self'",
   "form-action 'self' https://formspree.io",
   // Restrict iframes to the room projects and their exact Preview overrides.
-  frameMode === "inception" ? "frame-src 'none'" : "frame-src " + roomFrameOrigins(buildEnvironment, allowPoseidon, allowDotkemonStage).join(" ") + (frameMode === "host" ? " 'self'" : ""),
+  "frame-src " + roomFrameOrigins(buildEnvironment, allowPoseidon, allowDotkemonStage).join(" ") + (frameMode !== "normal" ? " 'self'" : ""),
   frameMode === "inception" ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
   "object-src 'none'",
 ].join("; ");
@@ -82,11 +82,11 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
         ],
       },
-      ...arcadeParents.map((parent) => ({
-        source: "/",
+      ...arcadeParents.flatMap((parent) => (["/", "/inception"] as const).map((source) => ({
+        source,
         has: [{ type: "host" as const, value: new URL(parent).hostname.split(".").join("[.]") }],
-        headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy(parent === roomParent, parent === dotkemonParent, "host") }],
-      })),
+        headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy(parent === roomParent, parent === dotkemonParent, source === "/inception" ? "inception" : "host") }],
+      }))),
     ];
   },
 };
