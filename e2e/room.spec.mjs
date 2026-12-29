@@ -147,7 +147,7 @@ test("keyboard: physical whiteboard entries open, focus and return to overview",
       const unique = [...new Map(row.map(draw => [`${draw.text}:${draw.x}:${draw.y}`, draw])).values()].sort((a, b) => a.y - b.y);
       assert.deepEqual(unique.map(draw => draw.text), expected, `physical front row: ${name}`);
       for (const [j, draw] of unique.entries()) {
-        assert.ok(draw.left >= x && draw.right <= x + 520 && draw.top >= (unique[j - 1]?.bottom ?? top) && draw.bottom <= top + 102,
+        assert.ok(draw.left >= x + 2 && draw.right <= x + 518 && draw.top >= (j ? unique[j - 1].bottom + 2 : top + 1) && draw.bottom <= top + 101,
           `front board text fits without overlap: ${JSON.stringify(draw)}`);
       }
     });

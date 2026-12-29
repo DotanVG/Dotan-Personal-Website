@@ -113,6 +113,23 @@ function fitText(g: CanvasRenderingContext2D, text: string, x: number, y: number
   g.fillText(text, x, y);
 }
 
+/** Fit visible ink, not advance width: font fallbacks can change glyph bearings. */
+function drawBoardLine(g: CanvasRenderingContext2D, text: string, left: number, right: number,
+  top: number, bottom: number, baseline: number, weight: string, px: number, family: string) {
+  for (;;) {
+    g.font = weight + " " + px + "px " + family;
+    const ink = g.measureText(text);
+    const x = left + Math.max(0, ink.actualBoundingBoxLeft);
+    const high = top + ink.actualBoundingBoxAscent;
+    const low = bottom - ink.actualBoundingBoxDescent;
+    if ((x + ink.actualBoundingBoxRight <= right && high <= low) || px <= 12) {
+      g.fillText(text, x, Math.max(high, Math.min(baseline, low)));
+      return;
+    }
+    px -= 1;
+  }
+}
+
 export function whiteboard(hand: string, side: "front" | "back" = "front") {
   const [c, g] = canvas(BOARD_ART_WIDTH, BOARD_ART_HEIGHT);
   drawWhiteboardBase(c, g, hand, side);
@@ -176,13 +193,15 @@ function drawWhiteboardBase(c: HTMLCanvasElement, g: CanvasRenderingContext2D, h
     g.fillText(title, x, 78);
     g.fillRect(x, 92, title.length * 22, 4);
     items.forEach((entry, i) => {
-      const y = 146 + i * 116;
+      const top = 108 + i * 116;
       g.fillStyle = "#1b1d22";
-      fitText(g, `• ${entry.name}`, x, y, 520, "700", 39, hand);
-      if (entry.frontDetail) fitText(g, entry.frontDetail, x + 34, y + 31, 486, "600", 30, hand);
+      drawBoardLine(g, "\u0007 " + entry.name, x + 2, x + 518, top + 1, top + 44, top + 38, "700", 39, hand);
+      if (entry.frontDetail) {
+        drawBoardLine(g, entry.frontDetail, x + 34, x + 518, top + 46, top + 75, top + 69, "600", 30, hand);
+      }
       g.fillStyle = "#b3262d";
-      g.font = `500 27px ${hand}`;
-      g.fillText(entry.years, x + 34, y + (entry.frontDetail ? 57 : 31));
+      drawBoardLine(g, entry.years, x + 34, x + 518, top + (entry.frontDetail ? 77 : 46),
+        top + (entry.frontDetail ? 101 : 75), top + (entry.frontDetail ? 95 : 69), "500", 27, hand);
     });
   }
 }
