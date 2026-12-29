@@ -106,12 +106,28 @@ export function glowSprite() {
   return tex(c);
 }
 
-/** What the whiteboard shows from across the room: companies, schools, years. */
 /** Shrinks the font until the text fits the column. */
 function fitText(g: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, weight: string, px: number, family: string) {
   do g.font = `${weight} ${px}px ${family}`;
   while (g.measureText(text).width > maxW && (px -= 2) > 12);
   g.fillText(text, x, y);
+}
+
+/** Fit visible ink, not advance width: font fallbacks can change glyph bearings. */
+function drawBoardLine(g: CanvasRenderingContext2D, text: string, left: number, right: number,
+  top: number, bottom: number, baseline: number, weight: string, px: number, family: string) {
+  for (;;) {
+    g.font = weight + " " + px + "px " + family;
+    const ink = g.measureText(text);
+    const x = left + Math.max(0, ink.actualBoundingBoxLeft);
+    const high = top + ink.actualBoundingBoxAscent;
+    const low = bottom - ink.actualBoundingBoxDescent;
+    if ((x + ink.actualBoundingBoxRight <= right && high <= low) || px <= 12) {
+      g.fillText(text, x, Math.max(high, Math.min(baseline, low)));
+      return;
+    }
+    px -= 1;
+  }
 }
 
 export function whiteboard(hand: string, side: "front" | "back" = "front") {
@@ -177,12 +193,15 @@ function drawWhiteboardBase(c: HTMLCanvasElement, g: CanvasRenderingContext2D, h
     g.fillText(title, x, 78);
     g.fillRect(x, 92, title.length * 22, 4);
     items.forEach((entry, i) => {
-      const y = 160 + i * 116;
+      const top = 108 + i * 116;
       g.fillStyle = "#1b1d22";
-      fitText(g, `• ${entry.name}`, x, y, 520, "700", 40, hand);
+      drawBoardLine(g, "\u2022 " + entry.name, x + 2, x + 518, top + 1, top + 44, top + 38, "700", 39, hand);
+      if (entry.frontDetail) {
+        drawBoardLine(g, entry.frontDetail, x + 34, x + 518, top + 46, top + 75, top + 69, "600", 30, hand);
+      }
       g.fillStyle = "#b3262d";
-      g.font = `500 32px ${hand}`;
-      g.fillText(entry.years, x + 34, y + 42);
+      drawBoardLine(g, entry.years, x + 34, x + 518, top + (entry.frontDetail ? 77 : 46),
+        top + (entry.frontDetail ? 101 : 75), top + (entry.frontDetail ? 95 : 69), "500", 27, hand);
     });
   }
 }
