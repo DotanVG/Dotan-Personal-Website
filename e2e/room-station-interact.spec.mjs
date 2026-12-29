@@ -1,5 +1,6 @@
 // Man Cave station, Liquid Glass, and workspace interactions. Test journeys remain intact.
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { BASE, launch, realErrors, shot, sleep, touchSession } from "./lib.mjs";
 
@@ -356,7 +357,7 @@ test("computer opens a public GitHub repo and external project inside its screen
   try {
     await openRoom(page);
     await page.getByRole("button", { name: /^Computer:/ }).tap();
-    await page.getByRole("tab", { name: "GitHub", exact: true }).tap();
+    await page.getByRole("tab", { name: "Projects", exact: true }).tap();
     const repo = page.getByRole("region", { name: "Top repositories" }).getByRole("button").first();
     const name = (await repo.innerText()).trim();
     const pages = page.context().pages().length;
@@ -391,10 +392,17 @@ for (const browserName of ["chromium", "webkit"]) test(`native desk formats a re
     page.on("request", (request) => {
       if (/^https:\/\/([a-z.]+\.)?(?:github(?:usercontent)?\.com|shields\.io)\//i.test(request.url())) remote.push(request.url());
     });
+    // The Markdown is already a production snapshot. Keep exact request destinations
+    // and real image decoding, without making layout depend on three multi-MB CDN files.
+    await page.route(/^https:\/\/raw\.githubusercontent\.com\/DotanVG\/video-director-skill\/HEAD\/examples\/(?:trailer-16x9|trailer-9x16|countdown-platforms-16x9)\.gif$/, (route) => {
+      const portrait = route.request().url().endsWith("/trailer-9x16.gif");
+      const path = fileURLToPath(new URL(portrait ? "./fixtures/readme-media/portrait.gif" : "./fixtures/readme-media/landscape.gif", import.meta.url));
+      return route.fulfill({ path, contentType: "image/gif" });
+    });
     await openRoom(page);
     await page.getByRole("button", { name: /^Computer:/ }).tap();
-    await page.getByRole("tab", { name: "GitHub", exact: true }).tap();
-    await page.getByRole("region", { name: "Top repositories" }).getByRole("button", { name: "video-director-skill", exact: true }).press("Enter");
+    await page.getByRole("tab", { name: "Projects", exact: true }).tap();
+    await page.locator('button[data-desk-source="https://github.com/DotanVG/video-director-skill"]').press("Enter");
     const readme = page.locator('[data-desk-readme="video-director-skill"]');
     await readme.getByRole("heading", { name: "README", exact: true }).waitFor();
     await readme.getByRole("heading", { name: /Video Director/i, level: 5 }).waitFor();
@@ -407,7 +415,7 @@ for (const browserName of ["chromium", "webkit"]) test(`native desk formats a re
     await gif.scrollIntoViewIfNeeded();
     await page.waitForFunction(() => {
       const img = document.querySelector('[data-desk-readme] img[src$="/trailer-16x9.gif"]');
-      return img && img.complete && img.naturalWidth > 0;
+      return img && img.complete && img.naturalWidth === 640;
     }, null, { timeout: 30000 });
     await readme.getByRole("heading", { name: /Video Director/i, level: 5 }).waitFor({ state: "attached" });
     const activeDesk = page.locator('[data-room-panel="computer"][data-desk-position="active"]');
@@ -437,7 +445,7 @@ for (const browserName of ["chromium", "webkit"]) test(`native desk formats a re
     assert.equal(await monitor.locator('[data-desk-readme="video-director-skill"] table').count() > 0, true);
     await page.getByRole("button", { name: /^Computer:/ }).tap();
     await readme.getByRole("heading", { name: /Video Director/i, level: 5 }).waitFor();
-    await page.getByRole("tab", { name: "Projects", exact: true }).tap();
+    await page.getByRole("button", { name: "Back to list", exact: true }).tap();
     await page.locator('button[data-desk-source="https://github.com/DotanVG/video-director-skill"]').tap();
     await readme.getByRole("table").first().getByRole("cell", { name: /Directs/i }).waitFor();
     assert.ok(remote.length > 0 && remote.every((url) => /^https:\/\/raw\.githubusercontent\.com\/DotanVG\/video-director-skill\/HEAD\/examples\/[\w-]+\.gif$/i.test(url)),
@@ -457,7 +465,7 @@ test("GitHub profile fits the actual computer screen across orientation and desk
     try {
       await openRoom(page);
       await page.getByRole("button", { name: /^Computer:/ }).tap();
-      const tab = page.getByRole("tab", { name: "GitHub", exact: true });
+      const tab = page.getByRole("tab", { name: "Projects", exact: true });
       await tab.tap();
       const card = page.locator("[data-github-profile]");
       const check = async (width, height) => {
@@ -576,9 +584,9 @@ test("native screen content respects rendered depth on both stations", { timeout
           await game.getByRole("button", { name: "0", exact: true }).tap();
           await game.getByRole("button", { name: "1", exact: true }).waitFor();
         } else {
-          const github = panel.getByRole("tab", { name: "GitHub", exact: true });
-          await github.tap();
-          assert.equal(await github.getAttribute("aria-selected"), "true");
+          const linkedIn = panel.getByRole("tab", { name: "LinkedIn", exact: true });
+          await linkedIn.tap();
+          assert.equal(await linkedIn.getAttribute("aria-selected"), "true");
           await panel.getByRole("tab", { name: "Projects", exact: true }).tap();
         }
         await place(kind, "back");
@@ -648,16 +656,16 @@ test("computer shows idle artwork and opens the workspace in one tap", { timeout
       // Focus is set in React; the projection marks orientation on the next render frame.
       await page.waitForFunction(() => document.querySelector('[data-room-panel="computer"]')?.dataset.deskOrientation === "landscape");
       assert.equal(await panel.getAttribute("data-desk-orientation"), "landscape");
-      const github = page.getByRole("tab", { name: "GitHub", exact: true });
-      await github.tap();
+      const linkedIn = page.getByRole("tab", { name: "LinkedIn", exact: true });
+      await linkedIn.tap();
       const back = page.getByRole("button", { name: "Back", exact: true });
       await back.tap();
-      await overview.locator("#desk-tab-github").waitFor();
-      assert.equal(await overview.locator("#desk-tab-github").getAttribute("aria-selected"), "true");
+      await overview.locator("#desk-tab-linkedin").waitFor();
+      assert.equal(await overview.locator("#desk-tab-linkedin").getAttribute("aria-selected"), "true");
       await page.setViewportSize({ width: 390, height: 844 });
       await desk.tap();
-      await github.waitFor();
-      assert.equal(await github.getAttribute("aria-selected"), "true");
+      await linkedIn.waitFor();
+      assert.equal(await linkedIn.getAttribute("aria-selected"), "true");
       await page.waitForFunction(() => document.querySelector('[data-room-panel="computer"]')?.dataset.deskOrientation === "portrait");
       assert.equal(await panel.locator("[data-desk-welcome]").count(), 0);
       assert.deepEqual(realErrors(logs), []);
@@ -673,7 +681,7 @@ test("computer resets its workspace after Reset room", { timeout: 240000 }, asyn
     await openRoom(page);
     const desk = page.getByRole("button", { name: /^Computer:/ });
     await desk.click();
-    await page.getByRole("tab", { name: "GitHub", exact: true }).click();
+    await page.getByRole("tab", { name: "LinkedIn", exact: true }).click();
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await page.waitForSelector('[data-room][data-station="overview"][data-settled="true"]');
     await drag(page, await at(page, "ball"), [220, -40]);
@@ -693,7 +701,7 @@ test("phone computer screen pivots and keeps its desktop tab on rotation", { tim
     await openRoom(page);
     await page.getByRole("button", { name: /^Computer:/ }).tap();
     const panel = page.locator('[data-room-panel="computer"]');
-    const selected = page.getByRole("tab", { name: "GitHub", exact: true });
+    const selected = page.getByRole("tab", { name: "LinkedIn", exact: true });
     await selected.tap();
     async function check(orientation, width, height, dock) {
       await page.waitForFunction(({ o, w, h, d }) => {
@@ -704,7 +712,7 @@ test("phone computer screen pivots and keeps its desktop tab on rotation", { tim
           r.top >= 11 && r.bottom <= h - d + 1 && (o === "portrait" ? r.height > r.width : r.width > r.height);
       }, { o: orientation, w: width, h: height, d: dock });
       assert.equal(await selected.getAttribute("aria-selected"), "true");
-      assert.equal(await panel.getByRole("tabpanel", { name: "GitHub", exact: true }).count(), 1);
+      assert.equal(await panel.getByRole("tabpanel", { name: "LinkedIn", exact: true }).count(), 1);
     }
     await check("portrait", 390, 844, 84);
     await page.setViewportSize({ width: 844, height: 390 });
@@ -724,7 +732,7 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
     await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><button id="hold">Move up and press B</button><script>
-        function controls(y,buttons){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons},${parentOrigin})}
+        function controls(y,buttons,fixtureFinal=false){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons,fixtureFinal},${parentOrigin})}
         let heartbeat;
         window.wire = [];
         addEventListener("message", e => {
@@ -739,17 +747,39 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
           heartbeat = setInterval(() => controls(1,2), 100);
         });
         // Simulate a lost release: stop input packets without sending neutral.
-        hold.addEventListener("fixture:lose-release", () => clearInterval(heartbeat));
+        hold.addEventListener("fixture:lose-release", () => {
+          clearInterval(heartbeat);
+          if (heartbeat !== undefined) controls(1,2,true);
+        });
       </script>`,
     }));
     await page.getByRole("button", { name: /^Arcade:/ }).tap();
     await page.getByRole("option", { name: "Count Dawn", exact: true }).tap();
     const frame = page.frameLocator('[data-room-panel="arcade"] iframe');
     const hold = frame.getByRole("button", {name:"Move up and press B"});
+    // Observe actual mirrored state in the messages' task, after the cabinet
+    // receiver has run. A delayed rAF poll can otherwise miss it when the
+    // first rendered frame already expires the watchdog.
+    await page.locator('[data-room-panel="arcade"] iframe').evaluate((iframe) => {
+      const origin = new URL(iframe.src).origin;
+      window.__cabinetFixture = { held: false, finalHeld: false };
+      addEventListener("message", (event) => {
+        const packet = event.data;
+        if (event.source !== iframe.contentWindow || event.origin !== origin ||
+            packet?.type !== "dv-arcade" || packet.v !== 1 || packet.kind !== "controls" ||
+            packet.y !== 1 || packet.buttons !== 2) return;
+        const actual = window.__roomArcade();
+        if (actual.y !== 1 || actual.buttons !== 2) return;
+        window.__cabinetFixture.held = true;
+        if (packet.fixtureFinal === true) window.__cabinetFixture.finalHeld = true;
+      });
+    });
     await hold.tap();
-    // A slow runner must still observe held input before testing the watchdog.
-    await page.waitForFunction(() => window.__roomArcade().y === 1 && window.__roomArcade().buttons === 2);
+    await page.waitForFunction(() => window.__cabinetFixture.held);
+    // The fixture drops the release; one final held packet identifies the
+    // transition under test without ever sending a neutral packet.
     await hold.dispatchEvent("fixture:lose-release");
+    await page.waitForFunction(() => window.__cabinetFixture.finalHeld);
     await page.waitForFunction(() => window.__roomArcade().y === 0 && window.__roomArcade().buttons === 0);
     const actions = page.locator('[data-room-panel="arcade"] [data-cabinet-connected="true"] [data-play-button]');
     await actions.last().waitFor();

@@ -69,7 +69,7 @@ export function About() {
                 label="Currently"
                 value={
                   <>
-                    Integration QA at{"\ "}
+                    AI Ops Specialist at{"\ "}
                     <a
                       href="https://zota.com/"
                       target="_blank"
@@ -78,7 +78,7 @@ export function About() {
                     >
                       Zota
                     </a>{"\ "}
-                    , since Jan 2025
+                    {" "}(with Zota since Jan 2025)
                   </>
                 }
               />

@@ -9,15 +9,28 @@ mkdirSync(OUT, { recursive: true });
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+export function closeOnAbort(browser, signal) {
+  let closing;
+  const close = () => {
+    signal?.removeEventListener("abort", abort);
+    return closing ??= browser.close();
+  };
+  const abort = () => { void close().catch(() => {}); };
+  signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) abort();
+  return close;
+}
+
 /** Launch installed Chrome with GPU enabled (headless). */
-export async function launch({ width = 1440, height = 900, mobile = false, touch = mobile, reducedMotion = "no-preference", init, consent = "denied", browserName = "chromium" } = {}) {
+export async function launch({ signal, linuxAngle = "swiftshader", width = 1440, height = 900, mobile = false, touch = mobile, reducedMotion = "no-preference", init, consent = "denied", browserName = "chromium" } = {}) {
   const browser = await (browserName === "webkit" ? webkit : chromium).launch(browserName === "webkit" ? { headless: true } : {
     channel: process.env.E2E_CHANNEL ?? "chrome",
     headless: process.env.E2E_HEADED ? false : true,
     // SwiftShader keeps WebGL available on GPU-less CI runners.
     // E2E_GL=swiftshader reproduces a GPU-less CI runner on a machine with a GPU.
-    args: ["--enable-gpu", "--ignore-gpu-blocklist", `--use-angle=${process.env.E2E_GL ?? "d3d11"}`, "--enable-unsafe-swiftshader"],
+    args: ["--enable-gpu", "--ignore-gpu-blocklist", `--use-angle=${process.env.E2E_GL ?? (process.platform === "linux" ? linuxAngle : "d3d11")}`, "--enable-unsafe-swiftshader"],
   });
+  const close = closeOnAbort(browser, signal);
   const context = await browser.newContext({
     viewport: { width, height },
     deviceScaleFactor: mobile ? 3 : 1,
@@ -46,7 +59,7 @@ export async function launch({ width = 1440, height = 900, mobile = false, touch
     if (m.type() === "error" || m.type() === "warning") logs.push(`${m.type()}: ${m.text()}`);
   });
   page.on("pageerror", (e) => logs.push(`pageerror: ${e.message}`));
-  return { browser, context, page, logs };
+  return { browser, context, page, logs, close };
 }
 
 /** Errors other than the blocked third-party requests above. */

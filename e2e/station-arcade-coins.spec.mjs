@@ -237,8 +237,10 @@ for (const browserName of ["chromium", "webkit"]) {
   });
 }
 
+// Keep the previously verified Chromium path for these two resize gestures.
+// Explicit SwiftShader on CI can leave the cabinet projected below the new viewport.
 test("mobile: cabinet face tap and swipe reveal hidden coin deck without activating it", { timeout: 300000 }, async () => {
-  const { browser, page, logs } = await launch({ mobile: true, width: 390, height: 844, reducedMotion: "reduce" });
+  const { browser, page, logs } = await launch({ mobile: true, width: 390, height: 844, reducedMotion: "reduce", linuxAngle: "d3d11" });
   try {
     await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
     await page.waitForSelector('[data-room][data-ready="true"][data-settled="true"]');
@@ -303,7 +305,7 @@ test("mobile: cabinet face tap and swipe reveal hidden coin deck without activat
 
 for (const browserName of ["chromium", "webkit"]) {
   test(browserName + ": desktop arcade changes decks by click, wheel and mouse drag", { timeout: 300000 }, async () => {
-    const { browser, page, logs } = await launch({ browserName, width: 1366, height: 768, reducedMotion: "reduce" });
+    const { browser, page, logs } = await launch({ browserName, width: 1366, height: 768, reducedMotion: "reduce", linuxAngle: "d3d11" });
     try {
       await page.goto(BASE + "/?mode=explore", { waitUntil: "domcontentloaded" });
       const room = page.locator("[data-room][data-ready=true][data-settled=true]");

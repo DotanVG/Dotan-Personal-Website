@@ -192,12 +192,28 @@ for (const reducedMotion of ["no-preference", "reduce"]) {
           type, timestamp: touchStart + ms / 1000,
           touchPoints: type === "touchEnd" ? [] : [{ id: 1, x: tx + offset, y: ty, radiusX: 8, radiusY: 8, force: 1 }],
         });
+        // Record the brief reversal in the browser; a later host read may arrive
+        // after inertia has already restored the usual direction.
+        await page.evaluate(() => {
+          let previous;
+          const deadline = performance.now() + 30000;
+          const observeReverse = (now) => {
+            const current = window.__roomDiscoMotion();
+            if (previous?.velocity < -0.2 && current?.velocity < 0 && current.angle < previous.angle) {
+              window.__discoReverseSample = { velocity: current.velocity, angle: current.angle - previous.angle };
+              return;
+            }
+            previous = current;
+            if (now < deadline) requestAnimationFrame(observeReverse);
+          };
+          requestAnimationFrame(observeReverse);
+        });
         await touch("touchStart", 0, 0);
         await touch("touchMove", -16, 18);
         await touch("touchMove", -42, 37);
         await touch("touchEnd", -42, 52);
-        await page.waitForFunction(() => window.__roomDiscoMotion()?.velocity < -0.2);
-        const reverse = await sample();
+        const observation = await page.waitForFunction(() => window.__discoReverseSample);
+        const reverse = await observation.jsonValue();
         assert.ok(reverse.velocity < 0 && reverse.angle < 0, "an opposite touch flick reverses the ball briefly");
       } else {
         const before = await motion();
