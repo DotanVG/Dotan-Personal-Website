@@ -98,7 +98,18 @@ test("keyboard: arrows and Tab visit stations, Enter opens, Esc steps back; game
 test("keyboard: physical whiteboard entries open, focus and return to overview", { timeout: 240000 }, async (t) => {
   const started = performance.now();
   const stamp = (phase) => { console.log(`[e2e-timing room-whiteboard-keyboard] +${Math.round(performance.now() - started)}ms ${phase}`); };
-  const { close, page, logs } = await launch({ width: 1280, height: 800, signal: t.signal });
+  const { close, page, logs } = await launch({ width: 1280, height: 800, signal: t.signal, init: () => {
+    const original = CanvasRenderingContext2D.prototype.fillText;
+    window.boardFrontDraws = [];
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...args) {
+      if (this.canvas.width === 1200 && this.canvas.height === 686 && this.textAlign === "start") {
+        const m = this.measureText(text);
+        window.boardFrontDraws.push({ text, x, y, left: x - m.actualBoundingBoxLeft, right: x + m.actualBoundingBoxRight,
+          top: y - m.actualBoundingBoxAscent, bottom: y + m.actualBoundingBoxDescent });
+      }
+      return original.call(this, text, x, y, ...args);
+    };
+  } });
   try {
     await openRoom(page);
     assert.equal(await attr(page, "station"), "overview");
@@ -112,6 +123,34 @@ test("keyboard: physical whiteboard entries open, focus and return to overview",
     const surface = board.locator('[data-whiteboard-surface="physical"]');
     const timeline = board.getByLabel("Career timeline", { exact: true });
     await timeline.waitFor({ state: "visible" });
+    assert.equal(await surface.getAttribute("data-whiteboard-face"), "front");
+    const draws = await page.evaluate(() => window.boardFrontDraws);
+    const columns = [
+      [50, [
+        ["Zota", "AI Ops Specialist", "2026 - Present"],
+        ["Zota", "Integration QA Specialist", "2025 - 2026"],
+        ["Ness Technologies", "SAP Implementation & Training Specialist", "2024 - 2025"],
+        ["Kanomi", "Software Full-Stack Developer", "2022 - 2024"],
+        ["Electra Megason", "Low-Voltage Systems - Field Technician", "2019 - 2020"],
+      ]],
+      [640, [
+        ["Nitzanim Program", null, "2024"],
+        ["HackerU Pro", null, "2022"],
+        ["ORT College, Rehovot", "Electronics & Computers Practical Engineer", "2012 - 2014"],
+        ["Military boarding school, Acre", "Bagrut & Technological Bagrut", "2009 - 2012"],
+      ]],
+    ];
+    for (const [x, rows] of columns) rows.forEach(([name, detail, dates], i) => {
+      const top = 108 + i * 116;
+      const expected = [`• ${name}`, detail, dates].filter(Boolean);
+      const row = draws.filter(draw => draw.x >= x && draw.x < x + 520 && draw.y >= top && draw.y < top + 102);
+      const unique = [...new Map(row.map(draw => [`${draw.text}:${draw.x}:${draw.y}`, draw])).values()].sort((a, b) => a.y - b.y);
+      assert.deepEqual(unique.map(draw => draw.text), expected, `physical front row: ${name}`);
+      for (const [j, draw] of unique.entries()) {
+        assert.ok(draw.left >= x + 2 && draw.right <= x + 518 && draw.top >= (j ? unique[j - 1].bottom + 2 : top + 1) && draw.bottom <= top + 101,
+          `front board text fits without overlap: ${JSON.stringify(draw)}`);
+      }
+    });
     const stations = timeline.getByRole("button");
     // The words are drawn on the physical front face, but each row remains a named action.
     for (const name of ["Zota (2026 - Present) AI Ops Specialist", "Zota (2025 - 2026) Integration QA Specialist"]) {

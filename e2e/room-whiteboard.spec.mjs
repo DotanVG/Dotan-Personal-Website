@@ -101,6 +101,7 @@ test("whiteboard marker stays visible while drawing, keeps three ink colors, and
     await whiteboard.click();
     await ink.waitFor();
     assert.equal(await strokes.count(), 0);
+    assert.equal(await page.locator("[data-board-dock-frame], [data-board-return-cue]").count(), 0);
     phase("Reset cleared ink");
     assert.deepEqual(realErrors(logs), []);
   } finally {
@@ -426,7 +427,7 @@ test("mouse drags and wheel turn the same physical board; a normal entry click s
   }
 });
 
-test("native touch turns the board both ways and the brief marker cue points to its stationary slot", { timeout: 240000 }, async (context) => {
+test("native touch turns the board both ways and the marker cue stays at its stationary slot", { timeout: 240000 }, async (context) => {
   const { close, page, logs } = await launch({ signal: context.signal, width: 390, height: 844, mobile: true, reducedMotion: "reduce" });
   try {
     await openRoom(page);
@@ -457,8 +458,8 @@ test("native touch turns the board both ways and the brief marker cue points to 
     await gesture(22, top, Math.max(top + 85, bottom));
     assert.equal(await page.locator("[data-board-stroke]").count(), 1, "with a marker held the same gesture writes instead of turning");
     await waitForBoardFace(page, "front");
-    await cue.waitFor({ state: "detached" });
-    assert.ok(await blue.locator("[data-board-return-slot]").isVisible(), "a quiet return outline stays until the marker is parked");
+    await sleep(1900);
+    assert.ok(await cue.isVisible(), "the return glow stays past the old timeout while the marker is held");
     assert.deepEqual(await blue.boundingBox(), trayPosition);
     await blue.tap();
     assert.equal(await blue.getAttribute("aria-pressed"), "false");
@@ -680,7 +681,7 @@ test("career cue works on keyboard and stationary touch, not during swipe or whe
 });
 
 for (const mobile of [false, true]) test(`real shelf eraser removes only user ink (${mobile?"touch":"mouse"})`, {timeout: 130000}, async (context) => {
-  const {page,close,logs}=await launch({ signal: context.signal, width:mobile?390:1280,height:mobile?844:800,mobile,reducedMotion:"reduce"});
+  const {page,close,logs}=await launch({ signal: context.signal, width:mobile?390:1280,height:mobile?844:800,mobile,reducedMotion:mobile?"reduce":"no-preference"});
   try {
     await openRoom(page);
     const station=page.getByRole("button",{name:/^Whiteboard:/});
@@ -691,13 +692,18 @@ for (const mobile of [false, true]) test(`real shelf eraser removes only user in
     const ink=page.locator("[data-board-stroke]");
     const hit=async target=>mobile?target.tap():target.click();
     const frames=page.locator("[data-board-dock-frame]");
-    await frames.first().waitFor({state:"visible"});
-    assert.equal(await frames.count(), 4);
-    assert.deepEqual(await frames.first().evaluate(el => {
-      const {borderTopWidth, borderTopStyle, animationName} = getComputedStyle(el);
-      return [borderTopWidth, borderTopStyle, animationName];
-    }), ["2px", "dashed", "none"], "reduced motion keeps the dashed frame static");
+    const cues=page.locator("[data-board-return-cue]");
+    const pressed=page.locator('[data-board-fixed-tray] button[aria-pressed="true"]');
+    const assertIdleTray = async () => {
+      assert.equal(await frames.count(), 0);
+      assert.equal(await cues.count(), 0);
+      assert.equal(await pressed.count(), 0);
+    };
+    await assertIdleTray();
     await hit(mark);
+    assert.equal(await frames.count(), 4);
+    assert.deepEqual(await frames.evaluateAll(nodes => nodes.map(el => getComputedStyle(el).borderTopStyle)), Array(4).fill("dashed"));
+    assert.ok(await mark.locator("[data-board-return-cue]").isVisible());
     assert.equal(await mark.locator("[data-board-return-slot]").count(), 1);
     const r=await board.boundingBox(); assert.ok(r);
     const a=[Math.round(r.x+r.width*.37),Math.round(r.y+r.height*.51)];
@@ -709,21 +715,35 @@ for (const mobile of [false, true]) test(`real shelf eraser removes only user in
     await draw();assert.equal(await ink.count(),1);
     await hit(eraser);assert.equal(await eraser.getAttribute("aria-pressed"),"true");
     assert.equal(await eraser.getAttribute("data-eraser-tray"),"empty");
+    assert.equal(await pressed.count(), 1);
+    assert.equal(await frames.count(), 4);
     assert.equal(await page.locator("[data-board-return-slot]").count(), 1);
+    assert.equal(await cues.count(), 1);
+    assert.ok(await eraser.locator("[data-board-return-cue]").isVisible());
     const returnSlot=eraser.locator("[data-board-return-slot]");
     assert.ok(await returnSlot.isVisible());
-    assert.equal(await returnSlot.evaluate(el => getComputedStyle(el).animationName), "none");
+    assert.ok(await frames.evaluateAll((nodes, reduced) => nodes.every(el => {
+      const { animationName, animationIterationCount } = getComputedStyle(el);
+      return !reduced && el.hasAttribute("data-board-return-slot")
+        ? animationName.includes("dock-return") && animationIterationCount === "infinite"
+        : animationName === "none";
+    }), mobile), "only the return slot pulses, and it stays static with reduced motion");
+    if (!mobile) {
+      await page.emulateMedia({ forcedColors: "active" });
+      assert.equal(await cues.evaluate(el => getComputedStyle(el).outlineStyle), "solid");
+      await page.emulateMedia({ forcedColors: "none" });
+    }
     await draw();
     await ink.waitFor({state:"detached"});
     await hit(eraser);assert.equal(await eraser.getAttribute("data-eraser-tray"),"holding");
-    assert.equal(await returnSlot.count(),0);
+    await assertIdleTray();
     if (!mobile) {
       await eraser.focus();
       await page.keyboard.press("Enter");
       assert.ok(await returnSlot.isVisible());
       assert.equal(await eraser.evaluate(el => el === document.activeElement), true);
       await page.keyboard.press("Enter");
-      assert.equal(await returnSlot.count(),0);
+      await assertIdleTray();
     }
     assert.ok(await board.getByRole("button").first().isEnabled());
     assert.deepEqual(realErrors(logs),[]);
