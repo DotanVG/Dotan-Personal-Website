@@ -18,6 +18,7 @@ import { Room, type Fonts } from "./Room";
 import { alignScreenAperture, rectQuad, ScreenAperture, ScreenDepthInput, transformedQuad } from "./ScreenDepth";
 import type { Game } from "./games";
 import { LAMPS } from "./layout";
+import { basketballPickupEvents } from "./basketballPickupEvents";
 import { initialTravel, roomTravel } from "./room-travel";
 import { RoomGlass, RoomGlassFollow } from "./RoomGlass";
 import { RoomAttentionSweep } from "./RoomAttentionSweep";
@@ -1187,6 +1188,7 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
           // preserveDrawingBuffer: the liquid glass controls read this canvas (RoomGlass) on their own frames.
           gl={{ antialias: quality !== "minimal", powerPreference: "high-performance", stencil: false, preserveDrawingBuffer: true }}
           camera={{ fov: FOV, near: 0.05, far: 40, position: [0, 2, 4] }}
+          events={basketballPickupEvents}
           data-room-canvas
           // The room owns overview gestures; an open station leaves native page pinch alone.
           style={{ touchAction: station === null ? "none" : "pinch-zoom", pointerEvents: depthInputActive || lower ? "none" : "auto" }}
