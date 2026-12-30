@@ -11,6 +11,7 @@ const DESK_Y = 0.7725;
 const MUG_HOME_X = -0.29;
 const MUG_HOME_Z = -2.52;
 export const MUG_BODY = { top: 0.042, bottom: 0.038, height: 0.1 };
+export const MUG_LINER = { top: 0.0408, bottom: 0.0392, height: 0.02, centerY: 0.04 };
 const MUG_RADIUS = MUG_BODY.height / 2;
 export const MUG_HANDLE = { center: [0.05, 0, 0] as V3, radius: 0.027, tube: 0.006, halfSweep: 2.15 };
 export const MUG_COASTER = {
