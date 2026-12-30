@@ -2,7 +2,7 @@
 
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Caveat } from "next/font/google";
+import "@/app/room-font.css";
 import * as THREE from "three";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
@@ -35,7 +35,7 @@ import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifec
 import { cancelPointerClaim, pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
 import { frameUrl, roomCabinetActions, roomCabinetWireButtons, roomPlayerUrl } from "@/content/room-embed";
 
-const hand = Caveat({ subsets: ["latin"], weight: ["500", "700"], display: "swap" });
+const handFontFamily = "Caveat, Caveat Fallback";
 
 // Station panels load on their own (and are warmed once the room is up): the first frame
 // of the room does not wait for the GitHub snapshot, the career copy or the players.
@@ -79,7 +79,7 @@ function cleanUrl() {
 async function loadFonts(): Promise<Fonts> {
   const css = getComputedStyle(document.documentElement);
   const fonts = {
-    hand: hand.style.fontFamily,
+    hand: handFontFamily,
     sans: css.getPropertyValue("--font-sans").trim() || "system-ui, sans-serif",
     mono: css.getPropertyValue("--font-mono").trim() || "monospace",
   };
