@@ -19,6 +19,7 @@
 - [Education](https://dotanv.vercel.app/#education)
 - [Contact](https://dotanv.vercel.app/#contact)
 - [Explore mode](https://dotanv.vercel.app/?mode=explore): 3D room version of the same portfolio.
+- [Man Cave guide](https://dotanv.vercel.app/man-cave): stations, room controls and spoiler-light hints, readable without JavaScript.
 - [Full text](https://dotanv.vercel.app/llms-full.txt): the whole portfolio as plain text.
 
 ## Browser games
