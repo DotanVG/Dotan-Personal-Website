@@ -114,7 +114,8 @@ test("the bubble stays locked to Mini Dotan through scroll", { timeout: 180000 }
   }
 });
 
-// Records every animation frame for 500ms once the bubble is open.
+// Record from the first visible frame for at least 500ms and seek nine samples.
+// Under slow CI rendering, allow extra frames without accepting insufficient coverage.
 function bubbleTravel() {
   return new Promise((resolve) => {
     const samples = [];
@@ -134,7 +135,8 @@ function bubbleTravel() {
         }
       }
       if (box && box.height > 1) samples.push(box.x, box.y);
-      if (performance.now() - start < 500) requestAnimationFrame(tick);
+      const elapsed = performance.now() - start;
+      if (elapsed < 500 || (samples.length < 18 && elapsed < 2000)) requestAnimationFrame(tick);
       else {
         let max = 0;
         for (let i = 2; i < samples.length; i += 2) {
@@ -153,37 +155,7 @@ test("the first placement does not ease the bubble in", { timeout: 480000 }, asy
     width: 390,
     height: 844,
     consent: "prompt",
-    init: () => {
-      window.__bubbleTravel = new Promise((resolve) => {
-        const samples = [];
-        let start = 0;
-        const deadline = performance.now() + 8000;
-        const tick = () => {
-          const bubble = document.querySelector("[data-mini-dotan] [role=dialog]");
-          const box = bubble && !bubble.closest("[data-closed]") ? bubble.getBoundingClientRect() : null;
-          if (!start) {
-            if (box && box.height > 1 && box.width > 1) start = performance.now();
-            else if (performance.now() < deadline) {
-              requestAnimationFrame(tick);
-              return;
-            } else {
-              resolve({ max: -1, frames: 0 });
-              return;
-            }
-          }
-          if (box && box.height > 1) samples.push(box.x, box.y);
-          if (performance.now() - start < 500) requestAnimationFrame(tick);
-          else {
-            let max = 0;
-            for (let i = 2; i < samples.length; i += 2) {
-              max = Math.max(max, Math.hypot(samples[i] - samples[i - 2], samples[i + 1] - samples[i - 1]));
-            }
-            resolve({ max, frames: samples.length / 2 });
-          }
-        };
-        requestAnimationFrame(tick);
-      });
-    },
+    init: `window.__bubbleTravel = (${bubbleTravel.toString()})();`,
   });
   try {
     for (const [width, height] of viewports) {
