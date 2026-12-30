@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "rea
 import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { blockRestingProp, body, dragSupportHeight, nudge, ROOM, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type RestingPropSources, type Rope, type V3 } from "./physics";
-import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, MUG_COASTER, MUG_BODY, MUG_HANDLE, PROPS, type PropDef } from "./layout";
+import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, MUG_COASTER, MUG_BODY, MUG_HANDLE, MUG_LINER, PROPS, type PropDef } from "./layout";
 import { ARCADE, SURFACES, WHITEBOARD, deskRimPose, type StationId } from "./stations";
 import { claimPointer, clickSuppressed, releaseClaim, suppressClick, useRoom } from "./roomStore";
 import { glowSprite } from "./textures";
@@ -487,6 +487,7 @@ export function usePropMats() {
     ballMap.colorSpace = THREE.SRGBColorSpace;
     return {
       ceramic: new THREE.MeshStandardMaterial({ color: "#e9e3d8", roughness: 0.45 }),
+      ceramicInside: new THREE.MeshStandardMaterial({ color: "#e9e3d8", roughness: 0.45, side: THREE.BackSide }),
       coffee: new THREE.MeshStandardMaterial({ color: "#2b160b", roughness: 0.2 }),
       can: new THREE.MeshStandardMaterial({ color: "#159d93", roughness: 0.3, metalness: 0.6 }),
       alu: new THREE.MeshStandardMaterial({ color: "#c9ccd1", roughness: 0.3, metalness: 1 }),
@@ -633,6 +634,10 @@ function PropMesh({ kind, m, reduced }: { kind: PropDef["kind"]; m: PropMats; re
         <group>
           <mesh material={m.ceramic} castShadow>
             <cylinderGeometry args={[MUG_BODY.top, MUG_BODY.bottom, MUG_BODY.height, 32, 1, true]} />
+          </mesh>
+          {/* The inset face runs from the rounded lip to just below the coffee surface. */}
+          <mesh name="mug-ceramic-liner" position-y={MUG_LINER.centerY} material={m.ceramicInside} raycast={() => null}>
+            <cylinderGeometry args={[MUG_LINER.top, MUG_LINER.bottom, MUG_LINER.height, 32, 1, true]} />
           </mesh>
           <mesh position-y={0.05} rotation-x={-Math.PI / 2} material={m.ceramic}>
             <torusGeometry args={[0.0408, 0.0018, 8, 32]} />
