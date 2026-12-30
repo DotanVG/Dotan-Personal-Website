@@ -2,6 +2,7 @@ import { aiProjects } from "@/content/ai-projects";
 import { education } from "@/content/education";
 import { experience } from "@/content/experience";
 import { roomProjects, selectedProjects } from "@/content/selected-projects";
+import { roomGuide } from "@/content/room-guide";
 import { lastContentChange, site } from "@/content/site";
 
 const years = (start: string, end: string) => (start === end ? start : `${start}–${end}`);
@@ -61,6 +62,15 @@ export function llmsFull(): string {
     );
   }
   lines.push(
+    "## Man Cave room guide",
+    "",
+    `- Text guide: ${new URL(roomGuide.path, site.url).href}`,
+    ...roomGuide.stations.map(({ name, description }) => `- ${name}: ${description}`),
+    ...roomGuide.controls.map(({ name, text }) => `- ${name}: ${text}`),
+    "",
+    "Spoiler-light hints:",
+    ...roomGuide.hints.map((hint) => `- ${hint}`),
+    "",
     "## Links",
     "",
     `- Portfolio: ${site.url}`,

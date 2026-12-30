@@ -6,10 +6,10 @@ import { aiProjects } from "../content/ai-projects";
 import { lastContentChange, profileJsonLd, site } from "../content/site";
 import { selectedProjects } from "../content/selected-projects";
 
-test("sitemap contains only the canonical root with a stable content date", () => {
+test("sitemap contains the canonical home and room guide with a stable content date", () => {
   assert.match(lastContentChange, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(lastContentChange <= new Date().toISOString().slice(0, 10));
-  assert.deepEqual(sitemap(), [{ url: site.url, lastModified: lastContentChange }]);
+  assert.deepEqual(sitemap(), [site.url, new URL("/man-cave", site.url).href].map((url) => ({ url, lastModified: lastContentChange })));
 });
 
 test("profile graph links the page to a stable person ID and absolute portrait", () => {
