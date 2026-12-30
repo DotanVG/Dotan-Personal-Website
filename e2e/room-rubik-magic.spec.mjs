@@ -37,6 +37,16 @@ test("a real room cube pickup swirl solves it once, launches confetti and lets i
     // listener. Spin and trail must be visible before the magic animation can produce either.
     await page.evaluate(()=>{
       const seen=window.__rubikMotionSeen={velocity:0,trail:0,pull:0,frames:0,moves:0,samples:0};
+      let recordWarmFrame;
+      const warmFrame = new Promise(resolve => { recordWarmFrame = resolve; });
+      window.__waitForRubikWarmFrame = timeout => new Promise(resolve => {
+        const deadline = performance.now() + timeout;
+        const timer = setTimeout(() => resolve(false), timeout);
+        warmFrame.then(observedAt => {
+          clearTimeout(timer);
+          resolve(observedAt <= deadline);
+        });
+      });
       window.addEventListener("pointermove",e=>{
         if(e.buttons&1){
           seen.moves++;
@@ -51,6 +61,8 @@ test("a real room cube pickup swirl solves it once, launches confetti and lets i
           if(state==="idle" && !seen.pull){
             seen.velocity=Math.max(seen.velocity,Math.abs(current.velocity));
             seen.trail=Math.max(seen.trail,current.trail);
+            // Wake the test from the same frame that recorded the proof.
+            if (seen.velocity > 0.5 && seen.trail > 0) recordWarmFrame(performance.now());
           }
           seen.pull=Math.max(seen.pull,current.pull);
         }
@@ -61,9 +73,8 @@ test("a real room cube pickup swirl solves it once, launches confetti and lets i
     await page.mouse.move(x,y); await page.mouse.down();
     const path=ring(x,y,45,40);
     await moveHeldMouse(cdp,path.slice(0,17));
-    try {
-      await page.waitForFunction(()=>window.__rubikMotionSeen.velocity>0.5&&window.__rubikMotionSeen.trail>0,undefined,{timeout:3500});
-    } catch {
+    const warm = await page.evaluate(() => window.__waitForRubikWarmFrame(3500));
+    if (!warm) {
       assert.fail("Held cube never rendered spin and warm trail: "+JSON.stringify(await page.evaluate(()=>window.__rubikMotionSeen)));
     }
     await shot(page,"rubik-room-warm-trail");
