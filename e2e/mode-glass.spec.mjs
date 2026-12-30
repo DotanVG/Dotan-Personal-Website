@@ -1,3 +1,4 @@
+import { observeNavigation } from "./navigation-diagnostic.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BASE, launch, realErrors, touchSession } from "./lib.mjs";
@@ -102,8 +103,22 @@ for (const browserName of ["webkit", "chromium"]) {
       context.diagnostic(`Explore navigation started after ${navigationMs}ms (browser clock)`);
       assert.ok(Number.isFinite(navigationMs) && navigationMs >= 0 && navigationMs < 2000,
         `the intro must start navigation within two seconds (measured ${navigationMs}ms)`);
-      await group.getByRole("button", { name: /^clean$/i }).tap({ timeout: 25000 });
-      await page.waitForURL((url) => !url.searchParams.has("mode"));
+      let phase = "explore-ready";
+      try {
+        // Navigation commits before hydration and the first room frame.
+        // The startup overlay intentionally blocks taps until the room is ready.
+        await page.locator('[data-room][data-ready="true"][data-settled="true"]').waitFor({ timeout: 45000 });
+        await page.locator("[data-room-loading]").waitFor({ state: "hidden", timeout: 3000 });
+        assert.equal(await group.getByRole("button", { name: "Explore" }).getAttribute("aria-pressed"), "true");
+        phase = "clean-tap";
+        await group.getByRole("button", { name: /^clean$/i }).tap({ timeout: 25000 });
+        phase = "clean-navigation";
+        await page.waitForURL((url) => !url.searchParams.has("mode"));
+        await group.getByRole("button", { name: /^clean$/i, pressed: true }).waitFor();
+      } catch (error) {
+        const mode = new URL(page.url()).searchParams.get("mode") === "explore" ? "explore" : "clean";
+        throw new Error(`Mode return failed in ${phase} (document mode: ${mode})`, { cause: error });
+      }
     } finally { await browser.close(); }
   });
 }
@@ -203,7 +218,7 @@ test("desktop hover keeps the released Explore lens on the selected side", async
     assert.ok(await framesReady, "did not observe four live departure frames");
     assert.ok(samples.every(({hovered, x, width}) => hovered && x >= width - 1),
       JSON.stringify(samples));
-    await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+    await observeNavigation(page, BASE, "desktop-explore-hover", () => page.waitForURL((url) => url.searchParams.get("mode") === "explore"), "explore");
     await group.getByRole("button", { name: /^clean$/i }).click({ timeout: 25000 });
     await page.waitForURL((url) => !url.searchParams.has("mode"));
   } finally { await browser.close(); }
@@ -524,7 +539,7 @@ for (const { width, height, mobile } of [
         }
       }
       stamp("clean:navigate");
-      await page.goto(BASE);
+      if (width === 1280 && height === 800) await observeNavigation(page, BASE, "desktop-shared-header", () => page.goto(BASE)); else await page.goto(BASE);
       await group().waitFor();
       const theme = page.getByRole("switch", { name: "Dark mode" });
       const previousTheme = await theme.getAttribute("aria-checked");

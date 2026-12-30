@@ -2,7 +2,7 @@
 
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Caveat } from "next/font/google";
+import "@/app/room-font.css";
 import * as THREE from "three";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
@@ -18,6 +18,7 @@ import { Room, type Fonts } from "./Room";
 import { alignScreenAperture, rectQuad, ScreenAperture, ScreenDepthInput, transformedQuad } from "./ScreenDepth";
 import type { Game } from "./games";
 import { LAMPS } from "./layout";
+import { basketballPickupEvents } from "./basketballPickupEvents";
 import { initialTravel, roomTravel } from "./room-travel";
 import { RoomGlass, RoomGlassFollow } from "./RoomGlass";
 import { RoomAttentionSweep } from "./RoomAttentionSweep";
@@ -35,7 +36,7 @@ import { createArcadeLifecycle, supportsOffscreenLifecycle } from "./arcadeLifec
 import { cancelPointerClaim, pointerClaimed, suppressClick, useRoom, useRoomChanged } from "./roomStore";
 import { frameUrl, roomCabinetActions, roomCabinetWireButtons, roomPlayerUrl } from "@/content/room-embed";
 
-const hand = Caveat({ subsets: ["latin"], weight: ["500", "700"], display: "swap" });
+const handFontFamily = "Caveat, Caveat Fallback";
 
 // Station panels load on their own (and are warmed once the room is up): the first frame
 // of the room does not wait for the GitHub snapshot, the career copy or the players.
@@ -79,7 +80,7 @@ function cleanUrl() {
 async function loadFonts(): Promise<Fonts> {
   const css = getComputedStyle(document.documentElement);
   const fonts = {
-    hand: hand.style.fontFamily,
+    hand: handFontFamily,
     sans: css.getPropertyValue("--font-sans").trim() || "system-ui, sans-serif",
     mono: css.getPropertyValue("--font-mono").trim() || "monospace",
   };
@@ -1187,6 +1188,7 @@ function RoomExperience({ fonts, inception }: { fonts: Fonts; inception: boolean
           // preserveDrawingBuffer: the liquid glass controls read this canvas (RoomGlass) on their own frames.
           gl={{ antialias: quality !== "minimal", powerPreference: "high-performance", stencil: false, preserveDrawingBuffer: true }}
           camera={{ fov: FOV, near: 0.05, far: 40, position: [0, 2, 4] }}
+          events={basketballPickupEvents}
           data-room-canvas
           // The room owns overview gestures; an open station leaves native page pinch alone.
           style={{ touchAction: station === null ? "none" : "pinch-zoom", pointerEvents: depthInputActive || lower ? "none" : "auto" }}

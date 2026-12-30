@@ -234,6 +234,81 @@ test("lamps: a swing never tears; a strong held pull does, and reset hangs the l
   }
 });
 
+function installBallDragObservation() {
+  const snapshot = () => ({
+    ball: window.__roomScreenOf?.("ball") ?? null,
+    lamp: window.__roomScreenOf?.("lamp-left") ?? null,
+    dragging: document.querySelector("[data-room]")?.hasAttribute("data-room-dragging") ?? false,
+  });
+  const initial = snapshot();
+  const samples = [];
+  const types = ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"];
+  const observe = (event) => {
+    if (samples.length >= 24) return;
+    samples.push({ type: event.type, pointerId: event.pointerId,
+      x: event.clientX, y: event.clientY, buttons: event.buttons,
+      target: event.target?.tagName ?? null, t: Math.round(performance.now()), ...snapshot() });
+  };
+  for (const type of types) window.addEventListener(type, observe, { capture: true, passive: true });
+  window.__e2eBallDragObservation = { snapshot, initial, samples };
+}
+
+async function reportBallDragTimeout(page, original, expectedX) {
+  if (original?.name !== "TimeoutError") return;
+  let timer;
+  try {
+    const report = await Promise.race([
+      page.evaluate(() => {
+        const probe = window.__e2eBallDragObservation;
+        return probe ? { initial: probe.initial, samples: probe.samples, final: probe.snapshot() } : null;
+      }),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), 750); }),
+    ]);
+    console.error("[lamp-ball-diagnostic]", JSON.stringify({ expectedX, report }));
+  } catch {
+    // Diagnostics must not mask the original timeout.
+  } finally { clearTimeout(timer); }
+}
+
+
+for (const mobile of [false, true]) {
+  test(`basketball pickup accepts a near miss with ${mobile ? "touch" : "mouse"}`, { timeout: 120000 }, async () => {
+    const { browser, page } = await launch({ width: mobile ? 390 : 1280, height: mobile ? 844 : 800, mobile, reducedMotion: "reduce" });
+    try {
+      await openRoom(page);
+      const [x, y] = await at(page, "ball");
+      const canvas = page.locator("[data-room-canvas] canvas");
+      const cursor = () => canvas.evaluate((el) => el.style.cursor);
+      await page.mouse.move(x, y);
+      await page.waitForFunction(() => document.querySelector("[data-room-canvas] canvas").style.cursor === "grab");
+      // Spot the edge of the actual mesh by its hover target, not a hard-coded resolution.
+      let missY = y;
+      for (let offset = 2; offset <= 60; offset += 2) {
+        await page.mouse.move(x, y - offset);
+        if (await cursor() === "") { missY = y - offset - (mobile ? 6 : 1); break; }
+      }
+      assert.ok(missY < y);
+      await page.mouse.move(x, missY);
+      assert.equal(await cursor(), "", "press starts beyond the ordinary hit target");
+      const touch = mobile ? await touchSession(page) : null;
+      if (touch) await touch.down(1, x, missY);
+      else await page.mouse.down();
+      try {
+        for (let i = 1; i <= 6; i++) {
+          if (touch) await touch.move(1, x + 8 * i, missY - 4 * i);
+          else await page.mouse.move(x + 8 * i, missY - 4 * i);
+          await sleep(35);
+        }
+        await page.waitForSelector('[data-room][data-room-dragging="true"]', { timeout: 6000 });
+        await page.waitForFunction((originX) => window.__roomScreenOf("ball")?.[0] > originX + 20, x, { timeout: 6000 });
+      } finally {
+        if (touch) await touch.up(1);
+        else await page.mouse.up();
+      }
+      assert.equal(await attr(page, "station"), "overview");
+    } finally { await browser.close(); }
+  });
+}
 test("a shattered lamp can be moved without blocking the basketball or breaking Reset", { timeout: 180000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
@@ -256,22 +331,36 @@ test("a shattered lamp can be moved without blocking the basketball or breaking 
     while (!(await stationary()) && Date.now() < deadline) await sleep(80);
     assert.ok(stillSince !== undefined, "the broken lamp settled before the next grab");
     const broken = await at(page, id);
-    await drag(page, broken, [110, 20], { steps: 12, hold: 900 });
-    await page.waitForFunction(([lamp, x]) => window.__roomScreenOf(lamp)?.[0] > x + 55, [id, broken[0]]);
-    assert.ok(dist(ball, await at(page, "ball")) < 3, "dragging the lamp does not move the ball");
+    // Keep the real foreground hit target, but move it away from the ball before aiming at the ball.
+    const away = broken[0] <= ball[0] ? -1 : 1;
+    await drag(page, broken, [110 * away, 20], { steps: 12, hold: 900 });
+    await page.waitForFunction(([lamp, startX, direction]) => {
+      const lampX = window.__roomScreenOf(lamp)?.[0];
+      const ballX = window.__roomScreenOf("ball")?.[0];
+      return Number.isFinite(lampX) && Number.isFinite(ballX) &&
+        (lampX - startX) * direction > 55 && (lampX - ballX) * direction > 55;
+    }, [id, broken[0], away]);
+    const aim = await at(page, "ball");
+    assert.ok(dist(ball, aim) < 3, "dragging the lamp does not move the ball");
     assert.equal(await page.locator('[data-room][data-room-disco="true"]').count(), 0);
     // The grabbed prop follows its target during rendered physics frames.
     // Keep the pointer down until this move is visible, then verify it also after release.
-    await page.mouse.move(...ball);
+    try { await page.evaluate(installBallDragObservation); } catch { /* optional observer */ }
+    await page.mouse.move(...aim);
     await page.mouse.down();
     try {
       for (let i = 1; i <= 8; i++) {
-        await page.mouse.move(ball[0] + (90 * i) / 8, ball[1] + (45 * i) / 8);
+        await page.mouse.move(aim[0] + (90 * i) / 8, aim[1] + (45 * i) / 8);
         await sleep(30);
       }
-      await page.waitForFunction((x) => window.__roomScreenOf("ball")?.[0] > x + 30, ball[0], { timeout: 15000 });
+      try {
+        await page.waitForFunction((x) => window.__roomScreenOf("ball")?.[0] > x + 30, aim[0], { timeout: 15000 });
+      } catch (error) {
+        await reportBallDragTimeout(page, error, aim[0] + 30);
+        throw error;
+      }
     } finally { await page.mouse.up(); }
-    await page.waitForFunction((x) => window.__roomScreenOf("ball")?.[0] > x + 30, ball[0]);
+    await page.waitForFunction((x) => window.__roomScreenOf("ball")?.[0] > x + 30, aim[0]);
     assert.equal(await attr(page, "station"), "overview");
     await reset(page).click();
     await page.waitForSelector('[data-room-reset="hidden"]', { timeout: 15000 });

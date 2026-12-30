@@ -1,29 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Inter_Tight, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { themeBootScript } from "@/lib/theme";
 import { AnalyticsProvider } from "@/components/providers/AnalyticsProvider";
 import { TouchCalloutGuard } from "@/components/providers/TouchCalloutGuard";
 import { lastContentChange, profileJsonLd, site } from "@/content/site";
+import "./site-fonts.css";
 import "./globals.css";
-
-const sans = Inter({
-  subsets: ["latin"],
-  variable: "--font-sans",
-  display: "swap",
-});
-
-const display = Inter_Tight({
-  subsets: ["latin"],
-  variable: "--font-display",
-  display: "swap",
-});
-
-const mono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   metadataBase: new URL(site.url),
@@ -96,7 +78,6 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${sans.variable} ${display.variable} ${mono.variable}`}
     >
       <head>
         <script id="theme-boot" dangerouslySetInnerHTML={{ __html: themeBootScript }} />

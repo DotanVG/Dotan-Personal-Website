@@ -11,7 +11,7 @@ import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboar
 import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, BOARD_SUPPORT, CONTROL_PANEL, DESK_SUPPORT, DESK_DETAILS, deskDetailPosition, LOUNGE, LOUNGE_LEG, POSTERS } from "./layout";
 import { RUG, type RestingPropSources } from "./physics";
 import { DiscoParty } from "./DiscoParty";
-import { GrabProps, LiveLayer, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
+import { GrabProps, LiveLayer, MugCoaster, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
 import { breathe, neonLevel } from "./flicker";
 import { clickSuppressed, useRoom } from "./roomStore";
 import { spotlightStep } from "./spotlight";
@@ -368,6 +368,7 @@ function Desk({ m, events }: { m: Mats; events: Events }) {
         <boxGeometry args={DESK_DETAILS.monitorStem.size} />
       </mesh>
       <RoundedBox args={DESK_DETAILS.monitorFoot.size} radius={0.005} smoothness={2} position={deskDetailPosition(s.center, DESK_DETAILS.monitorFoot.offset)} material={m.alu} castShadow />
+      <MugCoaster />
       {/* Keyboard and mouse (the mug is a grabbable prop) */}
       <RoundedBox args={DESK_DETAILS.keyboard.size} radius={0.006} smoothness={2} position={deskDetailPosition(s.center, DESK_DETAILS.keyboard.offset)} material={m.alu} castShadow />
       <RoundedBox args={DESK_DETAILS.mouse.size} radius={0.009} smoothness={2} position={deskDetailPosition(s.center, DESK_DETAILS.mouse.offset)} material={m.plastic} castShadow />

@@ -8,6 +8,17 @@ export type PropKind = "mug" | "can" | "cube" | "ball" | "controller" | "duck" |
 export type PropDef = { id: string; kind: PropKind; home: V3; r: number; yaw: number; label: string };
 
 const DESK_Y = 0.7725;
+const MUG_HOME_X = -0.29;
+const MUG_HOME_Z = -2.52;
+export const MUG_BODY = { top: 0.042, bottom: 0.038, height: 0.1 };
+export const MUG_LINER = { top: 0.0408, bottom: 0.0392, height: 0.02, centerY: 0.04 };
+const MUG_RADIUS = MUG_BODY.height / 2;
+export const MUG_HANDLE = { center: [0.05, 0, 0] as V3, radius: 0.027, tube: 0.006, halfSweep: 2.15 };
+export const MUG_COASTER = {
+  position: [MUG_HOME_X, DESK_Y, MUG_HOME_Z] as V3,
+  radius: 0.068,
+  height: 0.004,
+};
 export const DESK_SUPPORT = {
   offsets: [-0.86, 0.86],
   z: -2.55,
@@ -33,7 +44,7 @@ export const BOARD_SUPPORT = {
 export const LOUNGE_LEG = { x: 0.38, z: 0.32, y: 0.11, top: 0.02, bottom: 0.014, height: 0.22 };
 
 export const PROPS: PropDef[] = [
-  { id: "mug", kind: "mug", home: [0.87, DESK_Y + 0.05, -2.4], r: 0.05, yaw: 0.6, label: "coffee mug" },
+  { id: "mug", kind: "mug", home: [MUG_HOME_X, DESK_Y + MUG_COASTER.height + MUG_RADIUS, MUG_HOME_Z], r: MUG_RADIUS, yaw: 0, label: "coffee mug" },
   { id: "cube", kind: "cube", home: [1.02, DESK_Y + 0.03, -2.26], r: 0.03, yaw: 0.35, label: "puzzle cube" },
   { id: "can", kind: "can", home: [-0.36, DESK_Y + 0.062, -2.3], r: 0.045, yaw: 0, label: "soda can" },
   { id: "ball", kind: "ball", home: [-0.7, 0.11, -1.2], r: 0.11, yaw: 0, label: "ball" },
@@ -77,6 +88,10 @@ export const LOUNGE_LEG_COLLIDERS = [-1, 1].flatMap((sx) => [-1, 1].map((sz) =>
 /** Static furniture for both grabbable props and detached pendant lamps. */
 export const COLLIDERS: Box[] = [
   box([0.25, 0.75, -2.55], [0.95, 0.0225, 0.39]), // desk top
+  // Use the inscribed square for support; do not extend past the round coaster.
+  box([MUG_HOME_X, DESK_Y + MUG_COASTER.height / 2, MUG_HOME_Z], [
+    MUG_COASTER.radius * Math.SQRT1_2, MUG_COASTER.height / 2, MUG_COASTER.radius * Math.SQRT1_2,
+  ]),
   ...DESK_SUPPORT_COLLIDERS,
   ...DESK_DETAIL_COLLIDERS,
   box([0.25, 1.14, -2.625], [0.48, 0.29, 0.03], 0, "glass"), // monitor

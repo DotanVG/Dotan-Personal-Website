@@ -385,6 +385,18 @@ test("computer opens a public GitHub repo and external project inside its screen
   }
 });
 
+async function scrollReadmeText(activeDeskOrientation, textLocator) {
+  try {
+    await textLocator().scrollIntoViewIfNeeded();
+  } catch (error) {
+    // Live README refresh can replace a node after Playwright resolved its locator.
+    // Reacquire once in the same active orientation; all other errors still fail.
+    if (!(error instanceof Error) || !error.message.includes("scrollIntoViewIfNeeded: Element is not attached to the DOM")) throw error;
+    await activeDeskOrientation.waitFor();
+    await textLocator().scrollIntoViewIfNeeded();
+  }
+}
+
 for (const browserName of ["chromium", "webkit"]) test(`native desk formats a real GitHub README with confined media (${browserName})`, { timeout: 240000 }, async () => {
   const { browser, page, logs } = await launch({ width: 390, height: 844, touch: true, reducedMotion: "reduce", browserName });
   try {
@@ -423,9 +435,10 @@ for (const browserName of ["chromium", "webkit"]) test(`native desk formats a re
       if (width !== 390) await page.setViewportSize({ width, height });
       // The DOM is intentionally retained during orientation changes. Wait for the
       // projected desktop to catch up, not just for the README nodes to still exist.
-      await activeDesk.and(page.locator(`[data-desk-orientation="${orientation}"]`)).waitFor();
-      const text = readme.getByText(/HyperFrames/i).first();
-      await text.scrollIntoViewIfNeeded();
+      const deskInOrientation = activeDesk.and(page.locator(`[data-desk-orientation="${orientation}"]`));
+      await deskInOrientation.waitFor();
+      await scrollReadmeText(deskInOrientation, () => deskInOrientation
+        .locator('[data-desk-readme="video-director-skill"]').getByText(/HyperFrames/i).first());
       await page.waitForFunction(() => {
         const desk = document.querySelector('[data-room-panel="computer"][data-desk-position="active"]');
         const article = desk?.querySelector('[data-desk-readme]');
@@ -732,16 +745,18 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
     await page.route("https://count-dawn.vercel.app/**", (route) => route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><button id="hold">Move up and press B</button><script>
-        function controls(y,buttons,fixtureFinal=false){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons,fixtureFinal},${parentOrigin})}
+        function controls(y,buttons,fixtureFinal=false){parent.postMessage({type:"dv-arcade",v:1,kind:"controls",x:0,y,buttons,fixtureFinal},${parentOrigin}); diag.packets++}
         let heartbeat;
         window.wire = [];
+        const diag = window.fixtureDiag = { clicks: 0, packets: 0, probes: 0 };
         addEventListener("message", e => {
           if(e.source!==parent || e.origin!==${parentOrigin} || e.data?.type!=="dv-arcade" || e.data.v!==1) return;
-          if(e.data.kind==="input-probe") parent.postMessage({type:"dv-arcade",v:1,kind:"input-ready",nonce:e.data.nonce},${parentOrigin});
+          if(e.data.kind==="input-probe"){diag.probes++;parent.postMessage({type:"dv-arcade",v:1,kind:"input-ready",nonce:e.data.nonce},${parentOrigin});}
           if(e.data.kind==="input-state") window.wire.push(e.data.buttons);
         });
         const hold = document.getElementById("hold");
         hold.addEventListener("click", () => {
+          diag.clicks++;
           if (heartbeat !== undefined) return;
           controls(1,2);
           heartbeat = setInterval(() => controls(1,2), 100);
@@ -762,20 +777,40 @@ test("cabinet mirrors resolved controls from the active game frame and clears a 
     // first rendered frame already expires the watchdog.
     await page.locator('[data-room-panel="arcade"] iframe').evaluate((iframe) => {
       const origin = new URL(iframe.src).origin;
-      window.__cabinetFixture = { held: false, finalHeld: false };
+      window.__cabinetFixture = { held: false, finalHeld: false, matching: 0, latest: null };
       addEventListener("message", (event) => {
         const packet = event.data;
         if (event.source !== iframe.contentWindow || event.origin !== origin ||
             packet?.type !== "dv-arcade" || packet.v !== 1 || packet.kind !== "controls" ||
             packet.y !== 1 || packet.buttons !== 2) return;
-        const actual = window.__roomArcade();
-        if (actual.y !== 1 || actual.buttons !== 2) return;
+        window.__cabinetFixture.matching++;
+        const actual = window.__roomArcade?.();
+        window.__cabinetFixture.latest = actual;
+        if (!actual || actual.y !== 1 || actual.buttons !== 2) return;
         window.__cabinetFixture.held = true;
         if (packet.fixtureFinal === true) window.__cabinetFixture.finalHeld = true;
       });
     });
     await hold.tap();
-    await page.waitForFunction(() => window.__cabinetFixture.held);
+    try {
+      await page.waitForFunction(() => window.__cabinetFixture.held);
+    } catch (error) {
+      if (error?.name === "TimeoutError") {
+        const snapshot = await Promise.race([
+          Promise.allSettled([
+            hold.evaluate(() => window.fixtureDiag, undefined, { timeout: 500 }),
+            page.evaluate(() => ({
+              observed: window.__cabinetFixture,
+              actual: window.__roomArcade?.(),
+              connected: !!document.querySelector('[data-room-panel="arcade"] [data-cabinet-connected="true"]'),
+            })),
+          ]),
+          sleep(750).then(() => "diagnostic budget exceeded"),
+        ]);
+        console.error("cabinet initial hold diagnostic:", JSON.stringify(snapshot));
+      }
+      throw error;
+    }
     // The fixture drops the release; one final held packet identifies the
     // transition under test without ever sending a neutral packet.
     await hold.dispatchEvent("fixture:lose-release");
