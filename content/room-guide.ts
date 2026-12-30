@@ -10,7 +10,7 @@ export const roomGuide = {
   path: "/man-cave",
   experiencePath: "/?mode=explore",
   title: "Man Cave guide",
-  description: "A text guide to the interactive 3D portfolio: stations, room controls and spoiler-light hints.",
+  description: "A text guide to the interactive 3D playable portfolio: stations, room controls and spoiler-light hints.",
   stations: STATIONS.map((id) => ({ name: STATION_LABEL[id], description: descriptions[id] })),
   controls: [
     { name: "Mouse", text: "Click a station or use the dock to open it. Scroll to zoom the overview, and use Back to return." },
