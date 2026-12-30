@@ -17,10 +17,13 @@ export const BOARD_MARKERS = (["blue", "red", "black"] as const).map((ink, i) =>
 export const BOARD_COLUMNS = [
   { title: "Experience", x: 50, items: experience.map((item) => ({
     key: `experience:${item.slug}`, name: whiteboardCompanyLabel(item.company), role: item.role,
+    frontDetail: item.role,
     years: `${item.start} - ${item.end}`, bullets: item.bullets,
   })) },
   { title: "Education", x: 640, items: education.map((item) => ({
     key: `education:${item.slug}`, name: item.school, role: item.degree,
+    // Show the existing course title as a subtitle, not a credential.
+    frontDetail: item.slug === "naval" ? "Bagrut & Technological Bagrut" : item.degree,
     years: item.start === item.end ? item.start : `${item.start} - ${item.end}`, bullets: item.bullets,
   })) },
 ];

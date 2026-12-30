@@ -1,3 +1,4 @@
+import { observeNavigation } from "./navigation-diagnostic.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BASE, launch, realErrors, touchSession } from "./lib.mjs";
@@ -203,7 +204,7 @@ test("desktop hover keeps the released Explore lens on the selected side", async
     assert.ok(await framesReady, "did not observe four live departure frames");
     assert.ok(samples.every(({hovered, x, width}) => hovered && x >= width - 1),
       JSON.stringify(samples));
-    await page.waitForURL((url) => url.searchParams.get("mode") === "explore");
+    await observeNavigation(page, BASE, "desktop-explore-hover", () => page.waitForURL((url) => url.searchParams.get("mode") === "explore"), "explore");
     await group.getByRole("button", { name: /^clean$/i }).click({ timeout: 25000 });
     await page.waitForURL((url) => !url.searchParams.has("mode"));
   } finally { await browser.close(); }
@@ -524,7 +525,7 @@ for (const { width, height, mobile } of [
         }
       }
       stamp("clean:navigate");
-      await page.goto(BASE);
+      if (width === 1280 && height === 800) await observeNavigation(page, BASE, "desktop-shared-header", () => page.goto(BASE)); else await page.goto(BASE);
       await group().waitFor();
       const theme = page.getByRole("switch", { name: "Dark mode" });
       const previousTheme = await theme.getAttribute("aria-checked");

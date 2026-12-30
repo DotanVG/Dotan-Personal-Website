@@ -26,11 +26,11 @@ function path(stroke: BoardStroke) {
   return "M" + first.join(",") + (rest.length ? "L" + rest.map((p) => p.join(",")).join(" ") : "l.01,0");
 }
 
-function DockFrame({ active, cue, eraser = false }: { active: boolean; cue: boolean; eraser?: boolean }) {
+function DockFrame({ active, eraser = false }: { active: boolean; eraser?: boolean }) {
   return (
     <span aria-hidden="true" data-board-dock-frame data-board-return-slot={active ? "" : undefined}
       className={cn(dock.dockFrame, eraser && dock.eraserFrame, active && dock.returnSlot)}>
-      {active && cue && <span data-board-return-cue className={dock.returnCue} />}
+      {active && <span data-board-return-cue className={dock.returnCue} />}
     </span>
   );
 }
@@ -38,7 +38,6 @@ function DockFrame({ active, cue, eraser = false }: { active: boolean; cue: bool
 /** Semantic controls projected onto the one 3D board. No HTML face, chassis or tray. */
 export function WhiteboardMarker() {
   const [held, setHeld] = useState<BoardInk | "eraser" | null>(null);
-  const [returnCue, setReturnCue] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [touchCue, setTouchCue] = useState<string | null>(null);
@@ -117,15 +116,8 @@ export function WhiteboardMarker() {
     setFocused(null);
     const next = held === inkColor ? null : inkColor;
     whiteboardPose.marker = next;
-    setReturnCue(next !== null);
     setHeld(next);
   }
-
-  useEffect(() => {
-    if (!held) return;
-    const hide = window.setTimeout(() => setReturnCue(false), 1800);
-    return () => window.clearTimeout(hide);
-  }, [held]);
 
   function clearTouchCue() {
     if (touchIntent.current) window.clearTimeout(touchIntent.current.timer);
@@ -361,7 +353,7 @@ export function WhiteboardMarker() {
           onClick={() => pick("eraser")}
           className="pointer-events-auto absolute z-10 size-10 -translate-x-1/2 -translate-y-1/2 rounded-md outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
           style={{ left: "var(--board-marker-eraser-x)", top: "var(--board-marker-eraser-y)" }}>
-          <DockFrame eraser active={held === "eraser"} cue={returnCue} />
+          {held && <DockFrame eraser active={held === "eraser"} />}
         </button>
         {BOARD_MARKERS.map(({ ink: inkColor }) => (
           <button key={inkColor} type="button"
@@ -371,7 +363,7 @@ export function WhiteboardMarker() {
             onClick={() => pick(inkColor)}
             className="pointer-events-auto absolute z-10 size-10 -translate-x-1/2 -translate-y-1/2 rounded-full outline-none focus-visible:outline-2 focus-visible:outline-[#204ca0]"
             style={{ left: `var(--board-marker-${inkColor}-x)`, top: `var(--board-marker-${inkColor}-y)` }}>
-            <DockFrame active={held === inkColor} cue={returnCue} />
+            {held && <DockFrame active={held === inkColor} />}
           </button>
         ))}
       </div>

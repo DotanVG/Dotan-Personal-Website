@@ -33,13 +33,11 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .dockFrame { animation: dock-breathe 3.8s ease-in-out infinite alternate; }
   .returnSlot { animation: dock-return 2.2s ease-in-out infinite alternate; }
 }
 
-@keyframes dock-breathe {
-  from { opacity: 0.65; }
-  to { opacity: 0.9; }
+@media (forced-colors: active) {
+  .returnCue { outline: 1px solid Highlight; }
 }
 
 @keyframes dock-return {
