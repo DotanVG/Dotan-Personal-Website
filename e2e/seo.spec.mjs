@@ -101,3 +101,37 @@ for (const width of [390, 1440]) {
     }
   }
 }
+
+test("Man Cave guide is discoverable and readable with scripts disabled", async () => {
+  const url = new URL("/man-cave", BASE);
+  const guide = "https://dotanv.vercel.app/man-cave";
+  const html = await fetch(url);
+  assert.equal(html.status, 200);
+  assert.match(html.headers.get("content-type") ?? "", /^text\/html/);
+  const body = await html.text();
+  assert.match(body, /<h1[^>]*>Man Cave guide<\/h1>/);
+  assert.match(body, /<dt[^>]*>Arcade<\/dt>/);
+  for (const path of ["/llms.txt", "/llms-full.txt", "/sitemap.xml"]) {
+    const index = await fetch(new URL(path, BASE));
+    assert.ok(index.ok, path);
+    assert.ok((await index.text()).includes(guide), path);
+  }
+
+  const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL ?? "chrome" });
+  try {
+    const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+    await context.route("**/*", (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    const page = await context.newPage();
+    await page.goto(url.href);
+    const main = page.getByRole("main");
+    assert.ok(await main.getByRole("heading", { name: "Man Cave guide", level: 1 }).isVisible());
+    for (const word of ["Arcade", "Computer", "Whiteboard", "Keyboard", "Touch", "Spoiler-light hints"]) {
+      assert.ok(await main.getByText(word, { exact: true }).isVisible(), word);
+    }
+    assert.equal(await main.getByRole("link", { name: "Open Explore mode" }).getAttribute("href"), "/?mode=explore");
+    assert.equal(await page.locator('link[rel="canonical"]').getAttribute("href"), guide);
+    assert.equal(await main.locator("canvas,iframe").count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
