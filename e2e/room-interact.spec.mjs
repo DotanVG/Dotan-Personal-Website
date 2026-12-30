@@ -271,6 +271,44 @@ async function reportBallDragTimeout(page, original, expectedX) {
 }
 
 
+for (const mobile of [false, true]) {
+  test(`basketball pickup accepts a near miss with ${mobile ? "touch" : "mouse"}`, { timeout: 120000 }, async () => {
+    const { browser, page } = await launch({ width: mobile ? 390 : 1280, height: mobile ? 844 : 800, mobile, reducedMotion: "reduce" });
+    try {
+      await openRoom(page);
+      const [x, y] = await at(page, "ball");
+      const canvas = page.locator("[data-room-canvas] canvas");
+      const cursor = () => canvas.evaluate((el) => el.style.cursor);
+      await page.mouse.move(x, y);
+      await page.waitForFunction(() => document.querySelector("[data-room-canvas] canvas").style.cursor === "grab");
+      // Spot the edge of the actual mesh by its hover target, not a hard-coded resolution.
+      let missY = y;
+      for (let offset = 2; offset <= 60; offset += 2) {
+        await page.mouse.move(x, y - offset);
+        if (await cursor() === "") { missY = y - offset - (mobile ? 6 : 1); break; }
+      }
+      assert.ok(missY < y);
+      await page.mouse.move(x, missY);
+      assert.equal(await cursor(), "", "press starts beyond the ordinary hit target");
+      const touch = mobile ? await touchSession(page) : null;
+      if (touch) await touch.down(1, x, missY);
+      else await page.mouse.down();
+      try {
+        for (let i = 1; i <= 6; i++) {
+          if (touch) await touch.move(1, x + 8 * i, missY - 4 * i);
+          else await page.mouse.move(x + 8 * i, missY - 4 * i);
+          await sleep(35);
+        }
+        await page.waitForSelector('[data-room][data-room-dragging="true"]', { timeout: 6000 });
+        await page.waitForFunction((originX) => window.__roomScreenOf("ball")?.[0] > originX + 20, x, { timeout: 6000 });
+      } finally {
+        if (touch) await touch.up(1);
+        else await page.mouse.up();
+      }
+      assert.equal(await attr(page, "station"), "overview");
+    } finally { await browser.close(); }
+  });
+}
 test("a shattered lamp can be moved without blocking the basketball or breaking Reset", { timeout: 180000 }, async () => {
   const { browser, page, logs } = await launch({ width: 1280, height: 800, reducedMotion: "reduce" });
   try {
