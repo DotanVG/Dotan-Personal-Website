@@ -17,6 +17,28 @@ const RoomScene = dynamic(
   },
 );
 
+// Explore has no permanent companion. Keep the same consent UI until a choice is made.
+function ExploreConsent() {
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    const sync = () => setPending(!!window.dvConsent?.prompting);
+    sync();
+    document.addEventListener("dv-consent-open", sync);
+    document.addEventListener("dv-consent-close", sync);
+    return () => {
+      document.removeEventListener("dv-consent-open", sync);
+      document.removeEventListener("dv-consent-close", sync);
+    };
+  }, []);
+  if (!pending) return null;
+  // Keep keyboard input in the prompt from navigating the room.
+  return (
+    <div onKeyDown={(event) => event.stopPropagation()}>
+      <MiniDotan />
+    </div>
+  );
+}
+
 export function ModeRouter({ cleanContent }: { cleanContent: ReactNode }) {
   const inception = usePathname() === "/inception";
   const mode = useApp((s) => s.mode);
@@ -79,6 +101,7 @@ export function ModeRouter({ cleanContent }: { cleanContent: ReactNode }) {
       transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
     >
       <RoomScene inception={inception} />
+      {!inception && <ExploreConsent />}
     </motion.div>
   );
 }
