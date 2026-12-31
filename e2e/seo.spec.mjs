@@ -90,8 +90,10 @@ for (const width of [390, 1440]) {
           assert.equal(await page.locator("#contact form input[type='email']").isEnabled(), true);
           const name = `seo-${width}-js-${javaScriptEnabled}-${reducedMotion}`;
           await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true });
+          assert.equal(await page.locator('head link[rel="canonical"]').getAttribute("href"), "https://dotanv.vercel.app");
           const schema = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
           assert.equal(schema["@graph"][0]["@id"], "https://dotanv.vercel.app/#person");
+          assert.equal(schema["@graph"][1]["@type"], "ProfilePage");
           assertLastmod(schema["@graph"][1].dateModified, await buildStampedDate(page));
           report(name, { width, javaScriptEnabled, reducedMotion, visible: results });
         } finally {
@@ -101,6 +103,14 @@ for (const width of [390, 1440]) {
     }
   }
 }
+
+test("missing pages return 404 and noindex without a canonical", async () => {
+  const response = await fetch(new URL("/dot299-missing-leaf", BASE), { redirect: "manual" });
+  assert.equal(response.status, 404);
+  const [head] = (await response.text()).split("</head>");
+  assert.match(head, /<meta name="robots" content="[^"]*noindex/i);
+  assert.doesNotMatch(head, /<link[^>]*rel="canonical"/i);
+});
 
 test("Man Cave guide is discoverable and readable with scripts disabled", async () => {
   const url = new URL("/man-cave", BASE);
