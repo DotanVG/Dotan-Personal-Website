@@ -3,7 +3,7 @@ import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { themeBootScript } from "@/lib/theme";
 import { AnalyticsProvider } from "@/components/providers/AnalyticsProvider";
 import { TouchCalloutGuard } from "@/components/providers/TouchCalloutGuard";
-import { lastContentChange, profileJsonLd, site } from "@/content/site";
+import { site } from "@/content/site";
 import "./site-fonts.css";
 import "./globals.css";
 
@@ -33,9 +33,6 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: site.fullName, url: site.url }],
   creator: site.fullName,
-  other: {
-    date: lastContentChange,
-  },
   openGraph: {
     type: "website",
     url: site.url,
@@ -102,10 +99,6 @@ export default function RootLayout({
         <ThemeProvider>{children}</ThemeProvider>
         <AnalyticsProvider />
         <TouchCalloutGuard />
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(profileJsonLd).replace(/</g, "\\u003c") }}
-        />
       </body>
     </html>
   );

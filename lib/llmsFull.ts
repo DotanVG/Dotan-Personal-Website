@@ -3,7 +3,7 @@ import { education } from "@/content/education";
 import { experience } from "@/content/experience";
 import { roomProjects, selectedProjects } from "@/content/selected-projects";
 import { roomGuide } from "@/content/room-guide";
-import { lastContentChange, site } from "@/content/site";
+import { guideLastModified, lastContentChange, site } from "@/content/site";
 
 const years = (start: string, end: string) => (start === end ? start : `${start}–${end}`);
 
@@ -14,7 +14,7 @@ export function llmsFull(): string {
     "",
     `> ${site.tagline}. Based in ${site.location}. Portfolio: ${site.url}`,
     "",
-    `Last content update: ${lastContentChange}`,
+    `Last content update: ${[lastContentChange, guideLastModified].sort().at(-1)}`,
     "",
     "## About",
     "",
@@ -43,7 +43,7 @@ export function llmsFull(): string {
     lines.push(`### ${p.title}`, "", p.description, "", `- Role: ${p.role}`, `- Stack: ${p.tags.join(", ")}`, `- Live: ${p.url}`, `- Source: ${p.sourceUrl}`, "");
   }
   lines.push("## More projects", "");
-  for (const p of roomProjects.filter((p) => !p.noIndex)) {
+  for (const p of roomProjects.filter((p) => !p.noIndex && !aiProjects.some((ai) => ai.url === p.url))) {
     lines.push(`### ${p.title}`, "", p.description, "", `- Stack: ${p.tags.join(", ")}`, `- Link: ${p.url}`);
     if (p.sourceUrl && p.sourceUrl !== p.url) lines.push(`- Source: ${p.sourceUrl}`);
     lines.push("");
@@ -56,7 +56,7 @@ export function llmsFull(): string {
       p.description,
       "",
       `- Stack: ${p.tags.join(", ")}`,
-      `- Source: ${p.sourceUrl}`,
+      ...(p.sourceUrl !== p.url ? [`- Source: ${p.sourceUrl}`] : []),
       `- Link: ${p.url}`,
       "",
     );
