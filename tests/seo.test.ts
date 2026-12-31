@@ -7,10 +7,18 @@ import { lastContentChange, profileJsonLd, site } from "../content/site";
 import { selectedProjects } from "../content/selected-projects";
 import { roomGuide } from "../content/room-guide";
 
-test("sitemap contains the canonical home and room guide with a stable content date", () => {
-  assert.match(lastContentChange, /^\d{4}-\d{2}-\d{2}$/);
-  assert.ok(lastContentChange <= new Date().toISOString().slice(0, 10));
-  assert.deepEqual(sitemap(), [site.url, new URL("/man-cave", site.url).href].map((url) => ({ url, lastModified: lastContentChange })));
+test("sitemap reflects separate editorial updates for home and guide", () => {
+  assert.equal(lastContentChange, "2026-12-28");
+  assert.deepEqual(sitemap(), [
+    { url: site.url, lastModified: lastContentChange },
+    { url: new URL(roomGuide.path, site.url).href, lastModified: "2026-12-31" },
+  ]);
+});
+
+test("only the homepage renders the profile graph and its editorial date", () => {
+  assert.doesNotMatch(readFileSync("app/layout.tsx", "utf8"), /profileJsonLd|lastContentChange/);
+  assert.doesNotMatch(readFileSync("app/inception/page.tsx", "utf8"), /profileJsonLd|\.\.\/page"/);
+  assert.match(readFileSync("app/page.tsx", "utf8"), /JSON\.stringify\(profileJsonLd\)/);
 });
 
 test("profile graph links the page to a stable person ID and absolute portrait", () => {
@@ -23,7 +31,6 @@ test("profile graph links the page to a stable person ID and absolute portrait",
   assert.equal(page.url, site.url);
   assert.deepEqual(page.mainEntity, { "@id": person["@id"] });
   assert.equal(page.dateModified, lastContentChange);
-  assert.match(readFileSync("app/layout.tsx", "utf8"), /JSON\.stringify\(profileJsonLd\)/);
 });
 
 test("profile graph credits only the featured projects to the person", () => {
@@ -34,7 +41,8 @@ test("profile graph credits only the featured projects to the person", () => {
   assert.deepEqual(works.map((w) => w.url), selectedProjects.map((p) => p.url));
   for (const w of works) assert.deepEqual(w.author, { "@id": `${site.url}/#person` });
   const person = graph.find((node) => node["@type"] === "Person");
-  assert.match(String(person?.jobTitle), /AI Builder/);
+  assert.deepEqual(person?.jobTitle, ["AI Ops Specialist"]);
+  assert.ok((person?.hasOccupation as { name: string }[]).some((o) => o.name === "AI Builder"));
   assert.ok((person?.knowsAbout as string[]).includes("AI agents"));
   for (const project of aiProjects) {
     const node = graph.find((n) => n["@id"] === `${site.url}/#${project.slug}`);
