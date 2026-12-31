@@ -54,9 +54,6 @@ export const metadata: Metadata = {
     ],
     apple: "/apple-touch-icon.png?v=2",
   },
-  alternates: {
-    canonical: site.url,
-  },
 };
 
 export const viewport: Viewport = {
