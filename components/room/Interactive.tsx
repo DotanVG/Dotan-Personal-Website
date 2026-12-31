@@ -506,7 +506,7 @@ export function usePropMats() {
     return {
       ceramic: new THREE.MeshStandardMaterial({ color: "#e9e3d8", roughness: 0.45 }),
       ceramicInside: new THREE.MeshStandardMaterial({ color: "#e9e3d8", roughness: 0.45, side: THREE.BackSide }),
-      coffee: new THREE.MeshStandardMaterial({ color: "#613219", roughness: 0.2 }),
+      coffee: new THREE.MeshStandardMaterial({ color: "#352708", roughness: 0.42 }),
       can: new THREE.MeshStandardMaterial({ color: "#159d93", roughness: 0.3, metalness: 0.6 }),
       alu: new THREE.MeshStandardMaterial({ color: "#c9ccd1", roughness: 0.3, metalness: 1 }),
       ball: new THREE.MeshStandardMaterial({ map: ballMap, bumpMap: ballBump, bumpScale: .0018, roughness: .83 }),
