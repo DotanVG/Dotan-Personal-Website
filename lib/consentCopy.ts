@@ -1,7 +1,7 @@
 /** Visible consent strings. The Hebrew and English lines are the product copy. */
 export const consentCopy = {
   en: {
-    text: "Hi! Can I use Google Analytics cookies to see what works on the site? 🍪",
+    text: "Hi! May I use Google Analytics cookies, Vercel Analytics and Speed Insights to measure visits and page speed? 🍪",
     accept: "Accept",
     reject: "No thanks",
     close: "Close",
@@ -10,7 +10,7 @@ export const consentCopy = {
     label: "Cookie consent",
   },
   he: {
-    text: "היי! אפשר להשתמש בעוגיות של Google Analytics כדי לראות מה עובד באתר? 🍪",
+    text: "היי! אפשר להשתמש בעוגיות של Google Analytics, ב־Vercel Analytics וב־Speed Insights כדי למדוד ביקורים ומהירות טעינה? 🍪",
     accept: "אישור",
     reject: "לא תודה",
     close: "סגירה",

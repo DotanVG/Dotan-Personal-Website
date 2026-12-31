@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
-import { lastContentChange, site } from "@/content/site";
+import { roomGuide } from "@/content/room-guide";
+import { guideLastModified, lastContentChange, site } from "@/content/site";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
@@ -7,5 +8,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       url: site.url,
       lastModified: lastContentChange,
     },
+    { url: new URL(roomGuide.path, site.url).href, lastModified: guideLastModified },
   ];
 }

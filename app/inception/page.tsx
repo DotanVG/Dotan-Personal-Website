@@ -1,4 +1,4 @@
-export { default } from "../page";
+export { default } from "../Portfolio";
 
 export const metadata = {
   title: "Inception",

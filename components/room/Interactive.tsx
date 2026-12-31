@@ -635,7 +635,7 @@ function PropMesh({ kind, m, reduced }: { kind: PropDef["kind"]; m: PropMats; re
           <mesh material={m.ceramic} castShadow>
             <cylinderGeometry args={[MUG_BODY.top, MUG_BODY.bottom, MUG_BODY.height, 32, 1, true]} />
           </mesh>
-          {/* The inset face runs from the rounded lip to just below the coffee surface. */}
+          {/* The inset face runs from the rounded lip to the existing ceramic floor. */}
           <mesh name="mug-ceramic-liner" position-y={MUG_LINER.centerY} material={m.ceramicInside} raycast={() => null}>
             <cylinderGeometry args={[MUG_LINER.top, MUG_LINER.bottom, MUG_LINER.height, 32, 1, true]} />
           </mesh>

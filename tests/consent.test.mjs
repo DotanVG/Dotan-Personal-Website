@@ -272,13 +272,15 @@ test('the header hash matches the file bytes', () => {
 });
 
 test('skin copy matches the spec, in both languages', () => {
-  assert.equal(consentCopy.he.text, 'היי! אפשר להשתמש בעוגיות של Google Analytics כדי לראות מה עובד באתר? 🍪');
+  assert.equal(consentCopy.he.text, 'היי! אפשר להשתמש בעוגיות של Google Analytics, ב־Vercel Analytics וב־Speed Insights כדי למדוד ביקורים ומהירות טעינה? 🍪');
   assert.equal(consentCopy.he.accept, 'אישור');
   assert.equal(consentCopy.he.reject, 'לא תודה');
+  assert.equal(consentCopy.he.close, 'סגירה');
   assert.equal(consentCopy.he.settings, 'הגדרות פרטיות');
-  assert.equal(consentCopy.en.text, 'Hi! Can I use Google Analytics cookies to see what works on the site? 🍪');
+  assert.equal(consentCopy.en.text, 'Hi! May I use Google Analytics cookies, Vercel Analytics and Speed Insights to measure visits and page speed? 🍪');
   assert.equal(consentCopy.en.accept, 'Accept');
   assert.equal(consentCopy.en.reject, 'No thanks');
+  assert.equal(consentCopy.en.close, 'Close');
   assert.equal(consentCopy.en.settings, 'Privacy settings');
   const pet = readFileSync(new URL('../components/clean/MiniDotan.tsx', import.meta.url), 'utf8');
   assert.match(pet, /data-dv-consent/);
