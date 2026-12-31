@@ -4,8 +4,9 @@ import { education } from "./education";
 import { experience } from "./experience";
 import { selectedProjects } from "./selected-projects";
 
-// ponytail: lastmod is the build date, upgrade when it should follow a content hash or the last commit date.
-export const lastContentChange = new Date().toISOString().slice(0, 10);
+// Update only for editorial changes to each page (3f6ea2a and 8eca044).
+export const lastContentChange = "2026-12-28";
+export const guideLastModified = "2026-12-31";
 
 export const site: SiteConfig = {
   name: "Dotan",
@@ -60,7 +61,8 @@ export const profileJsonLd = {
       telephone: site.phone,
       url: site.url,
       image: `${site.url}/images/avatar.jpg`,
-      jobTitle: "AI Builder and Software Engineer",
+      jobTitle: experience.filter((e) => e.current).map((e) => e.role),
+      hasOccupation: ["AI Builder", "Software Engineer"].map((name) => ({ "@type": "Occupation", name })),
       description:
         "Software engineer, AI builder and indie game developer in Israel. Builds browser games (Phaser, Three.js), full-stack TypeScript apps and AI agent tooling.",
       address: { "@type": "PostalAddress", addressCountry: "IL" },

@@ -11,9 +11,9 @@ const payloads = [
 ];
 
 test("JSON-LD cannot close its script element and round-trips content", () => {
-  const source = readFileSync("app/layout.tsx", "utf8");
+  const source = readFileSync("app/page.tsx", "utf8");
   const expression = source.match(/__html: (JSON\.stringify\(profileJsonLd\).*?) \}\}/)?.[1];
-  assert.ok(expression, "use the actual layout serialization expression");
+  assert.ok(expression, "use the actual homepage serialization expression");
   for (const name of payloads) {
     const profileJsonLd = { "@type": "Person", name };
     const serialized = vm.runInNewContext(expression, { profileJsonLd });
