@@ -6,6 +6,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFrame, useThree, type ThreeElements, type ThreeEvent } from "@react-three/fiber";
+import { Coffee } from "./coffee";
 import * as THREE from "three";
 import { blockRestingProp, body, dragSupportHeight, nudge, ROOM, rope, ropeLength, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type Body, type Contact, type RestingPropSources, type Rope, type V3 } from "./physics";
 import { CABINET_HALF, CABINET_PROFILE, CABINET_SIDE, COLLIDERS, KEEP_OUT, LAMPS, MUG_COASTER, MUG_BODY, MUG_HANDLE, MUG_LINER, PROPS, type PropDef } from "./layout";
@@ -196,6 +197,9 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
   const group = useRef<THREE.Group>(null);
   useLiveLayer(group);
   const refs = useRef<(THREE.Group | null)[]>([]);
+  const coffee = useMemo(() => new Coffee(), []);
+  const surface = useRef<THREE.Mesh>(null);
+  const stream = useRef<THREE.InstancedMesh>(null);
   const basketCamera = useThree((state) => state.camera);
   const basketScore = useRef<HoopScore>({ total: 0 });
   const basketPass = useRef<HoopPass>({ entered: false });
@@ -218,6 +222,7 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
   const setDragging = useRoom((s) => s.setDragging);
 
   useOnReset(() => {
+    coffee.reset();
     basketScore.current.total = 0;
     basketPass.current.entered = false;
     for (const s of sims) {
@@ -274,11 +279,16 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
       // Otherwise Reset blinks on at the top of every tap, and stays on when frames run slow.
       if (s.hop && b.asleep) s.hop = false;
       const rise = s.hop ? 0 : b.p[1] - s.def.home[1];
-      const moved = Math.hypot(b.p[0] - s.def.home[0], rise, b.p[2] - s.def.home[2]) > 0.05 || (!s.hop && s.q.angleTo(s.home) > 0.2);
+      const moved = (s.def.kind === "mug" && coffee.spilled) || Math.hypot(b.p[0] - s.def.home[0], rise, b.p[2] - s.def.home[2]) > 0.05 || (!s.hop && s.q.angleTo(s.home) > 0.2);
       if (moved !== s.changed) {
         s.changed = moved;
         setChanged(s.def.id, moved);
       }
+    }
+    if (surface.current && stream.current) {
+      const mug = surface.current.parent!;
+      const sim = sims.find(s => s.def.kind === "mug")!;
+      coffee.update(surface.current, stream.current, mug, dt, !!sim.back || sim.hop);
     }
   });
 
@@ -395,9 +405,17 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
             });
           }}
         >
+          {s.def.kind === "mug" && (
+            <mesh ref={surface} name="coffee" material={mats.coffee}>
+              <circleGeometry args={[0.04, 32]} />
+            </mesh>
+          )}
           <PropMesh kind={s.def.kind} m={mats} reduced={reduced} />
         </group>
       ))}
+      <instancedMesh ref={stream} name="coffee-drops" args={[undefined, mats.coffee, Coffee.limit]} frustumCulled={false} raycast={() => null}>
+        <sphereGeometry args={[0.004, 6, 4]} />
+      </instancedMesh>
       <BasketballHoop reduced={reduced} score={basketScore} />
       <RubikRoomTrail reduced={reduced} />
       <RubikRoomConfetti reduced={reduced} />
@@ -488,7 +506,7 @@ export function usePropMats() {
     return {
       ceramic: new THREE.MeshStandardMaterial({ color: "#e9e3d8", roughness: 0.45 }),
       ceramicInside: new THREE.MeshStandardMaterial({ color: "#e9e3d8", roughness: 0.45, side: THREE.BackSide }),
-      coffee: new THREE.MeshStandardMaterial({ color: "#2b160b", roughness: 0.2 }),
+      coffee: new THREE.MeshStandardMaterial({ color: "#613219", roughness: 0.2 }),
       can: new THREE.MeshStandardMaterial({ color: "#159d93", roughness: 0.3, metalness: 0.6 }),
       alu: new THREE.MeshStandardMaterial({ color: "#c9ccd1", roughness: 0.3, metalness: 1 }),
       ball: new THREE.MeshStandardMaterial({ map: ballMap, bumpMap: ballBump, bumpScale: .0018, roughness: .83 }),
@@ -644,9 +662,6 @@ function PropMesh({ kind, m, reduced }: { kind: PropDef["kind"]; m: PropMats; re
           </mesh>
           <mesh position-y={-0.048} material={m.ceramic}>
             <cylinderGeometry args={[0.038, 0.038, 0.004, 24]} />
-          </mesh>
-          <mesh position-y={0.03} material={m.coffee}>
-            <cylinderGeometry args={[0.04, 0.04, 0.004, 24]} />
           </mesh>
           <mesh name="mug-ceramic-handle" position={MUG_HANDLE.center} rotation-z={-MUG_HANDLE.halfSweep} material={m.ceramic} castShadow>
             <torusGeometry args={[MUG_HANDLE.radius, MUG_HANDLE.tube, 10, 24, MUG_HANDLE.halfSweep * 2]} />
