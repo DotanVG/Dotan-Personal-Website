@@ -5,6 +5,7 @@ import sitemap from "../app/sitemap";
 import { aiProjects } from "../content/ai-projects";
 import { lastContentChange, profileJsonLd, site } from "../content/site";
 import { selectedProjects } from "../content/selected-projects";
+import { roomGuide } from "../content/room-guide";
 
 test("sitemap contains the canonical home and room guide with a stable content date", () => {
   assert.match(lastContentChange, /^\d{4}-\d{2}-\d{2}$/);
@@ -57,4 +58,8 @@ test("Netlify preserves verification before the forced permanent catch-all", () 
   assert.match(redirect, /status\s*=\s*301/);
   assert.match(redirect, /force\s*=\s*true/);
   assert.ok(readFileSync("googlec37322bd49de680d.html", "utf8").includes("googlec37322bd49de680d.html"));
+});
+
+test("the room guide describes the site as a playable portfolio", () => {
+  assert.match(roomGuide.description, /interactive 3D playable portfolio/);
 });
