@@ -200,6 +200,7 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
   const coffee = useMemo(() => new Coffee(), []);
   const surface = useRef<THREE.Mesh>(null);
   const stream = useRef<THREE.InstancedMesh>(null);
+  const splash = useRef<THREE.InstancedMesh>(null);
   const basketCamera = useThree((state) => state.camera);
   const basketScore = useRef<HoopScore>({ total: 0 });
   const basketPass = useRef<HoopPass>({ entered: false });
@@ -285,10 +286,10 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
         setChanged(s.def.id, moved);
       }
     }
-    if (surface.current && stream.current) {
+    if (surface.current && stream.current && splash.current) {
       const mug = surface.current.parent!;
       const sim = sims.find(s => s.def.kind === "mug")!;
-      coffee.update(surface.current, stream.current, mug, dt, !!sim.back || sim.hop);
+      coffee.update(surface.current, stream.current, mug, dt, !!sim.back || sim.hop, splash.current);
     }
   });
 
@@ -407,14 +408,17 @@ export function GrabProps({ reduced, mats, looseContacts }: { reduced: boolean; 
         >
           {s.def.kind === "mug" && (
             <mesh ref={surface} name="coffee" material={mats.coffee}>
-              <circleGeometry args={[0.04, 32]} />
+              <ringGeometry args={[0, 0.04, 32, 3]} />
             </mesh>
           )}
           <PropMesh kind={s.def.kind} m={mats} reduced={reduced} />
         </group>
       ))}
       <instancedMesh ref={stream} name="coffee-drops" args={[undefined, mats.coffee, Coffee.limit]} frustumCulled={false} raycast={() => null}>
-        <sphereGeometry args={[0.004, 6, 4]} />
+        <cylinderGeometry args={[1, 1, 1, 12]} />
+      </instancedMesh>
+      <instancedMesh ref={splash} name="coffee-splash" args={[undefined, mats.coffee, Coffee.dropLimit]} frustumCulled={false} raycast={() => null}>
+        <sphereGeometry args={[1, 8, 6]} />
       </instancedMesh>
       <BasketballHoop reduced={reduced} score={basketScore} />
       <RubikRoomTrail reduced={reduced} />
@@ -519,9 +523,6 @@ export function usePropMats() {
       btnX: new THREE.MeshStandardMaterial({ color: "#5272ad", emissive: "#5272ad", emissiveIntensity: 0.2, roughness: 0.4 }),
       lavaMetal: new THREE.MeshStandardMaterial({ color: "#32323c", metalness: 0.66, roughness: 0.28 }),
       lavaGlass: new THREE.MeshStandardMaterial({ color: "#ffc58f", emissive: "#be3914", emissiveIntensity: 0.46, transparent: true, opacity: 0.38, depthWrite: false, roughness: 0.27 }),
-      duck: new THREE.MeshStandardMaterial({ color: "#ffd21f", roughness: 0.35 }),
-      beak: new THREE.MeshStandardMaterial({ color: "#ff8a1f", roughness: 0.4 }),
-      eye: new THREE.MeshStandardMaterial({ color: "#111", roughness: 0.2 }),
     };
   }, []);
   useEffect(
@@ -744,28 +745,6 @@ function PropMesh({ kind, m, reduced }: { kind: PropDef["kind"]; m: PropMats; re
               <boxGeometry args={[0.022, 0.006, 0.008]} />
             </mesh>
           ))}
-        </group>
-      );
-    case "duck":
-      return (
-        <group position-y={-0.012}>
-          <mesh scale={[1.25, 0.85, 1]} material={m.duck} castShadow>
-            <sphereGeometry args={[0.045, 20, 14]} />
-          </mesh>
-          <mesh position={[0.03, 0.05, 0]} material={m.duck} castShadow>
-            <sphereGeometry args={[0.026, 16, 12]} />
-          </mesh>
-          <mesh position={[0.058, 0.046, 0]} rotation-z={-Math.PI / 2} scale={[1, 1, 0.6]} material={m.beak}>
-            <coneGeometry args={[0.012, 0.024, 10]} />
-          </mesh>
-          {[-1, 1].map((s) => (
-            <mesh key={s} position={[0.045, 0.058, s * 0.014]} material={m.eye}>
-              <sphereGeometry args={[0.004, 8, 6]} />
-            </mesh>
-          ))}
-          <mesh position={[-0.055, 0.012, 0]} rotation-z={0.8} material={m.duck}>
-            <coneGeometry args={[0.014, 0.03, 10]} />
-          </mesh>
         </group>
       );
   }

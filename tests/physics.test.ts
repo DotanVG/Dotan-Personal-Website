@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { body, dragSupportHeight, nudge, overlaps, rope, ROOM, sphereBox, stepBody, stepRope, swing, tearCheck, tearState, TEAR_AT, type V3 } from "@/components/room/physics";
 import { COLLIDERS, FIXTURE_DROP, FIXTURE_R, KEEP_OUT, LAMPS, PROPS } from "@/components/room/layout";
-import { FOV, STATIONS, SURFACES, poseFor, type StationId } from "@/components/room/stations";
+import { arcadeToWorld, FOV, STATIONS, SURFACES, poseFor, type StationId } from "@/components/room/stations";
 
 const DT = 1 / 60;
 const run = (s: number, f: () => void) => {
@@ -188,10 +188,13 @@ for (const [w, h] of [[1280, 800], [844, 390], [390, 844], [820, 1180], [1180, 8
 }
 
 test("drag height uses the desk, arcade and rotated furniture only when supporting the prop", () => {
-  for (const id of ["controller", "mug", "duck"]) {
+  for (const id of ["controller", "mug"]) {
     const prop = PROPS.find((p) => p.id === id)!;
     assert.ok(Math.abs(dragSupportHeight(prop.home, prop.r, COLLIDERS) - prop.home[1]) < 1e-6, id);
   }
+  // Keep the original cabinet support probe even though its decoration is fixed.
+  const cabinet = arcadeToWorld([0.17, 1.92 + 0.055, -0.12]);
+  assert.ok(Math.abs(dragSupportHeight(cabinet, 0.055, COLLIDERS) - cabinet[1]) < 1e-6);
   const rotated = { c: [0, .5, 0], h: [1, .1, .2], rotY: Math.PI / 2 } as const;
   const box = { c: [...rotated.c] as V3, h: [...rotated.h] as V3, rotY: rotated.rotY };
   assert.equal(dragSupportHeight([0, .7, -.8], .1, [box]), .7);

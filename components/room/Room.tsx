@@ -8,7 +8,7 @@ import { selectedProjectImages } from "@/content/selected-project-images";
 import type { Quality } from "./quality";
 import { ARCADE, ARCADE_SCREEN_LOCAL, WHITEBOARD, WHITEBOARD_MARKER_DEPTH, WHITEBOARD_MARKER_Y, surfaceFor, type StationId, type Vec3 } from "./stations";
 import { arcadeScreen, glowSprite, monitorScreen, neon, rug, sizedSrc, whiteboard, whiteboardPainter, woodFloor } from "./textures";
-import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, BOARD_SUPPORT, CONTROL_PANEL, DESK_SUPPORT, DESK_DETAILS, deskDetailPosition, LOUNGE, LOUNGE_LEG, POSTERS } from "./layout";
+import { CABINET_HALF as HALF, CABINET_PROFILE, CABINET_SIDE as SIDE, BOARD_SUPPORT, CONTROL_PANEL, DESK_SUPPORT, DESK_DETAILS, deskDetailPosition, DUCKS, LOUNGE, LOUNGE_LEG, POSTERS } from "./layout";
 import { RUG, type RestingPropSources } from "./physics";
 import { DiscoParty } from "./DiscoParty";
 import { GrabProps, LiveLayer, MugCoaster, PendantLamps, Reactive, StationGlow, usePropMats } from "./Interactive";
@@ -486,6 +486,42 @@ function ArcadeControls({ m, reduced }: { m: Mats; reduced: boolean }) {
   );
 }
 
+function DecorativeDuck({ model }: { model: keyof typeof DUCKS }) {
+  const { support: [x, y, z], yaw, scale } = DUCKS[model];
+  const [scene, setScene] = useState<THREE.Group | null>(null);
+  useEffect(() => {
+    let active = true;
+    let loaded: THREE.Group | undefined;
+    function dispose(group: THREE.Group) {
+      group.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.geometry.dispose();
+          object.material.dispose();
+        }
+      });
+    }
+    // A missing decoration must never prevent the room from loading.
+    import("three/examples/jsm/loaders/GLTFLoader.js")
+      .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(`/models/${model}-duck.glb`))
+      .then(({ scene }) => {
+        if (!active) return dispose(scene);
+        scene.traverse((object) => {
+          object.raycast = () => {};
+          if (object instanceof THREE.Mesh) object.castShadow = true;
+        });
+        loaded = scene;
+        setScene(scene);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      if (loaded) dispose(loaded);
+    };
+  }, [model]);
+
+  return scene && <primitive object={scene} name={`${model}-duck`} position={[x, y + 0.0438 * scale, z]} rotation-y={yaw} scale={scale} />;
+}
+
 function Arcade({ m, reduced, events }: { m: Mats; reduced: boolean; events: Events }) {
   const side = useMemo(() => {
     const shape = new THREE.Shape(CABINET_PROFILE.map(([z, y]) => new THREE.Vector2(z, y)));
@@ -505,6 +541,7 @@ function Arcade({ m, reduced, events }: { m: Mats; reduced: boolean; events: Eve
   const tilt = ARCADE.screenTilt;
   return (
     <group name="wheel-station-arcade" position={ARCADE.pos} rotation-y={ARCADE.rotY} {...events}>
+      <DecorativeDuck model="spider" />
       <mesh geometry={side} position-x={HALF + SIDE} material={m.cabinet} castShadow receiveShadow />
       <mesh geometry={side} position-x={-HALF} material={m.cabinet} castShadow receiveShadow />
       {[HALF + SIDE + 0.008, -HALF - 0.008].map((x, i) => (
@@ -641,6 +678,7 @@ function Whiteboard({ m, hand, events }: { m: Mats; hand: string; events: Events
 function Lounge({ m }: { m: Mats }) {
   return (
     <group>
+      <DecorativeDuck model="unicorn" />
       <RoundedBox args={[0.9, 0.22, 0.82]} radius={0.08} smoothness={4} position={[0, 0.32, 0]} material={m.leather} castShadow receiveShadow />
       <RoundedBox args={[0.9, 0.55, 0.18]} radius={0.08} smoothness={4} position={[0, 0.62, -0.34]} rotation-x={-0.18} material={m.leather} castShadow />
       {[-0.43, 0.43].map((x) => (
