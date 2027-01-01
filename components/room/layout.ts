@@ -3,7 +3,7 @@
 import type { Box, ContactSurface, V3 } from "./physics";
 import { ARCADE, STATIONS, SURFACES, WHITEBOARD, arcadeToWorld, type StationId } from "./stations";
 
-export type PropKind = "mug" | "can" | "cube" | "ball" | "controller" | "duck" | "lava";
+export type PropKind = "mug" | "can" | "cube" | "ball" | "controller" | "lava";
 /** `r` is the collision sphere; the mesh sits on it (its base is r below the centre). */
 export type PropDef = { id: string; kind: PropKind; home: V3; r: number; yaw: number; label: string };
 
@@ -43,6 +43,13 @@ export const BOARD_SUPPORT = {
 };
 export const LOUNGE_LEG = { x: 0.38, z: 0.32, y: 0.11, top: 0.02, bottom: 0.014, height: 0.22 };
 
+// Local to each piece of furniture. The original GLBs face +X and their
+// flattened soles are 43.8 mm below the export origin.
+export const DUCKS = {
+  spider: { support: [0.17, 1.92, -0.12] as V3, yaw: -1.24, scale: 1.5 },
+  unicorn: { support: [-0.12, 0.43, 0.2] as V3, yaw: -0.28, scale: 1.5 },
+};
+
 export const PROPS: PropDef[] = [
   { id: "mug", kind: "mug", home: [MUG_HOME_X, DESK_Y + MUG_COASTER.height + MUG_RADIUS, MUG_HOME_Z], r: MUG_RADIUS, yaw: 0, label: "coffee mug" },
   { id: "cube", kind: "cube", home: [1.02, DESK_Y + 0.03, -2.26], r: 0.03, yaw: 0.35, label: "puzzle cube" },
@@ -50,7 +57,6 @@ export const PROPS: PropDef[] = [
   { id: "ball", kind: "ball", home: [-0.7, 0.11, -1.2], r: 0.11, yaw: 0, label: "ball" },
   { id: "controller", kind: "controller", home: [0.77, DESK_Y + 0.054, -2.238], r: 0.054, yaw: -0.4, label: "game controller" },
   { id: "desk-lava-lamp", kind: "lava", home: [0.99, DESK_Y + 0.125, -2.72], r: 0.125, yaw: 0, label: "lava lamp" },
-  { id: "duck", kind: "duck", home: arcadeToWorld([0.17, 1.92 + 0.055, -0.12]), r: 0.055, yaw: ARCADE.rotY + 0.5, label: "rubber duck" },
 ];
 
 /** Rotate a local offset by the station's yaw and add its world position. */
