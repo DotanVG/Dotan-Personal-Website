@@ -94,25 +94,11 @@ CI (`.github/workflows/ci.yml`) runs install, lint, typecheck, tests, build and 
 
 ## Branching strategy
 
-Feature → staging → main. Never push features directly to main.
+Every change, including a hotfix, must pass the normal checks on a staging deployment before reaching production. Record the staging deployment URL, tested commit and approved scope.
 
-```
-feature/<name>  →  staging    via GitHub PR (squash merge)
-staging         →  main       NEVER via GitHub PR — CLI only:
-```
+When staging contains unrelated work, branch from current main and cherry-pick only the tested change(s), including necessary dependencies. Review the exact release diff, run the normal checks, and promote only with approval. If conflict resolution or missing dependencies change the patch, validate that exact candidate in staging again. Never promote the whole staging branch merely to sync.
 
-```bash
-git fetch origin
-git checkout main && git merge --ff-only origin/staging && git push origin main
-```
-
-Hotfix escape hatch: push hotfix directly to main, then sync staging:
-
-```bash
-git checkout staging && git merge origin/main && git push origin staging
-```
-
-After any sync: `origin/main` and `origin/staging` must point to the same SHA.
+After release, verify the live deployment. If staging is missing released changes, back-sync only what is missing from main to staging through a reviewed PR, preserving intentional staging-only work. Branches need not share a SHA.
 
 Branch naming: `feature/<kebab-name>` matching the issue title.
 `main` must always build clean and be deployable to Vercel.

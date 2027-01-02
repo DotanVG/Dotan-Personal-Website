@@ -1,3 +1,7 @@
+## Release flow
+
+- Send feature and hotfix PRs to `staging` first. Follow the [release workflow](WORKFLOW.md) for selective production promotion and one-way back-sync.
+
 ## Ponytail / Minimal Senior Dev Mode
 
 - Prefer deletion over addition.
